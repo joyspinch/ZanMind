@@ -1,0 +1,78 @@
+using System;
+using System.Json;
+
+namespace MindMap.Models;
+
+// 强类型节点样式覆盖（空字符串 / <=0 表示继承当前主题默认）
+public class MindStyle {
+    public string styleId;
+    public string fillColor;
+    public string textColor;
+    public string borderColor;
+    public string lineColor;
+    public string fontFamily;
+    public int fontSize;
+    public bool fontBold;
+    public bool fontItalic;
+    public bool strikeThrough;
+    public int borderWidth;
+    public int lineWidth;
+    public MindNodeShape shape;
+    public MindLineStyle lineStyle;
+    // 保留未显式建模的 XMind style.properties 键值，确保 round-trip 无损
+    public JsonValue rawProps;
+
+    public MindStyle() {
+        this.styleId = "";
+        this.fillColor = "";
+        this.textColor = "";
+        this.borderColor = "";
+        this.lineColor = "";
+        this.fontFamily = "";
+        this.fontSize = 0;
+        this.fontBold = false;
+        this.fontItalic = false;
+        this.strikeThrough = false;
+        this.borderWidth = -1;
+        this.lineWidth = -1;
+        this.shape = MindNodeShape.Auto;
+        this.lineStyle = MindLineStyle.Auto;
+        this.rawProps = null;
+    }
+
+    public bool IsEmpty() {
+        if (this.fillColor.Length > 0) { return false; }
+        if (this.textColor.Length > 0) { return false; }
+        if (this.borderColor.Length > 0) { return false; }
+        if (this.lineColor.Length > 0) { return false; }
+        if (this.fontFamily.Length > 0) { return false; }
+        if (this.fontSize > 0) { return false; }
+        if (this.fontBold || this.fontItalic || this.strikeThrough) { return false; }
+        if (this.borderWidth >= 0 || this.lineWidth >= 0) { return false; }
+        if (this.shape != MindNodeShape.Auto || this.lineStyle != MindLineStyle.Auto) { return false; }
+        if (this.rawProps != null && this.rawProps.IsObject() && this.rawProps.Count() > 0) { return false; }
+        return true;
+    }
+
+    public MindStyle Clone() {
+        MindStyle c = new MindStyle();
+        c.styleId = this.styleId;
+        c.fillColor = this.fillColor;
+        c.textColor = this.textColor;
+        c.borderColor = this.borderColor;
+        c.lineColor = this.lineColor;
+        c.fontFamily = this.fontFamily;
+        c.fontSize = this.fontSize;
+        c.fontBold = this.fontBold;
+        c.fontItalic = this.fontItalic;
+        c.strikeThrough = this.strikeThrough;
+        c.borderWidth = this.borderWidth;
+        c.lineWidth = this.lineWidth;
+        c.shape = this.shape;
+        c.lineStyle = this.lineStyle;
+        if (this.rawProps != null) {
+            c.rawProps = this.rawProps.Clone();
+        }
+        return c;
+    }
+}

@@ -1,0 +1,232 @@
+using System;
+using System.IO;
+using System.IO.Compression;
+using System.Json;
+using System.Text;
+using MindMap.Models;
+
+namespace MindMap.Codec;
+
+// .xmind / .xmin 归档双向编解码器（支持 ZIP 容器与裸 JSON/XML 回退）
+public class XMindArchiveCodec {
+    private const int MaxEntryBytes = 67108864; // 64 MB 单条目安全上限
+
+    private static bool IsZipMagic(byte[] bytes) {
+        if (bytes == null || bytes.Length < 4) { return false; }
+        return (bytes[0] & 255) == 0x50
+            && (bytes[1] & 255) == 0x4B
+            && (bytes[2] & 255) == 0x03
+            && (bytes[3] & 255) == 0x04;
+    }
+
+    private static bool HasUnsafePath(string entryName) {
+        if (entryName == null || entryName.Length == 0) { return true; }
+        for (int i = 0; i < entryName.Length; i = i + 1) {
+            if ((entryName[i] & 255) == 0) { return true; }
+        }
+        string norm = entryName.Replace("\\", "/");
+        if (norm.StartsWith("/")) { return true; }
+        if (norm.IndexOf(":", 0) >= 0) { return true; }
+        List<string> segs = norm.Split("/");
+        for (int i = 0; i < segs.Count; i = i + 1) {
+            if (segs[i] == "..") { return true; }
+        }
+        return false;
+    }
+
+    private static string NormalizeEntryName(string entryName) {
+        string norm = entryName.Replace("\\", "/");
+        while (norm.StartsWith("./")) {
+            norm = norm.Substring(2, norm.Length - 2);
+        }
+        return norm;
+    }
+
+    public static bool IsSupportedMindFile(string path) {
+        if (path == null || path.Length == 0) { return false; }
+        string ext = Path.GetExtension(path).ToLower();
+        return ext == ".xmind" || ext == ".xmin";
+    }
+
+    public static MindWorkbook LoadFromBytes(byte[] bytes, string sourceName) {
+        string label = (sourceName != null && sourceName.Length > 0) ? sourceName : "<memory>";
+        if (bytes == null || bytes.Length == 0) {
+            throw new IOException("Empty mind map data: " + label);
+        }
+
+        if (!XMindArchiveCodec.IsZipMagic(bytes)) {
+            string rawText = File.StripBom(Encoding.GetString(bytes)).TrimStart();
+            if (rawText.Length == 0) {
+                throw new IOException("Empty mind map text: " + label);
+            }
+            if (rawText.StartsWith("<")) {
+                return XMindLegacyXmlCodec.ParseContentXml(rawText);
+            }
+            if (rawText.StartsWith("[") || rawText.StartsWith("{")) {
+                return XMindZenCodec.ParseContentJson(rawText);
+            }
+            throw new IOException("Unsupported mind map format: " + label);
+        }
+
+        List<ZipEntry> entries = Zip.Read(bytes);
+        if (entries == null) {
+            throw new IOException("Corrupt ZIP archive: " + label);
+        }
+
+        byte[] contentJsonBytes = null;
+        byte[] contentXmlBytes = null;
+        byte[] metadataBytes = null;
+        List<string> resourceNames = new List<string>();
+        List<byte[]> resourceDatas = new List<byte[]>();
+
+        for (int i = 0; i < entries.Count; i = i + 1) {
+            ZipEntry e = entries[i];
+            if (e == null) { continue; }
+            if (XMindArchiveCodec.HasUnsafePath(e.name)) {
+                throw new IOException("Unsafe archive entry path: " + (e.name != null ? e.name : ""));
+            }
+            if (e.isDirectory) { continue; }
+            if (e.uncompressedSize < 0 || e.uncompressedSize > XMindArchiveCodec.MaxEntryBytes) {
+                throw new IOException("Archive entry exceeds 64 MB safety limit: " + e.name);
+            }
+
+            byte[] extracted = Zip.Extract(bytes, e);
+            if (extracted == null) {
+                throw new IOException("Failed to extract archive entry: " + e.name);
+            }
+            if (extracted.Length > XMindArchiveCodec.MaxEntryBytes) {
+                throw new IOException("Extracted entry exceeds 64 MB safety limit: " + e.name);
+            }
+
+            string normName = XMindArchiveCodec.NormalizeEntryName(e.name);
+            if (normName == "content.json") {
+                contentJsonBytes = extracted;
+            } else if (normName == "content.xml") {
+                contentXmlBytes = extracted;
+            } else if (normName == "metadata.json") {
+                metadataBytes = extracted;
+            } else if (normName == "manifest.json") {
+                // manifest.json 在保存时由 BuildManifestJson 重新生成
+            } else {
+                resourceNames.Add(normName);
+                resourceDatas.Add(extracted);
+            }
+        }
+
+        MindWorkbook wb = null;
+        if (contentJsonBytes != null) {
+            string jsonText = File.StripBom(Encoding.GetString(contentJsonBytes));
+            wb = XMindZenCodec.ParseContentJson(jsonText);
+        } else if (contentXmlBytes != null) {
+            string xmlText = File.StripBom(Encoding.GetString(contentXmlBytes));
+            wb = XMindLegacyXmlCodec.ParseContentXml(xmlText);
+        } else {
+            throw new IOException("Archive missing content.json and content.xml: " + label);
+        }
+
+        if (metadataBytes != null) {
+            string metaText = File.StripBom(Encoding.GetString(metadataBytes)).Trim();
+            if (metaText.Length > 0) {
+                try {
+                    wb.metadataJson = JsonValue.Parse(metaText);
+                } catch (Exception) {
+                    wb.metadataJson = null;
+                }
+            }
+        }
+
+        for (int i = 0; i < resourceNames.Count; i = i + 1) {
+            wb.PutResource(resourceNames[i], resourceDatas[i]);
+        }
+
+        return wb;
+    }
+
+    public static MindWorkbook LoadFile(string path) {
+        if (path == null || path.Length == 0) {
+            throw new ArgumentException("File path cannot be empty");
+        }
+        byte[] bytes = File.ReadAllBytes(path);
+        MindWorkbook wb = XMindArchiveCodec.LoadFromBytes(bytes, path);
+        wb.filePath = path;
+        wb.dirty = false;
+        return wb;
+    }
+
+    public static byte[] SaveToBytes(MindWorkbook wb) {
+        if (wb == null) {
+            throw new ArgumentException("Workbook cannot be null");
+        }
+        List<ZipEntry> entries = new List<ZipEntry>();
+
+        string contentJson = XMindZenCodec.SerializeContentJson(wb);
+        string metadataJson = XMindZenCodec.BuildMetadataJson(wb);
+        string manifestJson = XMindZenCodec.BuildManifestJson(wb);
+
+        entries.Add(new ZipEntry("content.json", Encoding.GetBytes(contentJson)));
+        entries.Add(new ZipEntry("metadata.json", Encoding.GetBytes(metadataJson)));
+        entries.Add(new ZipEntry("manifest.json", Encoding.GetBytes(manifestJson)));
+
+        if (wb.resourceOrder != null) {
+            for (int i = 0; i < wb.resourceOrder.Count; i = i + 1) {
+                string key = wb.resourceOrder[i];
+                if (key == null || key.Length == 0) { continue; }
+                if (key == "content.json" || key == "metadata.json" || key == "manifest.json") {
+                    continue;
+                }
+                if (XMindArchiveCodec.HasUnsafePath(key)) { continue; }
+                byte[] rbytes = wb.GetResource(key);
+                if (rbytes != null) {
+                    entries.Add(new ZipEntry(key, rbytes));
+                }
+            }
+        }
+
+        return Zip.Create(entries, 6);
+    }
+
+    public static void SaveFile(MindWorkbook wb, string path) {
+        if (wb == null) {
+            throw new ArgumentException("Workbook cannot be null");
+        }
+        if (path == null || path.Length == 0) {
+            throw new ArgumentException("File path cannot be empty");
+        }
+
+        byte[] bytes = XMindArchiveCodec.SaveToBytes(wb);
+        string dir = Path.GetDirectoryName(path);
+        if (dir != null && dir.Length > 0 && !Directory.Exists(dir)) {
+            Directory.CreateDirectoryRecursive(dir);
+        }
+
+        string tmpPath = path + ".tmp";
+        string bakPath = path + ".bak";
+        if (File.Exists(tmpPath)) {
+            File.Delete(tmpPath);
+        }
+        File.WriteAllBytes(tmpPath, bytes);
+
+        if (File.Exists(path)) {
+            if (File.Exists(bakPath)) {
+                File.Delete(bakPath);
+            }
+            File.Move(path, bakPath);
+            try {
+                File.Move(tmpPath, path);
+            } catch (Exception) {
+                if (!File.Exists(path) && File.Exists(bakPath)) {
+                    try { File.Move(bakPath, path); } catch (Exception) { }
+                }
+                throw;
+            }
+            if (File.Exists(bakPath)) {
+                try { File.Delete(bakPath); } catch (Exception) { }
+            }
+        } else {
+            File.Move(tmpPath, path);
+        }
+
+        wb.filePath = path;
+        wb.dirty = false;
+    }
+}

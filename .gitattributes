@@ -1,0 +1,19 @@
+# 统一以 LF 存取，避免 Windows 上 checkout 引入 CRLF 噪音
+* text=auto eol=lf
+
+*.zan   text eol=lf
+*.ps1   text eol=lf
+*.md    text eol=lf
+*.html  text eol=lf
+*.proj  text eol=lf
+*.pkg   text eol=lf
+
+# 二进制，不可做文本转换
+*.exe   binary
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.zip   binary
+*.xmind binary
+*.xmin  binary

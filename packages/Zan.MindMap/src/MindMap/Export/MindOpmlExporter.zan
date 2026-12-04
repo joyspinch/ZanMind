@@ -1,0 +1,77 @@
+using System;
+using System.Text;
+using MindMap.Models;
+
+namespace MindMap.Export;
+
+// OPML 2.0 标准大纲导出器
+public class MindOpmlExporter {
+    public static string ExportSheet(MindSheet sheet) {
+        if (sheet == null || sheet.rootTopic == null) { return ""; }
+        StringBuilder sb = new StringBuilder();
+        sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+        sb.Append("<opml version=\"2.0\">\n");
+        sb.Append("  <head>\n");
+        string headTitle = (sheet.title != null && sheet.title.Length > 0) ? sheet.title : sheet.rootTopic.title;
+        sb.Append("    <title>");
+        sb.Append(Encoding.XmlEscape(headTitle != null ? headTitle : "", false, true));
+        sb.Append("</title>\n");
+        sb.Append("  </head>\n");
+        sb.Append("  <body>\n");
+        MindOpmlExporter.WriteOutline(sb, sheet.rootTopic, 2);
+        sb.Append("  </body>\n");
+        sb.Append("</opml>\n");
+        return sb.ToString();
+    }
+
+    private static string EscapeAttr(string val) {
+        if (val == null || val.Length == 0) { return ""; }
+        string escaped = Encoding.XmlEscape(val, true, true);
+        if (escaped.IndexOf("\r", 0) >= 0) {
+            escaped = escaped.Replace("\r\n", "\n").Replace("\r", "&#13;");
+        }
+        if (escaped.IndexOf("\n", 0) >= 0) {
+            escaped = escaped.Replace("\n", "&#10;");
+        }
+        return escaped;
+    }
+
+    private static void AppendIndent(StringBuilder sb, int level) {
+        for (int i = 0; i < level; i = i + 1) {
+            sb.Append("  ");
+        }
+    }
+
+    private static void WriteOutline(StringBuilder sb, MindTopic topic, int indentLevel) {
+        if (topic == null) { return; }
+        MindOpmlExporter.AppendIndent(sb, indentLevel);
+        sb.Append("<outline text=\"");
+        sb.Append(MindOpmlExporter.EscapeAttr(topic.title != null ? topic.title : ""));
+        sb.Append("\"");
+
+        if (topic.note != null && topic.note.Length > 0) {
+            sb.Append(" _note=\"");
+            sb.Append(MindOpmlExporter.EscapeAttr(topic.note));
+            sb.Append("\"");
+        }
+
+        if (topic.href != null && topic.href.Length > 0) {
+            sb.Append(" type=\"link\" url=\"");
+            sb.Append(MindOpmlExporter.EscapeAttr(topic.href));
+            sb.Append("\"");
+        }
+
+        bool hasChildren = topic.children != null && topic.children.Count > 0;
+        if (!hasChildren) {
+            sb.Append("/>\n");
+            return;
+        }
+
+        sb.Append(">\n");
+        for (int i = 0; i < topic.children.Count; i = i + 1) {
+            MindOpmlExporter.WriteOutline(sb, topic.children[i], indentLevel + 1);
+        }
+        MindOpmlExporter.AppendIndent(sb, indentLevel);
+        sb.Append("</outline>\n");
+    }
+}

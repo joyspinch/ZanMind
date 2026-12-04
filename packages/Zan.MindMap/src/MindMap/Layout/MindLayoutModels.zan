@@ -1,0 +1,480 @@
+using System;
+using System.Text;
+using MindMap.Models;
+
+namespace MindMap.Layout;
+
+// 文本测量抽象（解耦 GUI 字体渲染与无头布局/SVG 导出）
+public interface ITextMeasurer {
+    double MeasureWidth(string text, int fontSize, bool bold);
+    double LineHeight(int fontSize);
+}
+
+// CJK 感知的无头文本测量器（ASCII ~0.58em，非 ASCII/CJK ~1.02em，行高 1.38em）
+public class ApproxTextMeasurer : ITextMeasurer {
+    public ApproxTextMeasurer() {
+    }
+
+    public double MeasureWidth(string text, int fontSize, bool bold) {
+        if (text == null || text.Length == 0) { return 0.0; }
+        double fs = (double)fontSize;
+        if (fs <= 0.0) { fs = 13.0; }
+        double total = 0.0;
+        int[] cp = new int[1];
+        int i = 0;
+        int n = text.Length;
+        while (i < n) {
+            int step = Encoding.DecodeCodePoint(text, i, cp);
+            if (step <= 0) {
+                i = i + 1;
+                total = total + fs * 0.58;
+            } else {
+                int code = cp[0];
+                if (code >= 128) {
+                    total = total + fs * 1.02;
+                } else {
+                    total = total + fs * 0.58;
+                }
+                i = i + step;
+            }
+        }
+        if (bold) {
+            total = total * 1.05;
+        }
+        return total;
+    }
+
+    public double LineHeight(int fontSize) {
+        double fs = (double)fontSize;
+        if (fs <= 0.0) { fs = 13.0; }
+        return fs * 1.38;
+    }
+}
+
+// 布局后的单个主题节点（仅持 parentId 字符串，杜绝强引用环）
+public class MindLayoutNode {
+    public string topicId;
+    public string parentId;
+    public int depth;
+    public int branchIndex;
+    public int side;
+    public double x;
+    public double y;
+    public double w;
+    public double h;
+    public double textX;
+    public double textY;
+    public double textW;
+    public double textH;
+    public List<string> wrappedLines;
+    public int fontSize;
+    public bool bold;
+    public bool italic;
+    public bool strikeThrough;
+    public string fillColor;
+    public string textColor;
+    public string borderColor;
+    public string branchColor;
+    public int borderWidth;
+    public int cornerRadius;
+    public MindNodeShape shape;
+    public bool folded;
+    public int hiddenChildCount;
+    public bool hasChildren;
+    public bool isDetached;
+    public bool isSummary;
+    public bool isCallout;
+    public double foldBtnX;
+    public double foldBtnY;
+    public double foldBtnR;
+
+    public MindLayoutNode() {
+        this.topicId = "";
+        this.parentId = "";
+        this.depth = 0;
+        this.branchIndex = 0;
+        this.side = 0;
+        this.x = 0.0;
+        this.y = 0.0;
+        this.w = 0.0;
+        this.h = 0.0;
+        this.textX = 0.0;
+        this.textY = 0.0;
+        this.textW = 0.0;
+        this.textH = 0.0;
+        this.wrappedLines = new List<string>();
+        this.fontSize = 13;
+        this.bold = false;
+        this.italic = false;
+        this.strikeThrough = false;
+        this.fillColor = "#FFFFFF";
+        this.textColor = "#0F172A";
+        this.borderColor = "#CBD5E1";
+        this.branchColor = "#64748B";
+        this.borderWidth = 1;
+        this.cornerRadius = 6;
+        this.shape = MindNodeShape.RoundedRect;
+        this.folded = false;
+        this.hiddenChildCount = 0;
+        this.hasChildren = false;
+        this.isDetached = false;
+        this.isSummary = false;
+        this.isCallout = false;
+        this.foldBtnX = 0.0;
+        this.foldBtnY = 0.0;
+        this.foldBtnR = 0.0;
+    }
+
+    public bool Contains(double wx, double wy) {
+        return wx >= this.x && wx <= (this.x + this.w) && wy >= this.y && wy <= (this.y + this.h);
+    }
+
+    public bool HitFoldButton(double wx, double wy) {
+        if (!this.hasChildren || this.foldBtnR <= 0.0) { return false; }
+        double dx = wx - this.foldBtnX;
+        double dy = wy - this.foldBtnY;
+        return (dx * dx + dy * dy) <= (this.foldBtnR * this.foldBtnR);
+    }
+}
+
+// 布局后的父子连线（含预采样平滑折线点）
+public class MindLayoutEdge {
+    public string fromId;
+    public string toId;
+    public double x0;
+    public double y0;
+    public double cx1;
+    public double cy1;
+    public double cx2;
+    public double cy2;
+    public double x1;
+    public double y1;
+    public MindLineStyle lineStyle;
+    public string color;
+    public double width;
+    public bool tapered;
+    public List<double> sampleX;
+    public List<double> sampleY;
+
+    public MindLayoutEdge() {
+        this.fromId = "";
+        this.toId = "";
+        this.x0 = 0.0;
+        this.y0 = 0.0;
+        this.cx1 = 0.0;
+        this.cy1 = 0.0;
+        this.cx2 = 0.0;
+        this.cy2 = 0.0;
+        this.x1 = 0.0;
+        this.y1 = 0.0;
+        this.lineStyle = MindLineStyle.Bezier;
+        this.color = "#64748B";
+        this.width = 2.0;
+        this.tapered = false;
+        this.sampleX = new List<double>();
+        this.sampleY = new List<double>();
+    }
+}
+
+// 布局后的外框分组
+public class MindLayoutBoundary {
+    public string id;
+    public string title;
+    public double x;
+    public double y;
+    public double w;
+    public double h;
+    public string fillColor;
+    public string borderColor;
+
+    public MindLayoutBoundary() {
+        this.id = "";
+        this.title = "";
+        this.x = 0.0;
+        this.y = 0.0;
+        this.w = 0.0;
+        this.h = 0.0;
+        this.fillColor = "#EFF6FF";
+        this.borderColor = "#93C5FD";
+    }
+}
+
+// 布局后的分支概要（花括号 + 概要节点框）
+public class MindLayoutSummary {
+    public string id;
+    public string title;
+    public double braceX;
+    public double braceTopY;
+    public double braceBottomY;
+    public int side;
+    public double nodeX;
+    public double nodeY;
+    public double nodeW;
+    public double nodeH;
+    public string fillColor;
+    public string textColor;
+    public string borderColor;
+
+    public MindLayoutSummary() {
+        this.id = "";
+        this.title = "";
+        this.braceX = 0.0;
+        this.braceTopY = 0.0;
+        this.braceBottomY = 0.0;
+        this.side = 1;
+        this.nodeX = 0.0;
+        this.nodeY = 0.0;
+        this.nodeW = 0.0;
+        this.nodeH = 0.0;
+        this.fillColor = "#FEF3C7";
+        this.textColor = "#92400E";
+        this.borderColor = "#F59E0B";
+    }
+}
+
+// 布局后的跨节点联系线
+public class MindLayoutRelationship {
+    public string id;
+    public string end1Id;
+    public string end2Id;
+    public string title;
+    public double x0;
+    public double y0;
+    public double cx1;
+    public double cy1;
+    public double cx2;
+    public double cy2;
+    public double x1;
+    public double y1;
+    public string color;
+    public bool dashed;
+    public List<double> sampleX;
+    public List<double> sampleY;
+
+    public MindLayoutRelationship() {
+        this.id = "";
+        this.end1Id = "";
+        this.end2Id = "";
+        this.title = "";
+        this.x0 = 0.0;
+        this.y0 = 0.0;
+        this.cx1 = 0.0;
+        this.cy1 = 0.0;
+        this.cx2 = 0.0;
+        this.cy2 = 0.0;
+        this.x1 = 0.0;
+        this.y1 = 0.0;
+        this.color = "#F97316";
+        this.dashed = true;
+        this.sampleX = new List<double>();
+        this.sampleY = new List<double>();
+    }
+}
+
+// 单张画布的完整布局计算结果
+public class MindLayoutResult {
+    public List<MindLayoutNode> nodes;
+    public Dict<string, MindLayoutNode> nodeMap;
+    public List<MindLayoutEdge> edges;
+    public List<MindLayoutBoundary> boundaries;
+    public List<MindLayoutSummary> summaries;
+    public List<MindLayoutRelationship> relationships;
+    public double minX;
+    public double minY;
+    public double maxX;
+    public double maxY;
+
+    public MindLayoutResult() {
+        this.nodes = new List<MindLayoutNode>();
+        this.nodeMap = new Dict<string, MindLayoutNode>();
+        this.edges = new List<MindLayoutEdge>();
+        this.boundaries = new List<MindLayoutBoundary>();
+        this.summaries = new List<MindLayoutSummary>();
+        this.relationships = new List<MindLayoutRelationship>();
+        this.minX = 0.0;
+        this.minY = 0.0;
+        this.maxX = 0.0;
+        this.maxY = 0.0;
+    }
+
+    public MindLayoutNode FindNode(string topicId) {
+        if (topicId == null || topicId.Length == 0) { return null; }
+        MindLayoutNode found = null;
+        if (this.nodeMap.TryGetValue(topicId, out found)) {
+            return found;
+        }
+        return null;
+    }
+
+    public MindLayoutNode HitTestNode(double wx, double wy) {
+        for (int i = this.nodes.Count - 1; i >= 0; i = i - 1) {
+            if (this.nodes[i].Contains(wx, wy)) {
+                return this.nodes[i];
+            }
+        }
+        return null;
+    }
+
+    public MindLayoutNode HitTestFoldButton(double wx, double wy) {
+        for (int i = this.nodes.Count - 1; i >= 0; i = i - 1) {
+            if (this.nodes[i].HitFoldButton(wx, wy)) {
+                return this.nodes[i];
+            }
+        }
+        return null;
+    }
+
+    // 方向键空间导航：在请求方向扇区内寻找最近且对齐度最佳的节点
+    public string FindSpatialNeighbor(string fromId, int dirX, int dirY) {
+        MindLayoutNode src = this.FindNode(fromId);
+        if (src == null) { return ""; }
+        if (dirX == 0 && dirY == 0) { return fromId; }
+
+        double ux = (double)dirX;
+        double uy = (double)dirY;
+        double uLen = MindLayoutResult.SqrtD(ux * ux + uy * uy);
+        if (uLen <= 0.0) { return ""; }
+        ux = ux / uLen;
+        uy = uy / uLen;
+
+        double sx = src.x + src.w * 0.5;
+        double sy = src.y + src.h * 0.5;
+
+        string bestConeId = "";
+        double bestConeScore = 1000000000.0;
+        string bestAnyId = "";
+        double bestAnyScore = 1000000000.0;
+
+        for (int i = 0; i < this.nodes.Count; i = i + 1) {
+            MindLayoutNode cand = this.nodes[i];
+            if (cand.topicId == fromId) { continue; }
+            double cx = cand.x + cand.w * 0.5;
+            double cy = cand.y + cand.h * 0.5;
+            double dx = cx - sx;
+            double dy = cy - sy;
+
+            double proj = dx * ux + dy * uy;
+            if (proj <= 1.0) { continue; }
+
+            double perp = dx * (0.0 - uy) + dy * ux;
+            if (perp < 0.0) { perp = 0.0 - perp; }
+
+            double score = proj + perp * 2.2;
+            if (score < bestAnyScore) {
+                bestAnyScore = score;
+                bestAnyId = cand.topicId;
+            }
+            // 约 ±65° 前向锥区，优先命中同轴/邻近行节点
+            if (proj >= perp * 0.45 && score < bestConeScore) {
+                bestConeScore = score;
+                bestConeId = cand.topicId;
+            }
+        }
+
+        if (bestConeId.Length > 0) { return bestConeId; }
+        return bestAnyId;
+    }
+
+    public void RecomputeBounds() {
+        bool hasAny = false;
+        double loX = 0.0;
+        double loY = 0.0;
+        double hiX = 0.0;
+        double hiY = 0.0;
+
+        for (int i = 0; i < this.nodes.Count; i = i + 1) {
+            MindLayoutNode n = this.nodes[i];
+            if (!hasAny) {
+                loX = n.x;
+                loY = n.y;
+                hiX = n.x + n.w;
+                hiY = n.y + n.h;
+                hasAny = true;
+            } else {
+                if (n.x < loX) { loX = n.x; }
+                if (n.y < loY) { loY = n.y; }
+                if (n.x + n.w > hiX) { hiX = n.x + n.w; }
+                if (n.y + n.h > hiY) { hiY = n.y + n.h; }
+            }
+        }
+
+        for (int i = 0; i < this.boundaries.Count; i = i + 1) {
+            MindLayoutBoundary b = this.boundaries[i];
+            if (!hasAny) {
+                loX = b.x;
+                loY = b.y;
+                hiX = b.x + b.w;
+                hiY = b.y + b.h;
+                hasAny = true;
+            } else {
+                if (b.x < loX) { loX = b.x; }
+                if (b.y < loY) { loY = b.y; }
+                if (b.x + b.w > hiX) { hiX = b.x + b.w; }
+                if (b.y + b.h > hiY) { hiY = b.y + b.h; }
+            }
+        }
+
+        for (int i = 0; i < this.summaries.Count; i = i + 1) {
+            MindLayoutSummary sm = this.summaries[i];
+            if (hasAny) {
+                if (sm.braceX < loX) { loX = sm.braceX; }
+                if (sm.braceX > hiX) { hiX = sm.braceX; }
+                if (sm.braceTopY < loY) { loY = sm.braceTopY; }
+                if (sm.braceBottomY > hiY) { hiY = sm.braceBottomY; }
+                if (sm.nodeX < loX) { loX = sm.nodeX; }
+                if (sm.nodeY < loY) { loY = sm.nodeY; }
+                if (sm.nodeX + sm.nodeW > hiX) { hiX = sm.nodeX + sm.nodeW; }
+                if (sm.nodeY + sm.nodeH > hiY) { hiY = sm.nodeY + sm.nodeH; }
+            }
+        }
+
+        for (int i = 0; i < this.edges.Count; i = i + 1) {
+            MindLayoutEdge e = this.edges[i];
+            for (int j = 0; j < e.sampleX.Count; j = j + 1) {
+                double sx = e.sampleX[j];
+                double sy = e.sampleY[j];
+                if (hasAny) {
+                    if (sx < loX) { loX = sx; }
+                    if (sx > hiX) { hiX = sx; }
+                    if (sy < loY) { loY = sy; }
+                    if (sy > hiY) { hiY = sy; }
+                }
+            }
+        }
+
+        for (int i = 0; i < this.relationships.Count; i = i + 1) {
+            MindLayoutRelationship r = this.relationships[i];
+            for (int j = 0; j < r.sampleX.Count; j = j + 1) {
+                double sx = r.sampleX[j];
+                double sy = r.sampleY[j];
+                if (hasAny) {
+                    if (sx < loX) { loX = sx; }
+                    if (sx > hiX) { hiX = sx; }
+                    if (sy < loY) { loY = sy; }
+                    if (sy > hiY) { hiY = sy; }
+                }
+            }
+        }
+
+        if (!hasAny) {
+            this.minX = 0.0;
+            this.minY = 0.0;
+            this.maxX = 0.0;
+            this.maxY = 0.0;
+        } else {
+            this.minX = loX;
+            this.minY = loY;
+            this.maxX = hiX;
+            this.maxY = hiY;
+        }
+    }
+
+    private static double SqrtD(double v) {
+        if (v <= 0.0) { return 0.0; }
+        double x = v;
+        for (int i = 0; i < 16; i = i + 1) {
+            x = 0.5 * (x + v / x);
+        }
+        return x;
+    }
+}

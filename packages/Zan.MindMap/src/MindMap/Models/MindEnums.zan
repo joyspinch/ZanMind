@@ -1,0 +1,122 @@
+using System;
+
+namespace MindMap.Models;
+
+// 思维导图结构类型（对齐 XMind structureClass 标准语义）
+public enum MindStructure {
+    Inherit = 0,
+    MindMapBalanced = 1,
+    LogicRight = 2,
+    LogicLeft = 3,
+    OrgChartDown = 4,
+    TimelineHorizontal = 5,
+    FishboneLeftHeaded = 6
+}
+
+// 节点外框形状
+public enum MindNodeShape {
+    Auto = 0,
+    RoundedRect = 1,
+    Rect = 2,
+    Capsule = 3,
+    Underline = 4,
+    Diamond = 5
+}
+
+// 分支连线样式
+public enum MindLineStyle {
+    Auto = 0,
+    Bezier = 1,
+    CurvedTapered = 2,
+    Orthogonal = 3,
+    Straight = 4,
+    RoundedElbow = 5
+}
+
+// 平衡导图中的左右分支方向覆盖
+public enum MindBranchSide {
+    Auto = 0,
+    Right = 1,
+    Left = 2
+}
+
+// 枚举与 XMind 标准字符串双向转换
+public class MindEnumCodec {
+    public static MindStructure ParseStructure(string raw) {
+        if (raw == null || raw.Length == 0) { return MindStructure.Inherit; }
+        string s = raw.ToLower();
+        if (s.IndexOf("logic.right", 0) >= 0) { return MindStructure.LogicRight; }
+        if (s.IndexOf("logic.left", 0) >= 0) { return MindStructure.LogicLeft; }
+        if (s.IndexOf("org-chart", 0) >= 0 || s.IndexOf("orgchart", 0) >= 0 || s.IndexOf("tree.", 0) >= 0) {
+            return MindStructure.OrgChartDown;
+        }
+        if (s.IndexOf("timeline", 0) >= 0) { return MindStructure.TimelineHorizontal; }
+        if (s.IndexOf("fishbone", 0) >= 0) { return MindStructure.FishboneLeftHeaded; }
+        if (s.IndexOf("map.", 0) >= 0) { return MindStructure.MindMapBalanced; }
+        return MindStructure.MindMapBalanced;
+    }
+
+    public static string FormatStructure(MindStructure st) {
+        if (st == MindStructure.MindMapBalanced) { return "org.xmind.ui.map.unbalanced"; }
+        if (st == MindStructure.LogicRight) { return "org.xmind.ui.logic.right"; }
+        if (st == MindStructure.LogicLeft) { return "org.xmind.ui.logic.left"; }
+        if (st == MindStructure.OrgChartDown) { return "org.xmind.ui.org-chart.down"; }
+        if (st == MindStructure.TimelineHorizontal) { return "org.xmind.ui.timeline.horizontal"; }
+        if (st == MindStructure.FishboneLeftHeaded) { return "org.xmind.ui.fishbone.leftHeaded"; }
+        return "";
+    }
+
+    public static string StructureDisplayName(MindStructure st) {
+        if (st == MindStructure.MindMapBalanced) { return "思维导图"; }
+        if (st == MindStructure.LogicRight) { return "右侧逻辑图"; }
+        if (st == MindStructure.LogicLeft) { return "左侧逻辑图"; }
+        if (st == MindStructure.OrgChartDown) { return "组织架构图"; }
+        if (st == MindStructure.TimelineHorizontal) { return "水平时间轴"; }
+        if (st == MindStructure.FishboneLeftHeaded) { return "鱼骨图"; }
+        return "继承父级";
+    }
+
+    public static MindNodeShape ParseShape(string raw) {
+        if (raw == null || raw.Length == 0) { return MindNodeShape.Auto; }
+        string s = raw.ToLower();
+        if (s.IndexOf("roundedrect", 0) >= 0) { return MindNodeShape.RoundedRect; }
+        if (s.IndexOf("ellipse", 0) >= 0 || s.IndexOf("capsule", 0) >= 0 || s.IndexOf("circle", 0) >= 0) {
+            return MindNodeShape.Capsule;
+        }
+        if (s.IndexOf("underline", 0) >= 0) { return MindNodeShape.Underline; }
+        if (s.IndexOf("diamond", 0) >= 0) { return MindNodeShape.Diamond; }
+        if (s.IndexOf("rect", 0) >= 0) { return MindNodeShape.Rect; }
+        return MindNodeShape.Auto;
+    }
+
+    public static string FormatShape(MindNodeShape shape) {
+        if (shape == MindNodeShape.RoundedRect) { return "org.xmind.topicShape.roundedRect"; }
+        if (shape == MindNodeShape.Rect) { return "org.xmind.topicShape.rect"; }
+        if (shape == MindNodeShape.Capsule) { return "org.xmind.topicShape.ellipse"; }
+        if (shape == MindNodeShape.Underline) { return "org.xmind.topicShape.underline"; }
+        if (shape == MindNodeShape.Diamond) { return "org.xmind.topicShape.diamond"; }
+        return "";
+    }
+
+    public static MindLineStyle ParseLineStyle(string raw) {
+        if (raw == null || raw.Length == 0) { return MindLineStyle.Auto; }
+        string s = raw.ToLower();
+        if (s.IndexOf("tapered", 0) >= 0) { return MindLineStyle.CurvedTapered; }
+        if (s.IndexOf("elbow", 0) >= 0 || s.IndexOf("roundedelbow", 0) >= 0) { return MindLineStyle.RoundedElbow; }
+        if (s.IndexOf("angular", 0) >= 0 || s.IndexOf("orthogonal", 0) >= 0 || s.IndexOf("polyline", 0) >= 0) {
+            return MindLineStyle.Orthogonal;
+        }
+        if (s.IndexOf("straight", 0) >= 0) { return MindLineStyle.Straight; }
+        if (s.IndexOf("curve", 0) >= 0 || s.IndexOf("bezier", 0) >= 0) { return MindLineStyle.Bezier; }
+        return MindLineStyle.Auto;
+    }
+
+    public static string FormatLineStyle(MindLineStyle ls) {
+        if (ls == MindLineStyle.Bezier) { return "org.xmind.branchConnection.curve"; }
+        if (ls == MindLineStyle.CurvedTapered) { return "org.xmind.branchConnection.bight"; }
+        if (ls == MindLineStyle.Orthogonal) { return "org.xmind.branchConnection.elbow"; }
+        if (ls == MindLineStyle.RoundedElbow) { return "org.xmind.branchConnection.roundedElbow"; }
+        if (ls == MindLineStyle.Straight) { return "org.xmind.branchConnection.straight"; }
+        return "";
+    }
+}

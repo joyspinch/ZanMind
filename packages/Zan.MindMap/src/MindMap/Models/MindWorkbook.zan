@@ -1,0 +1,236 @@
+using System;
+using System.Json;
+using System.Text;
+
+namespace MindMap.Models;
+
+// 轻量唯一 ID 生成器（XMind 风格 16 进制/Base36 短串，线程安全单调递增）
+public class MindIdGen {
+    private static long s_seq = 1L;
+    private static long s_seed = 0L;
+
+    public static string Next() {
+        if (MindIdGen.s_seed == 0L) {
+            long ms = DateTime.GetCurrentUnixMilliseconds();
+            MindIdGen.s_seed = ms > 0L ? ms : 1700000000000L;
+        }
+        long n = MindIdGen.s_seq;
+        MindIdGen.s_seq = n + 1L;
+        long mixed = (MindIdGen.s_seed ^ (n * 2654435761L)) & 0x7FFFFFFFFFFFFFFFL;
+        return "zm" + MindIdGen.ToBase36(mixed) + MindIdGen.ToBase36(n + 1000L);
+    }
+
+    private static string ToBase36(long v) {
+        string digits = "0123456789abcdefghijklmnopqrstuvwxyz";
+        if (v <= 0L) { return "0"; }
+        List<int> buf = new List<int>();
+        long cur = v;
+        while (cur > 0L) {
+            int r = (int)(cur % 36L);
+            buf.Add(r);
+            cur = cur / 36L;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = buf.Count - 1; i >= 0; i = i - 1) {
+            int idx = buf[i];
+            sb.Append(digits.Substring(idx, 1));
+        }
+        return sb.ToString();
+    }
+}
+
+// 单个思维导图画布（对应 XMind 的一个 Sheet）
+public class MindSheet {
+    public string id;
+    public string title;
+    public MindTopic rootTopic;
+    public List<MindRelationship> relationships;
+    public string themeId;
+    public JsonValue rawTheme;
+    public JsonValue rawExtra;
+
+    public MindSheet(string id, string title, string rootTitle) {
+        this.id = id;
+        this.title = title;
+        this.rootTopic = new MindTopic(MindIdGen.Next(), rootTitle);
+        this.rootTopic.structure = MindStructure.MindMapBalanced;
+        this.relationships = new List<MindRelationship>();
+        this.themeId = "classic-light";
+        this.rawTheme = null;
+        this.rawExtra = null;
+    }
+
+    public MindTopic FindTopic(string topicId) {
+        if (this.rootTopic == null) { return null; }
+        return this.rootTopic.FindById(topicId);
+    }
+
+    public MindTopic FindParent(string topicId) {
+        if (this.rootTopic == null) { return null; }
+        if (this.rootTopic.id == topicId) { return null; }
+        return this.rootTopic.FindParentOf(topicId);
+    }
+
+    public MindStructure EffectiveStructure() {
+        if (this.rootTopic == null || this.rootTopic.structure == MindStructure.Inherit) {
+            return MindStructure.MindMapBalanced;
+        }
+        return this.rootTopic.structure;
+    }
+
+    public MindTheme ResolveTheme() {
+        return MindTheme.ById(this.themeId);
+    }
+
+    public MindSheet CloneDeep() {
+        MindSheet s = new MindSheet(this.id, this.title, "");
+        if (this.rootTopic != null) {
+            s.rootTopic = this.rootTopic.CloneDeep(false);
+        }
+        for (int i = 0; i < this.relationships.Count; i = i + 1) {
+            s.relationships.Add(this.relationships[i].Clone());
+        }
+        s.themeId = this.themeId;
+        if (this.rawTheme != null) { s.rawTheme = this.rawTheme.Clone(); }
+        if (this.rawExtra != null) { s.rawExtra = this.rawExtra.Clone(); }
+        return s;
+    }
+}
+
+// 思维导图工作簿（对应一个 .xmind / .xmin 文件）
+public class MindWorkbook {
+    public List<MindSheet> sheets;
+    public int activeSheetIndex;
+    // 保留压缩包内 resources/* 及未知附属条目原始字节，保存回写零丢失
+    public Dict<string, byte[]> resources;
+    public List<string> resourceOrder;
+    public JsonValue metadataJson;
+    public string sourceFormat;
+    public string filePath;
+    public bool dirty;
+
+    public MindWorkbook() {
+        this.sheets = new List<MindSheet>();
+        this.activeSheetIndex = 0;
+        this.resources = new Dict<string, byte[]>();
+        this.resourceOrder = new List<string>();
+        this.metadataJson = null;
+        this.sourceFormat = "xmind-zen";
+        this.filePath = "";
+        this.dirty = false;
+    }
+
+    public MindSheet ActiveSheet() {
+        if (this.sheets.Count == 0) {
+            this.sheets.Add(new MindSheet(MindIdGen.Next(), "画布 1", "中心主题"));
+            this.activeSheetIndex = 0;
+        }
+        if (this.activeSheetIndex < 0 || this.activeSheetIndex >= this.sheets.Count) {
+            this.activeSheetIndex = 0;
+        }
+        return this.sheets[this.activeSheetIndex];
+    }
+
+    public void PutResource(string entryPath, byte[] bytes) {
+        if (!this.resources.ContainsKey(entryPath)) {
+            this.resourceOrder.Add(entryPath);
+        }
+        this.resources[entryPath] = bytes;
+    }
+
+    public byte[] GetResource(string entryPath) {
+        byte[] outBytes = null;
+        if (this.resources.TryGetValue(entryPath, out outBytes)) {
+            return outBytes;
+        }
+        return null;
+    }
+
+    public static MindWorkbook CreateBlank(string rootTitle) {
+        MindWorkbook wb = new MindWorkbook();
+        MindSheet sheet = new MindSheet(MindIdGen.Next(), "画布 1", rootTitle);
+        sheet.rootTopic.AddChild("分支主题 1");
+        sheet.rootTopic.AddChild("分支主题 2");
+        sheet.rootTopic.AddChild("分支主题 3");
+        wb.sheets.Add(sheet);
+        wb.activeSheetIndex = 0;
+        return wb;
+    }
+
+    public static MindWorkbook CreateDemo() {
+        MindWorkbook wb = new MindWorkbook();
+        MindSheet s1 = new MindSheet(MindIdGen.Next(), "产品架构", "ZanMind 商业思维导图");
+        s1.themeId = "classic-light";
+
+        MindTopic b1 = s1.rootTopic.AddChild("格式兼容与数据保真");
+        b1.markers.Add("priority-1");
+        MindTopic b1a = b1.AddChild("XMind Zen / 2020+ (content.json)");
+        b1a.labels.Add("核心");
+        MindTopic b1b = b1.AddChild("XMind 8 经典版 (content.xml)");
+        b1b.labels.Add("兼容");
+        MindTopic b1c = b1.AddChild("未知扩展与附件资源无损回写");
+        b1c.note = "保留原 .xmind 压缩包内的 resources/ 图片附件及扩展 JSON 字段。";
+
+        MindTopic b2 = s1.rootTopic.AddChild("多结构布局引擎");
+        b2.markers.Add("priority-2");
+        b2.AddChild("左右平衡思维导图");
+        b2.AddChild("右侧 / 左侧逻辑图");
+        b2.AddChild("向下组织架构图");
+        b2.AddChild("水平时间轴 & 鱼骨图");
+
+        MindTopic b3 = s1.rootTopic.AddChild("商业级交互体验");
+        b3.markers.Add("star-green");
+        b3.AddChild("Tab / Enter / Delete 全键盘流");
+        b3.AddChild("原地中文 IME 编辑与缩放");
+        b3.AddChild("拖拽重组与跨节点联系线");
+        b3.AddChild("外框分组与分支概要");
+
+        MindTopic b4 = s1.rootTopic.AddChild("导出与生态复用");
+        b4.markers.Add("task-done");
+        b4.AddChild("纯矢量 SVG / 高清 PNG");
+        b4.AddChild("Markdown 大纲双向导入导出");
+        b4.AddChild("独立包 Zan.MindMap & Zan.Gui.MindMap");
+
+        // 添加外框分组与跨节点联系演示
+        MindBoundary bnd = new MindBoundary();
+        bnd.id = MindIdGen.Next();
+        bnd.rangeStart = 0;
+        bnd.rangeEnd = 1;
+        bnd.title = "双代格式引擎";
+        b1.boundaries.Add(bnd);
+
+        MindSummary sum = new MindSummary();
+        sum.id = MindIdGen.Next();
+        sum.rangeStart = 0;
+        sum.rangeEnd = 1;
+        sum.topicId = MindIdGen.Next();
+        sum.title = "核心交付能力";
+        b4.summaries.Add(sum);
+
+        MindRelationship rel = new MindRelationship();
+        rel.id = MindIdGen.Next();
+        rel.end1Id = b1a.id;
+        rel.end2Id = b4.children[0].id;
+        rel.title = "双向数据流";
+        s1.relationships.Add(rel);
+
+        wb.sheets.Add(s1);
+
+        MindSheet s2 = new MindSheet(MindIdGen.Next(), "项目排期", "Q1 迭代路线图");
+        s2.rootTopic.structure = MindStructure.TimelineHorizontal;
+        s2.themeId = "business-blue";
+        MindTopic m1 = s2.rootTopic.AddChild("M1 核心引擎");
+        m1.AddChild("模型与 .xmind 编解码");
+        m1.AddChild("多结构布局与导出");
+        MindTopic m2 = s2.rootTopic.AddChild("M2 商业画布");
+        m2.AddChild("抗锯齿贝塞尔渲染");
+        m2.AddChild("编辑 / 快捷键 / 拖拽");
+        MindTopic m3 = s2.rootTopic.AddChild("M3 桌面发布");
+        m3.AddChild("FilePicker & 多主题工作台");
+        m3.AddChild("实机验收 & 打包");
+        wb.sheets.Add(s2);
+
+        wb.activeSheetIndex = 0;
+        return wb;
+    }
+}

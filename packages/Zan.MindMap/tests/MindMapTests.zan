@@ -1,0 +1,283 @@
+using System;
+using System.IO;
+using System.IO.Compression;
+using System.Json;
+using System.Text;
+using MindMap.Models;
+using MindMap.Codec;
+using MindMap.Layout;
+using MindMap.Commands;
+using MindMap.Export;
+
+namespace MindMap.Tests;
+
+public class MindMapTests {
+    private static int s_passed = 0;
+    private static int s_failed = 0;
+
+    private static void Assert(bool cond, string msg) {
+        if (cond) {
+            MindMapTests.s_passed = MindMapTests.s_passed + 1;
+        } else {
+            MindMapTests.s_failed = MindMapTests.s_failed + 1;
+            Console.WriteLine("FAIL: " + msg);
+        }
+    }
+
+    private static void TestXMindZenRoundTrip() {
+        MindWorkbook wb = MindWorkbook.CreateDemo();
+        MindSheet s1 = wb.sheets[0];
+        MindTopic b1 = s1.rootTopic.children[0];
+        b1.href = "https://example.com/zanmind?a=1&b=2";
+        b1.style.fillColor = "#DBEAFE";
+        b1.style.textColor = "#1E3A8A";
+        b1.style.borderColor = "#3B82F6";
+        b1.style.fontBold = true;
+        b1.style.shape = MindNodeShape.Capsule;
+        b1.folded = false;
+
+        // 附加未知扩展字段与二进制附件测试无损保真
+        JsonValue extra = JsonValue.NewObject();
+        extra.PutStr("customVendorTag", "zanmind-keep-me");
+        b1.rawExtra = extra;
+
+        byte[] imgBytes = new byte[8];
+        imgBytes[0] = (byte)137; imgBytes[1] = (byte)80; imgBytes[2] = (byte)78; imgBytes[3] = (byte)71;
+        imgBytes[4] = (byte)13;  imgBytes[5] = (byte)10; imgBytes[6] = (byte)26; imgBytes[7] = (byte)10;
+        wb.PutResource("resources/sample.png", imgBytes);
+
+        // 添加自由主题
+        MindTopic detached = new MindTopic(MindIdGen.Next(), "自由浮动主题");
+        detached.hasCustomPos = true;
+        detached.posX = 320.0;
+        detached.posY = -180.0;
+        s1.rootTopic.detachedChildren.Add(detached);
+
+        // 保存为 .xmind 与 .xmin 两种后缀并读回
+        string tmpDir = "build/test_artifacts";
+        Directory.CreateDirectoryRecursive(tmpDir);
+        string p1 = tmpDir + "/demo.xmind";
+        string p2 = tmpDir + "/demo.xmin";
+
+        MindMapTests.Assert(XMindArchiveCodec.IsSupportedMindFile(p1), "supports .xmind");
+        MindMapTests.Assert(XMindArchiveCodec.IsSupportedMindFile(p2), "supports .xmin");
+        MindMapTests.Assert(!XMindArchiveCodec.IsSupportedMindFile("foo.txt"), "rejects .txt");
+
+        XMindArchiveCodec.SaveFile(wb, p1);
+        XMindArchiveCodec.SaveFile(wb, p2);
+
+        MindWorkbook loaded = XMindArchiveCodec.LoadFile(p1);
+        MindWorkbook loadedMin = XMindArchiveCodec.LoadFile(p2);
+
+        MindMapTests.Assert(loaded != null && loaded.sheets.Count == 2, "zen roundtrip sheet count == 2");
+        MindMapTests.Assert(loadedMin != null && loadedMin.sheets.Count == 2, "xmin roundtrip sheet count == 2");
+        MindMapTests.Assert(loaded.sourceFormat == "xmind-zen", "zen format detected");
+
+        MindSheet ls1 = loaded.sheets[0];
+        MindMapTests.Assert(ls1.title == "产品架构", "sheet 1 title preserved");
+        MindMapTests.Assert(ls1.rootTopic.title == "ZanMind 商业思维导图", "root title preserved");
+        MindMapTests.Assert(ls1.rootTopic.children.Count == 4, "4 main branches preserved");
+
+        MindTopic lb1 = ls1.rootTopic.children[0];
+        MindMapTests.Assert(lb1.href == "https://example.com/zanmind?a=1&b=2", "href preserved");
+        MindMapTests.Assert(lb1.style.fillColor == "#DBEAFE", "fill color preserved");
+        MindMapTests.Assert(lb1.style.fontBold, "bold preserved");
+        MindMapTests.Assert(lb1.style.shape == MindNodeShape.Capsule, "shape preserved");
+        MindMapTests.Assert(lb1.markers.Count == 1 && lb1.markers[0] == "priority-1", "markers preserved");
+        MindMapTests.Assert(lb1.children[0].labels.Count == 1 && lb1.children[0].labels[0] == "核心", "labels preserved");
+        MindMapTests.Assert(lb1.children[2].note.IndexOf("resources/", 0) >= 0, "note preserved");
+        MindMapTests.Assert(lb1.boundaries.Count == 1 && lb1.boundaries[0].title == "双代格式引擎", "boundary preserved");
+        MindMapTests.Assert(ls1.rootTopic.children[3].summaries.Count == 1, "summary preserved");
+        MindMapTests.Assert(ls1.relationships.Count == 1 && ls1.relationships[0].title == "双向数据流", "relationship preserved");
+        MindMapTests.Assert(ls1.rootTopic.detachedChildren.Count == 1 && ls1.rootTopic.detachedChildren[0].title == "自由浮动主题", "detached topic preserved");
+
+        // 验证未知字段 rawExtra 与二进制资源无损保留
+        MindMapTests.Assert(lb1.rawExtra != null && lb1.rawExtra.Str("customVendorTag", "") == "zanmind-keep-me", "rawExtra preserved");
+        byte[] res = loaded.GetResource("resources/sample.png");
+        MindMapTests.Assert(res != null && res.Length == 8 && (res[0] & 255) == 137 && (res[1] & 255) == 80, "binary resource preserved byte-for-byte");
+
+        // 第二画布结构
+        MindMapTests.Assert(loaded.sheets[1].rootTopic.structure == MindStructure.TimelineHorizontal, "sheet 2 timeline structure preserved");
+    }
+
+    private static void TestXMind8LegacyXml() {
+        string xml = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>"
+            + "<xmap-content xmlns=\"urn:xmind:xmap:xmlns:content:2.0\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" version=\"2.0\">"
+            + "<sheet id=\"s-legacy-1\"><title>经典导图</title>"
+            + "<topic id=\"t-root\" structure-class=\"org.xmind.ui.logic.right\"><title>XMind 8 根节点</title>"
+            + "<children><topics type=\"attached\">"
+            + "<topic id=\"t-c1\" branch=\"folded\" xlink:href=\"https://xmind.app\"><title>分支甲</title>"
+            + "<notes><plain>这是旧版备注</plain></notes>"
+            + "<labels><label>老版本</label></labels>"
+            + "<marker-refs><marker-ref marker-id=\"priority-2\"/></marker-refs>"
+            + "<children><topics type=\"attached\"><topic id=\"t-c1-1\"><title>子节点A</title></topic></topics></children>"
+            + "</topic>"
+            + "<topic id=\"t-c2\"><title>分支乙</title></topic>"
+            + "</topics></children>"
+            + "<boundaries><boundary id=\"b-1\" range=\"(0,1)\"><title>旧版外框</title></boundary></boundaries>"
+            + "</topic>"
+            + "<relationships><relationship id=\"r-1\" end1=\"t-c1\" end2=\"t-c2\"><title>关联</title></relationship></relationships>"
+            + "</sheet></xmap-content>";
+
+        List<ZipEntry> entries = new List<ZipEntry>();
+        entries.Add(new ZipEntry("content.xml", Encoding.GetBytes(xml)));
+        byte[] zipBytes = Zip.Create(entries, 6);
+
+        MindWorkbook wb = XMindArchiveCodec.LoadFromBytes(zipBytes, "legacy.xmind");
+        MindMapTests.Assert(wb != null && wb.sourceFormat == "xmind-8", "xmind-8 source format detected");
+        MindMapTests.Assert(wb.sheets.Count == 1, "xmind-8 sheet count == 1");
+        MindSheet sh = wb.sheets[0];
+        MindMapTests.Assert(sh.title == "经典导图", "xmind-8 sheet title");
+        MindMapTests.Assert(sh.rootTopic.title == "XMind 8 根节点", "xmind-8 root title");
+        MindMapTests.Assert(sh.rootTopic.structure == MindStructure.LogicRight, "xmind-8 structure");
+        MindMapTests.Assert(sh.rootTopic.children.Count == 2, "xmind-8 children count == 2");
+        MindTopic c1 = sh.rootTopic.children[0];
+        MindMapTests.Assert(c1.folded, "xmind-8 folded parsed");
+        MindMapTests.Assert(c1.href == "https://xmind.app", "xmind-8 xlink:href parsed");
+        MindMapTests.Assert(c1.note == "这是旧版备注", "xmind-8 note parsed");
+        MindMapTests.Assert(c1.labels.Count == 1 && c1.labels[0] == "老版本", "xmind-8 label parsed");
+        MindMapTests.Assert(c1.markers.Count == 1 && c1.markers[0] == "priority-2", "xmind-8 marker parsed");
+        MindMapTests.Assert(sh.rootTopic.boundaries.Count == 1 && sh.rootTopic.boundaries[0].title == "旧版外框", "xmind-8 boundary parsed");
+        MindMapTests.Assert(sh.relationships.Count == 1 && sh.relationships[0].title == "关联", "xmind-8 relationship parsed");
+
+        // 升维保存为 Zen 格式再读回
+        byte[] upgraded = XMindArchiveCodec.SaveToBytes(wb);
+        MindWorkbook wb2 = XMindArchiveCodec.LoadFromBytes(upgraded, "upgraded.xmind");
+        MindMapTests.Assert(wb2.sourceFormat == "xmind-zen" && wb2.sheets[0].rootTopic.children.Count == 2, "xmind-8 upgraded to zen roundtrip");
+    }
+
+    private static bool RectsOverlap(MindLayoutNode a, MindLayoutNode b) {
+        double eps = 1.0;
+        if (a.x + a.w <= b.x + eps) { return false; }
+        if (b.x + b.w <= a.x + eps) { return false; }
+        if (a.y + a.h <= b.y + eps) { return false; }
+        if (b.y + b.h <= a.y + eps) { return false; }
+        return true;
+    }
+
+    private static void TestAllSixLayoutsNoOverlap() {
+        MindWorkbook wb = MindWorkbook.CreateDemo();
+        MindSheet sheet = wb.sheets[0];
+        ApproxTextMeasurer meas = new ApproxTextMeasurer();
+
+        List<MindStructure> structs = new List<MindStructure>();
+        structs.Add(MindStructure.MindMapBalanced);
+        structs.Add(MindStructure.LogicRight);
+        structs.Add(MindStructure.LogicLeft);
+        structs.Add(MindStructure.OrgChartDown);
+        structs.Add(MindStructure.TimelineHorizontal);
+        structs.Add(MindStructure.FishboneLeftHeaded);
+
+        for (int si = 0; si < structs.Count; si = si + 1) {
+            MindStructure st = structs[si];
+            sheet.rootTopic.structure = st;
+            MindLayoutResult res = MindLayoutEngine.Compute(sheet, meas);
+            MindMapTests.Assert(res.nodes.Count >= 16, "layout nodes count for " + MindEnumCodec.StructureDisplayName(st));
+            MindMapTests.Assert(res.edges.Count >= 15, "layout edges count for " + MindEnumCodec.StructureDisplayName(st));
+
+            int overlapCount = 0;
+            for (int i = 0; i < res.nodes.Count; i = i + 1) {
+                MindLayoutNode a = res.nodes[i];
+                if (a.isDetached) { continue; }
+                for (int j = i + 1; j < res.nodes.Count; j = j + 1) {
+                    MindLayoutNode b = res.nodes[j];
+                    if (b.isDetached) { continue; }
+                    if (MindMapTests.RectsOverlap(a, b)) {
+                        overlapCount = overlapCount + 1;
+                    }
+                }
+            }
+            MindMapTests.Assert(overlapCount == 0, "zero overlap in " + MindEnumCodec.StructureDisplayName(st) + " (overlaps=" + Convert.ToString(overlapCount) + ")");
+
+            // 命中测试与空间方向导航
+            MindLayoutNode rootLn = res.FindNode(sheet.rootTopic.id);
+            MindMapTests.Assert(rootLn != null, "root layout node found");
+            MindLayoutNode hit = res.HitTestNode(rootLn.x + rootLn.w * 0.5, rootLn.y + rootLn.h * 0.5);
+            MindMapTests.Assert(hit != null && hit.topicId == sheet.rootTopic.id, "hit test root works");
+        }
+
+        // 折叠隐藏计数测试
+        sheet.rootTopic.structure = MindStructure.MindMapBalanced;
+        MindTopic b1 = sheet.rootTopic.children[0];
+        b1.folded = true;
+        MindLayoutResult foldedRes = MindLayoutEngine.Compute(sheet, meas);
+        MindLayoutNode b1Ln = foldedRes.FindNode(b1.id);
+        MindMapTests.Assert(b1Ln != null && b1Ln.folded && b1Ln.hiddenChildCount == 3, "folded hidden child count == 3");
+        MindMapTests.Assert(foldedRes.FindNode(b1.children[0].id) == null, "folded child excluded from layout");
+        b1.folded = false;
+    }
+
+    private static void TestCommandsAndUndoRedo() {
+        MindWorkbook wb = MindWorkbook.CreateBlank("核心主题");
+        MindHistory hist = new MindHistory();
+        string rootId = wb.ActiveSheet().rootTopic.id;
+
+        string newChild = MindEditorOps.AddChildTopic(wb, hist, rootId, "新增子分支");
+        MindMapTests.Assert(newChild.Length > 0 && wb.ActiveSheet().rootTopic.children.Count == 4, "add child");
+        MindMapTests.Assert(hist.CanUndo(), "can undo after add");
+
+        string newSib = MindEditorOps.AddSiblingTopic(wb, hist, newChild, "同级分支");
+        MindMapTests.Assert(newSib.Length > 0 && wb.ActiveSheet().rootTopic.children.Count == 5, "add sibling");
+
+        string wrapped = MindEditorOps.InsertParentTopic(wb, hist, newSib, "聚合父节点");
+        MindMapTests.Assert(wrapped.Length > 0, "insert parent");
+
+        MindMapTests.Assert(MindEditorOps.RenameTopic(wb, hist, wrapped, "已改名父节点"), "rename topic");
+        MindTopic renamedNode = wb.ActiveSheet().FindTopic(wrapped);
+        MindMapTests.Assert(renamedNode != null && renamedNode.title == "已改名父节点", "rename applied");
+
+        // 防循环移动：不可将父节点移动到其子节点内
+        MindMapTests.Assert(!MindEditorOps.MoveTopic(wb, hist, wrapped, newSib, 0), "cycle move blocked");
+        // 不可删除根节点
+        MindMapTests.Assert(MindEditorOps.DeleteTopic(wb, hist, rootId) == rootId, "root delete blocked");
+
+        // 连续 Undo 到初始状态
+        int undoSteps = 0;
+        while (hist.CanUndo()) {
+            hist.Undo(wb, rootId);
+            undoSteps = undoSteps + 1;
+        }
+        MindMapTests.Assert(undoSteps == 4 && wb.ActiveSheet().rootTopic.children.Count == 3, "undo restores original 3 children");
+
+        // 连续 Redo 回到最终状态
+        while (hist.CanRedo()) {
+            hist.Redo(wb, rootId);
+        }
+        MindTopic redoneNode = wb.ActiveSheet().FindTopic(wrapped);
+        MindMapTests.Assert(redoneNode != null && redoneNode.title == "已改名父节点", "redo restores renamed parent");
+    }
+
+    private static void TestExporters() {
+        MindWorkbook wb = MindWorkbook.CreateDemo();
+        MindSheet sheet = wb.sheets[0];
+        sheet.rootTopic.children[0].title = "兼容 <XML> & \"JSON\"";
+        ApproxTextMeasurer meas = new ApproxTextMeasurer();
+        MindLayoutResult layout = MindLayoutEngine.Compute(sheet, meas);
+
+        string svg = MindSvgExporter.ExportSheet(sheet, layout, 40.0);
+        MindMapTests.Assert(svg.IndexOf("<svg", 0) >= 0 && svg.IndexOf("</svg>", 0) > 0, "svg valid tags");
+        MindMapTests.Assert(svg.IndexOf("&lt;XML&gt; &amp;", 0) >= 0 && svg.IndexOf("<XML>", 0) < 0, "svg escapes XML entities");
+        MindMapTests.Assert(svg.IndexOf("ZanMind 商业思维导图", 0) >= 0, "svg includes root title");
+
+        string md = MindMarkdownExporter.ExportSheet(sheet);
+        MindMapTests.Assert(md.IndexOf("# ZanMind 商业思维导图", 0) >= 0, "markdown root heading");
+        MindSheet imported = MindMarkdownExporter.ImportMarkdown(md, "导入画布");
+        MindMapTests.Assert(imported.rootTopic.title == "ZanMind 商业思维导图", "markdown roundtrip root");
+        MindMapTests.Assert(imported.rootTopic.children.Count == 4, "markdown roundtrip 4 main branches");
+
+        string opml = MindOpmlExporter.ExportSheet(sheet);
+        MindMapTests.Assert(opml.IndexOf("<opml version=\"2.0\"", 0) >= 0 && opml.IndexOf("</opml>", 0) > 0, "opml valid structure");
+    }
+
+    public static int Main() {
+        MindMapTests.TestXMindZenRoundTrip();
+        MindMapTests.TestXMind8LegacyXml();
+        MindMapTests.TestAllSixLayoutsNoOverlap();
+        MindMapTests.TestCommandsAndUndoRedo();
+        MindMapTests.TestExporters();
+
+        Console.WriteLine("Zan.MindMap Tests: passed=" + Convert.ToString(MindMapTests.s_passed)
+            + " failed=" + Convert.ToString(MindMapTests.s_failed));
+        return MindMapTests.s_failed == 0 ? 0 : 1;
+    }
+}

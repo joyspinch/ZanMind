@@ -1,0 +1,944 @@
+using System;
+using System.IO;
+using System.Json;
+using System.Text;
+using MindMap.Models;
+
+namespace MindMap.Codec;
+
+// XMind Zen / 2020+ (content.json / metadata.json / manifest.json) 双向编解码器
+public class XMindZenCodec {
+    private static int MaxTopicDepth = 256;
+
+    // 解析范围字符串，如 "(0,2)" -> start=0, end=2
+    public static void ParseRange(string rangeStr, out int start, out int end) {
+        start = 0;
+        end = 0;
+        if (rangeStr == null || rangeStr.Length == 0) { return; }
+        string s = rangeStr.Trim();
+        if (s.StartsWith("(") && s.EndsWith(")") && s.Length >= 2) {
+            s = s.Substring(1, s.Length - 2).Trim();
+        }
+        if (s.Length == 0) { return; }
+        List<string> parts = s.Split(",");
+        if (parts.Count >= 1) {
+            start = parts[0].Trim().ToInt32(0);
+            end = start;
+        }
+        if (parts.Count >= 2) {
+            end = parts[1].Trim().ToInt32(start);
+        }
+        if (end < start) {
+            int tmp = start;
+            start = end;
+            end = tmp;
+        }
+    }
+
+    public static string FormatRange(int start, int end) {
+        int s = start;
+        int e = end;
+        if (e < s) { e = s; }
+        return "(" + Convert.ToString(s) + "," + Convert.ToString(e) + ")";
+    }
+
+    private static int ParseUnitInt(string raw, int fallback) {
+        if (raw == null || raw.Length == 0) { return fallback; }
+        string s = raw.Trim().ToLower();
+        if (s.EndsWith("pt") && s.Length > 2) {
+            s = s.Substring(0, s.Length - 2).Trim();
+        } else if (s.EndsWith("px") && s.Length > 2) {
+            s = s.Substring(0, s.Length - 2).Trim();
+        }
+        if (s.Length == 0) { return fallback; }
+        int iv = 0;
+        if (int.TryParse(s, out iv)) {
+            return iv;
+        }
+        double dv = 0.0;
+        if (double.TryParse(s, out dv)) {
+            return (int)(dv >= 0.0 ? dv + 0.5 : dv - 0.5);
+        }
+        return fallback;
+    }
+
+    private static bool IsHexDark(string hex) {
+        if (hex == null || hex.Length == 0) { return false; }
+        int argb = MindTheme.ParseHexArgb(hex, -1);
+        if (argb == -1) { return false; }
+        int r = (argb >> 16) & 255;
+        int g = (argb >> 8) & 255;
+        int b = argb & 255;
+        int luma = (r * 299 + g * 587 + b * 114) / 1000;
+        return luma < 128;
+    }
+
+    private static string MapThemeIdFromValue(JsonValue themeVal) {
+        if (themeVal == null) { return "classic-light"; }
+        string candidate = "";
+        if (themeVal.IsString()) {
+            candidate = themeVal.AsString("");
+        } else if (themeVal.IsObject()) {
+            candidate = themeVal.Str("id", "");
+            if (candidate.Length == 0) {
+                candidate = themeVal.Str("name", "");
+            }
+        }
+        if (candidate.Length > 0) {
+            string low = candidate.ToLower();
+            List<MindTheme> builtins = MindTheme.BuiltinThemes();
+            for (int i = 0; i < builtins.Count; i = i + 1) {
+                if (builtins[i].id == low) { return builtins[i].id; }
+            }
+            if (low.IndexOf("midnight", 0) >= 0 || low.IndexOf("dark", 0) >= 0 || low.IndexOf("night", 0) >= 0) {
+                return "midnight-dark";
+            }
+            if (low.IndexOf("business", 0) >= 0 || low.IndexOf("blue", 0) >= 0 || low.IndexOf("navy", 0) >= 0) {
+                return "business-blue";
+            }
+            if (low.IndexOf("rainbow", 0) >= 0 || low.IndexOf("fresh", 0) >= 0) {
+                return "rainbow-fresh";
+            }
+            if (low.IndexOf("minimal", 0) >= 0 || low.IndexOf("ink", 0) >= 0 || low.IndexOf("mono", 0) >= 0) {
+                return "minimal-ink";
+            }
+            if (low.IndexOf("forest", 0) >= 0 || low.IndexOf("mint", 0) >= 0 || low.IndexOf("green", 0) >= 0) {
+                return "forest-mint";
+            }
+        }
+        if (themeVal.IsObject()) {
+            JsonValue mapObj = themeVal.Get("map");
+            if (mapObj != null && mapObj.IsObject()) {
+                JsonValue props = mapObj.Get("properties");
+                if (props != null && props.IsObject()) {
+                    string bg = props.Str("svg:fill", "");
+                    if (XMindZenCodec.IsHexDark(bg)) {
+                        return "midnight-dark";
+                    }
+                }
+            }
+        }
+        return "classic-light";
+    }
+
+    private static bool IsKnownSheetKey(string k) {
+        return k == "id" || k == "title" || k == "rootTopic" || k == "relationships" || k == "theme";
+    }
+
+    private static bool IsKnownTopicKey(string k) {
+        return k == "id" || k == "title" || k == "structureClass" || k == "branch"
+            || k == "position" || k == "notes" || k == "href" || k == "labels"
+            || k == "markers" || k == "image" || k == "style" || k == "children"
+            || k == "boundaries" || k == "summaries";
+    }
+
+    private static bool IsKnownStylePropKey(string k) {
+        return k == "svg:fill" || k == "fo:color" || k == "fo:font-size"
+            || k == "fo:font-weight" || k == "fo:font-style" || k == "fo:text-decoration"
+            || k == "fo:font-family" || k == "border-line-color" || k == "border-line-width"
+            || k == "line-color" || k == "line-width" || k == "line-class" || k == "shape-class";
+    }
+
+    private static bool IsKnownBoundaryKey(string k) {
+        return k == "id" || k == "range" || k == "title" || k == "style";
+    }
+
+    private static bool IsKnownSummaryKey(string k) {
+        return k == "id" || k == "range" || k == "topicId" || k == "title";
+    }
+
+    private static bool IsKnownRelationshipKey(string k) {
+        return k == "id" || k == "end1Id" || k == "end2Id" || k == "title"
+            || k == "controlPoints" || k == "style";
+    }
+
+    private static void MergeObjectRawExtra(JsonValue target, JsonValue rawExtra) {
+        if (rawExtra == null || !rawExtra.IsObject()) { return; }
+        if (rawExtra.keys == null || rawExtra.vals == null) { return; }
+        int n = rawExtra.keys.Count;
+        for (int i = 0; i < n; i = i + 1) {
+            string k = rawExtra.keys[i];
+            JsonValue v = rawExtra.vals[i];
+            if (k != null && v != null) {
+                target.Set(k, v.Clone());
+            }
+        }
+    }
+
+    private static JsonValue ExtractUnknownKeys(JsonValue src, int kindTag) {
+        if (src == null || !src.IsObject() || src.keys == null || src.vals == null) {
+            return null;
+        }
+        JsonValue extra = null;
+        int n = src.keys.Count;
+        for (int i = 0; i < n; i = i + 1) {
+            string k = src.keys[i];
+            JsonValue v = src.vals[i];
+            if (k == null || v == null) { continue; }
+            bool known = false;
+            if (kindTag == 0) { known = XMindZenCodec.IsKnownSheetKey(k); }
+            else if (kindTag == 1) { known = XMindZenCodec.IsKnownTopicKey(k); }
+            else if (kindTag == 2) { known = XMindZenCodec.IsKnownStylePropKey(k); }
+            else if (kindTag == 3) { known = XMindZenCodec.IsKnownBoundaryKey(k); }
+            else if (kindTag == 4) { known = XMindZenCodec.IsKnownSummaryKey(k); }
+            else if (kindTag == 5) { known = XMindZenCodec.IsKnownRelationshipKey(k); }
+            if (!known) {
+                if (extra == null) { extra = JsonValue.NewObject(); }
+                if (!extra.Has(k)) {
+                    extra.Put(k, v.Clone());
+                }
+            }
+        }
+        return extra;
+    }
+
+    public static MindWorkbook ParseContentJson(string jsonText) {
+        MindWorkbook wb = new MindWorkbook();
+        wb.sourceFormat = "xmind-zen";
+        if (jsonText == null || jsonText.Length == 0) { return wb; }
+        string clean = File.StripBom(jsonText).Trim();
+        if (clean.Length == 0) { return wb; }
+
+        JsonValue root = JsonValue.Parse(clean);
+        if (root == null) { return wb; }
+
+        if (root.IsArray()) {
+            int n = root.Count();
+            for (int i = 0; i < n; i = i + 1) {
+                JsonValue sheetVal = root.At(i);
+                if (sheetVal != null && sheetVal.IsObject()) {
+                    wb.sheets.Add(XMindZenCodec.ParseSheet(sheetVal));
+                }
+            }
+        } else if (root.IsObject()) {
+            wb.sheets.Add(XMindZenCodec.ParseSheet(root));
+        }
+
+        wb.activeSheetIndex = 0;
+        return wb;
+    }
+
+    public static MindSheet ParseSheet(JsonValue obj) {
+        string id = obj.Str("id", "");
+        if (id.Length == 0) { id = MindIdGen.Next(); }
+        string title = obj.Str("title", "画布 1");
+        MindSheet sheet = new MindSheet(id, title, "中心主题");
+
+        JsonValue rt = obj.Get("rootTopic");
+        if (rt != null && rt.IsObject()) {
+            sheet.rootTopic = XMindZenCodec.ParseTopicDepth(rt, 0);
+        }
+
+        JsonValue rels = obj.Get("relationships");
+        if (rels != null && rels.IsArray()) {
+            int rn = rels.Count();
+            for (int i = 0; i < rn; i = i + 1) {
+                JsonValue rv = rels.At(i);
+                if (rv != null && rv.IsObject()) {
+                    sheet.relationships.Add(XMindZenCodec.ParseRelationship(rv));
+                }
+            }
+        }
+
+        JsonValue themeVal = obj.Get("theme");
+        if (themeVal != null) {
+            sheet.rawTheme = themeVal.Clone();
+            sheet.themeId = XMindZenCodec.MapThemeIdFromValue(themeVal);
+        }
+
+        sheet.rawExtra = XMindZenCodec.ExtractUnknownKeys(obj, 0);
+        return sheet;
+    }
+
+    public static MindTopic ParseTopic(JsonValue obj) {
+        return XMindZenCodec.ParseTopicDepth(obj, 0);
+    }
+
+    private static MindTopic ParseTopicDepth(JsonValue obj, int depth) {
+        string id = obj.Str("id", "");
+        if (id.Length == 0) { id = MindIdGen.Next(); }
+        string title = obj.Str("title", "");
+        MindTopic topic = new MindTopic(id, title);
+
+        string sc = obj.Str("structureClass", "");
+        if (sc.Length > 0) {
+            topic.structure = MindEnumCodec.ParseStructure(sc);
+        }
+
+        string branch = obj.Str("branch", "");
+        topic.folded = (branch == "folded");
+
+        JsonValue posVal = obj.Get("position");
+        if (posVal != null && posVal.IsObject()) {
+            if (posVal.Has("x") || posVal.Has("y")) {
+                topic.hasCustomPos = true;
+                topic.posX = posVal.Double("x", 0.0);
+                topic.posY = posVal.Double("y", 0.0);
+            }
+        }
+
+        JsonValue notesVal = obj.Get("notes");
+        if (notesVal != null && notesVal.IsObject()) {
+            JsonValue plainVal = notesVal.Get("plain");
+            if (plainVal != null && plainVal.IsObject()) {
+                topic.note = plainVal.Str("content", "");
+            }
+            JsonValue htmlVal = notesVal.Get("realHTML");
+            if (htmlVal == null) {
+                htmlVal = notesVal.Get("html");
+            }
+            if (htmlVal != null && htmlVal.IsObject()) {
+                topic.noteHtml = htmlVal.Str("content", "");
+            }
+        }
+
+        topic.href = obj.Str("href", "");
+
+        JsonValue labelsVal = obj.Get("labels");
+        if (labelsVal != null && labelsVal.IsArray()) {
+            int ln = labelsVal.Count();
+            for (int i = 0; i < ln; i = i + 1) {
+                JsonValue lv = labelsVal.At(i);
+                if (lv != null) {
+                    string ls = lv.AsString("");
+                    if (ls.Length > 0) {
+                        topic.labels.Add(ls);
+                    }
+                }
+            }
+        }
+
+        JsonValue markersVal = obj.Get("markers");
+        if (markersVal != null && markersVal.IsArray()) {
+            int mn = markersVal.Count();
+            for (int i = 0; i < mn; i = i + 1) {
+                JsonValue mv = markersVal.At(i);
+                if (mv != null && mv.IsObject()) {
+                    string mid = mv.Str("markerId", "");
+                    if (mid.Length > 0) { topic.markers.Add(mid); }
+                } else if (mv != null && mv.IsString()) {
+                    string mid = mv.AsString("");
+                    if (mid.Length > 0) { topic.markers.Add(mid); }
+                }
+            }
+        }
+
+        JsonValue imgVal = obj.Get("image");
+        if (imgVal != null && imgVal.IsObject()) {
+            string src = imgVal.Str("src", "");
+            if (src.Length > 0) {
+                MindImageRef img = new MindImageRef();
+                img.src = src;
+                img.width = imgVal.Int("width", 0);
+                img.height = imgVal.Int("height", 0);
+                topic.image = img;
+            }
+        }
+
+        JsonValue styleVal = obj.Get("style");
+        if (styleVal != null && styleVal.IsObject()) {
+            topic.style = XMindZenCodec.ParseStyle(styleVal);
+        }
+
+        if (depth < XMindZenCodec.MaxTopicDepth) {
+            JsonValue childrenVal = obj.Get("children");
+            if (childrenVal != null && childrenVal.IsObject()) {
+                JsonValue attachedVal = childrenVal.Get("attached");
+                if (attachedVal != null && attachedVal.IsArray()) {
+                    int cn = attachedVal.Count();
+                    for (int i = 0; i < cn; i = i + 1) {
+                        JsonValue cv = attachedVal.At(i);
+                        if (cv != null && cv.IsObject()) {
+                            topic.children.Add(XMindZenCodec.ParseTopicDepth(cv, depth + 1));
+                        }
+                    }
+                }
+
+                JsonValue detachedVal = childrenVal.Get("detached");
+                if (detachedVal != null && detachedVal.IsArray()) {
+                    int dn = detachedVal.Count();
+                    for (int i = 0; i < dn; i = i + 1) {
+                        JsonValue dv = detachedVal.At(i);
+                        if (dv != null && dv.IsObject()) {
+                            topic.detachedChildren.Add(XMindZenCodec.ParseTopicDepth(dv, depth + 1));
+                        }
+                    }
+                }
+
+                JsonValue summaryArr = childrenVal.Get("summary");
+                if (summaryArr != null && summaryArr.IsArray()) {
+                    int sn = summaryArr.Count();
+                    for (int i = 0; i < sn; i = i + 1) {
+                        JsonValue sv = summaryArr.At(i);
+                        if (sv != null && sv.IsObject()) {
+                            topic.summaryTopics.Add(XMindZenCodec.ParseTopicDepth(sv, depth + 1));
+                        }
+                    }
+                }
+
+                JsonValue calloutVal = childrenVal.Get("callout");
+                if (calloutVal != null && calloutVal.IsArray() && calloutVal.Count() > 0) {
+                    JsonValue c0 = calloutVal.At(0);
+                    if (c0 != null && c0.IsObject()) {
+                        topic.callout = XMindZenCodec.ParseTopicDepth(c0, depth + 1);
+                    }
+                } else if (calloutVal != null && calloutVal.IsObject()) {
+                    topic.callout = XMindZenCodec.ParseTopicDepth(calloutVal, depth + 1);
+                }
+            }
+        }
+
+        JsonValue bndsVal = obj.Get("boundaries");
+        if (bndsVal != null && bndsVal.IsArray()) {
+            int bn = bndsVal.Count();
+            for (int i = 0; i < bn; i = i + 1) {
+                JsonValue bv = bndsVal.At(i);
+                if (bv != null && bv.IsObject()) {
+                    topic.boundaries.Add(XMindZenCodec.ParseBoundary(bv));
+                }
+            }
+        }
+
+        JsonValue sumsVal = obj.Get("summaries");
+        if (sumsVal != null && sumsVal.IsArray()) {
+            int smn = sumsVal.Count();
+            for (int i = 0; i < smn; i = i + 1) {
+                JsonValue smv = sumsVal.At(i);
+                if (smv != null && smv.IsObject()) {
+                    MindSummary sm = XMindZenCodec.ParseSummary(smv);
+                    if (sm.title.Length == 0 && sm.topicId.Length > 0) {
+                        for (int k = 0; k < topic.summaryTopics.Count; k = k + 1) {
+                            if (topic.summaryTopics[k].id == sm.topicId) {
+                                sm.title = topic.summaryTopics[k].title;
+                                break;
+                            }
+                        }
+                    }
+                    topic.summaries.Add(sm);
+                }
+            }
+        }
+
+        topic.rawExtra = XMindZenCodec.ExtractUnknownKeys(obj, 1);
+        return topic;
+    }
+
+    public static MindStyle ParseStyle(JsonValue styleVal) {
+        MindStyle st = new MindStyle();
+        if (styleVal == null || !styleVal.IsObject()) { return st; }
+        st.styleId = styleVal.Str("id", "");
+
+        JsonValue props = styleVal.Get("properties");
+        if (props != null && props.IsObject()) {
+            st.fillColor = props.Str("svg:fill", "");
+            st.textColor = props.Str("fo:color", "");
+            string fsStr = props.Str("fo:font-size", "");
+            if (fsStr.Length > 0) {
+                int fs = XMindZenCodec.ParseUnitInt(fsStr, 0);
+                if (fs > 0) { st.fontSize = fs; }
+            }
+            string fw = props.Str("fo:font-weight", "").ToLower();
+            st.fontBold = (fw == "bold" || fw == "700" || fw == "600");
+            string fst = props.Str("fo:font-style", "").ToLower();
+            st.fontItalic = (fst == "italic");
+            string td = props.Str("fo:text-decoration", "").ToLower();
+            st.strikeThrough = (td.IndexOf("line-through", 0) >= 0);
+            st.fontFamily = props.Str("fo:font-family", "");
+            st.borderColor = props.Str("border-line-color", "");
+            string blw = props.Str("border-line-width", "");
+            if (blw.Length > 0) {
+                st.borderWidth = XMindZenCodec.ParseUnitInt(blw, -1);
+            }
+            st.lineColor = props.Str("line-color", "");
+            string lw = props.Str("line-width", "");
+            if (lw.Length > 0) {
+                st.lineWidth = XMindZenCodec.ParseUnitInt(lw, -1);
+            }
+            string lc = props.Str("line-class", "");
+            if (lc.Length > 0) {
+                st.lineStyle = MindEnumCodec.ParseLineStyle(lc);
+            }
+            string sc = props.Str("shape-class", "");
+            if (sc.Length > 0) {
+                st.shape = MindEnumCodec.ParseShape(sc);
+            }
+            st.rawProps = XMindZenCodec.ExtractUnknownKeys(props, 2);
+        }
+        return st;
+    }
+
+    private static MindBoundary ParseBoundary(JsonValue bv) {
+        MindBoundary b = new MindBoundary();
+        b.id = bv.Str("id", "");
+        if (b.id.Length == 0) { b.id = MindIdGen.Next(); }
+        string rangeStr = bv.Str("range", "(0,0)");
+        int rs = 0;
+        int re = 0;
+        XMindZenCodec.ParseRange(rangeStr, out rs, out re);
+        b.rangeStart = rs;
+        b.rangeEnd = re;
+        b.title = bv.Str("title", "");
+
+        JsonValue st = bv.Get("style");
+        if (st != null && st.IsObject()) {
+            JsonValue props = st.Get("properties");
+            if (props != null && props.IsObject()) {
+                b.fillColor = props.Str("svg:fill", "");
+                b.borderColor = props.Str("line-color", "");
+                if (b.borderColor.Length == 0) {
+                    b.borderColor = props.Str("border-line-color", "");
+                }
+                string sc = props.Str("shape-class", "");
+                if (sc.Length > 0) { b.shapeClass = sc; }
+            }
+        }
+        b.rawExtra = XMindZenCodec.ExtractUnknownKeys(bv, 3);
+        return b;
+    }
+
+    private static MindSummary ParseSummary(JsonValue sv) {
+        MindSummary sm = new MindSummary();
+        sm.id = sv.Str("id", "");
+        if (sm.id.Length == 0) { sm.id = MindIdGen.Next(); }
+        string rangeStr = sv.Str("range", "(0,0)");
+        int rs = 0;
+        int re = 0;
+        XMindZenCodec.ParseRange(rangeStr, out rs, out re);
+        sm.rangeStart = rs;
+        sm.rangeEnd = re;
+        sm.topicId = sv.Str("topicId", "");
+        if (sv.Has("title")) {
+            sm.title = sv.Str("title", "");
+        } else {
+            sm.title = "";
+        }
+        sm.rawExtra = XMindZenCodec.ExtractUnknownKeys(sv, 4);
+        return sm;
+    }
+
+    private static MindRelationship ParseRelationship(JsonValue rv) {
+        MindRelationship rel = new MindRelationship();
+        rel.id = rv.Str("id", "");
+        if (rel.id.Length == 0) { rel.id = MindIdGen.Next(); }
+        rel.end1Id = rv.Str("end1Id", "");
+        rel.end2Id = rv.Str("end2Id", "");
+        rel.title = rv.Str("title", "");
+
+        JsonValue cps = rv.Get("controlPoints");
+        if (cps != null && cps.IsObject()) {
+            JsonValue cp0 = cps.Get("0");
+            if (cp0 != null && cp0.IsObject()) {
+                rel.ctrl1Dx = cp0.Double("x", 0.0);
+                rel.ctrl1Dy = cp0.Double("y", 0.0);
+                rel.hasControlPoints = true;
+            }
+            JsonValue cp1 = cps.Get("1");
+            if (cp1 != null && cp1.IsObject()) {
+                rel.ctrl2Dx = cp1.Double("x", 0.0);
+                rel.ctrl2Dy = cp1.Double("y", 0.0);
+                rel.hasControlPoints = true;
+            }
+        } else if (cps != null && cps.IsArray()) {
+            if (cps.Count() > 0) {
+                JsonValue cp0 = cps.At(0);
+                if (cp0 != null && cp0.IsObject()) {
+                    rel.ctrl1Dx = cp0.Double("x", 0.0);
+                    rel.ctrl1Dy = cp0.Double("y", 0.0);
+                    rel.hasControlPoints = true;
+                }
+            }
+            if (cps.Count() > 1) {
+                JsonValue cp1 = cps.At(1);
+                if (cp1 != null && cp1.IsObject()) {
+                    rel.ctrl2Dx = cp1.Double("x", 0.0);
+                    rel.ctrl2Dy = cp1.Double("y", 0.0);
+                    rel.hasControlPoints = true;
+                }
+            }
+        }
+
+        JsonValue st = rv.Get("style");
+        if (st != null && st.IsObject()) {
+            JsonValue props = st.Get("properties");
+            if (props != null && props.IsObject()) {
+                rel.lineColor = props.Str("line-color", "");
+                string lp = props.Str("line-pattern", "").ToLower();
+                if (lp == "solid") {
+                    rel.dashed = false;
+                } else if (lp.Length > 0) {
+                    rel.dashed = true;
+                }
+            }
+        }
+
+        rel.rawExtra = XMindZenCodec.ExtractUnknownKeys(rv, 5);
+        return rel;
+    }
+
+    public static string SerializeContentJson(MindWorkbook wb) {
+        JsonValue arr = JsonValue.NewArray();
+        if (wb != null && wb.sheets != null) {
+            for (int i = 0; i < wb.sheets.Count; i = i + 1) {
+                arr.Append(XMindZenCodec.SerializeSheet(wb.sheets[i]));
+            }
+        }
+        return arr.ToJson();
+    }
+
+    public static JsonValue SerializeSheet(MindSheet sheet) {
+        JsonValue obj = JsonValue.NewObject();
+        XMindZenCodec.MergeObjectRawExtra(obj, sheet.rawExtra);
+
+        string sid = (sheet.id != null && sheet.id.Length > 0) ? sheet.id : MindIdGen.Next();
+        obj.Set("id", JsonValue.NewStr(sid));
+        obj.Set("title", JsonValue.NewStr(sheet.title != null ? sheet.title : "画布 1"));
+
+        if (sheet.rootTopic != null) {
+            obj.Set("rootTopic", XMindZenCodec.SerializeTopic(sheet.rootTopic));
+        }
+
+        if (sheet.relationships != null && sheet.relationships.Count > 0) {
+            JsonValue rArr = JsonValue.NewArray();
+            for (int i = 0; i < sheet.relationships.Count; i = i + 1) {
+                rArr.Append(XMindZenCodec.SerializeRelationship(sheet.relationships[i]));
+            }
+            obj.Set("relationships", rArr);
+        }
+
+        if (sheet.rawTheme != null) {
+            obj.Set("theme", sheet.rawTheme.Clone());
+        } else if (sheet.themeId != null && sheet.themeId.Length > 0) {
+            MindTheme t = sheet.ResolveTheme();
+            JsonValue thObj = JsonValue.NewObject();
+            thObj.PutStr("id", sheet.themeId);
+            thObj.PutStr("name", t.name);
+            JsonValue mapObj = JsonValue.NewObject();
+            JsonValue mapProps = JsonValue.NewObject();
+            mapProps.PutStr("svg:fill", t.canvasBg);
+            mapObj.Put("properties", mapProps);
+            thObj.Put("map", mapObj);
+            obj.Set("theme", thObj);
+        }
+
+        return obj;
+    }
+
+    public static JsonValue SerializeTopic(MindTopic topic) {
+        JsonValue obj = JsonValue.NewObject();
+        XMindZenCodec.MergeObjectRawExtra(obj, topic.rawExtra);
+
+        string tid = (topic.id != null && topic.id.Length > 0) ? topic.id : MindIdGen.Next();
+        obj.Set("id", JsonValue.NewStr(tid));
+        obj.Set("title", JsonValue.NewStr(topic.title != null ? topic.title : ""));
+
+        if (topic.structure != MindStructure.Inherit) {
+            string sc = MindEnumCodec.FormatStructure(topic.structure);
+            if (sc.Length > 0) {
+                obj.Set("structureClass", JsonValue.NewStr(sc));
+            }
+        }
+
+        if (topic.folded) {
+            obj.Set("branch", JsonValue.NewStr("folded"));
+        }
+
+        if (topic.hasCustomPos) {
+            JsonValue pos = JsonValue.NewObject();
+            pos.PutDouble("x", topic.posX);
+            pos.PutDouble("y", topic.posY);
+            obj.Set("position", pos);
+        }
+
+        bool hasPlainNote = topic.note != null && topic.note.Length > 0;
+        bool hasHtmlNote = topic.noteHtml != null && topic.noteHtml.Length > 0;
+        if (hasPlainNote || hasHtmlNote) {
+            JsonValue notesObj = JsonValue.NewObject();
+            if (hasPlainNote) {
+                JsonValue plainObj = JsonValue.NewObject();
+                plainObj.PutStr("content", topic.note);
+                notesObj.Put("plain", plainObj);
+            }
+            if (hasHtmlNote) {
+                JsonValue htmlObj = JsonValue.NewObject();
+                htmlObj.PutStr("content", topic.noteHtml);
+                notesObj.Put("realHTML", htmlObj);
+            }
+            obj.Set("notes", notesObj);
+        }
+
+        if (topic.href != null && topic.href.Length > 0) {
+            obj.Set("href", JsonValue.NewStr(topic.href));
+        }
+
+        if (topic.labels != null && topic.labels.Count > 0) {
+            JsonValue lArr = JsonValue.NewArray();
+            for (int i = 0; i < topic.labels.Count; i = i + 1) {
+                lArr.AppendStr(topic.labels[i]);
+            }
+            obj.Set("labels", lArr);
+        }
+
+        if (topic.markers != null && topic.markers.Count > 0) {
+            JsonValue mArr = JsonValue.NewArray();
+            for (int i = 0; i < topic.markers.Count; i = i + 1) {
+                JsonValue mo = JsonValue.NewObject();
+                mo.PutStr("markerId", topic.markers[i]);
+                mArr.Append(mo);
+            }
+            obj.Set("markers", mArr);
+        }
+
+        if (topic.image != null && topic.image.src != null && topic.image.src.Length > 0) {
+            JsonValue imObj = JsonValue.NewObject();
+            imObj.PutStr("src", topic.image.src);
+            if (topic.image.width > 0) { imObj.PutInt("width", (long)topic.image.width); }
+            if (topic.image.height > 0) { imObj.PutInt("height", (long)topic.image.height); }
+            obj.Set("image", imObj);
+        }
+
+        if (topic.style != null && (!topic.style.IsEmpty() || (topic.style.styleId != null && topic.style.styleId.Length > 0))) {
+            obj.Set("style", XMindZenCodec.SerializeStyle(topic.style));
+        }
+
+        bool hasAttached = topic.children != null && topic.children.Count > 0;
+        bool hasDetached = topic.detachedChildren != null && topic.detachedChildren.Count > 0;
+        bool hasSummaryTopics = topic.summaryTopics != null && topic.summaryTopics.Count > 0;
+        bool hasCallout = topic.callout != null;
+        if (hasAttached || hasDetached || hasSummaryTopics || hasCallout) {
+            JsonValue chObj = JsonValue.NewObject();
+            if (hasAttached) {
+                chObj.Put("attached", XMindZenCodec.SerializeTopicList(topic.children));
+            }
+            if (hasDetached) {
+                chObj.Put("detached", XMindZenCodec.SerializeTopicList(topic.detachedChildren));
+            }
+            if (hasSummaryTopics) {
+                chObj.Put("summary", XMindZenCodec.SerializeTopicList(topic.summaryTopics));
+            }
+            if (hasCallout) {
+                JsonValue cArr = JsonValue.NewArray();
+                cArr.Append(XMindZenCodec.SerializeTopic(topic.callout));
+                chObj.Put("callout", cArr);
+            }
+            obj.Set("children", chObj);
+        }
+
+        if (topic.boundaries != null && topic.boundaries.Count > 0) {
+            JsonValue bArr = JsonValue.NewArray();
+            for (int i = 0; i < topic.boundaries.Count; i = i + 1) {
+                bArr.Append(XMindZenCodec.SerializeBoundary(topic.boundaries[i]));
+            }
+            obj.Set("boundaries", bArr);
+        }
+
+        if (topic.summaries != null && topic.summaries.Count > 0) {
+            JsonValue sArr = JsonValue.NewArray();
+            for (int i = 0; i < topic.summaries.Count; i = i + 1) {
+                sArr.Append(XMindZenCodec.SerializeSummary(topic.summaries[i]));
+            }
+            obj.Set("summaries", sArr);
+        }
+
+        return obj;
+    }
+
+    private static JsonValue SerializeTopicList(List<MindTopic> list) {
+        JsonValue arr = JsonValue.NewArray();
+        for (int i = 0; i < list.Count; i = i + 1) {
+            arr.Append(XMindZenCodec.SerializeTopic(list[i]));
+        }
+        return arr;
+    }
+
+    public static JsonValue SerializeStyle(MindStyle st) {
+        JsonValue styleObj = JsonValue.NewObject();
+        if (st.styleId != null && st.styleId.Length > 0) {
+            styleObj.Set("id", JsonValue.NewStr(st.styleId));
+        }
+
+        JsonValue props = JsonValue.NewObject();
+        XMindZenCodec.MergeObjectRawExtra(props, st.rawProps);
+
+        if (st.fillColor != null && st.fillColor.Length > 0) {
+            props.Set("svg:fill", JsonValue.NewStr(st.fillColor));
+        }
+        if (st.textColor != null && st.textColor.Length > 0) {
+            props.Set("fo:color", JsonValue.NewStr(st.textColor));
+        }
+        if (st.fontSize > 0) {
+            props.Set("fo:font-size", JsonValue.NewStr(Convert.ToString(st.fontSize) + "pt"));
+        }
+        if (st.fontBold) {
+            props.Set("fo:font-weight", JsonValue.NewStr("bold"));
+        }
+        if (st.fontItalic) {
+            props.Set("fo:font-style", JsonValue.NewStr("italic"));
+        }
+        if (st.strikeThrough) {
+            props.Set("fo:text-decoration", JsonValue.NewStr("line-through"));
+        }
+        if (st.fontFamily != null && st.fontFamily.Length > 0) {
+            props.Set("fo:font-family", JsonValue.NewStr(st.fontFamily));
+        }
+        if (st.borderColor != null && st.borderColor.Length > 0) {
+            props.Set("border-line-color", JsonValue.NewStr(st.borderColor));
+        }
+        if (st.borderWidth >= 0) {
+            props.Set("border-line-width", JsonValue.NewStr(Convert.ToString(st.borderWidth) + "pt"));
+        }
+        if (st.lineColor != null && st.lineColor.Length > 0) {
+            props.Set("line-color", JsonValue.NewStr(st.lineColor));
+        }
+        if (st.lineWidth >= 0) {
+            props.Set("line-width", JsonValue.NewStr(Convert.ToString(st.lineWidth) + "pt"));
+        }
+        if (st.lineStyle != MindLineStyle.Auto) {
+            string lc = MindEnumCodec.FormatLineStyle(st.lineStyle);
+            if (lc.Length > 0) {
+                props.Set("line-class", JsonValue.NewStr(lc));
+            }
+        }
+        if (st.shape != MindNodeShape.Auto) {
+            string sc = MindEnumCodec.FormatShape(st.shape);
+            if (sc.Length > 0) {
+                props.Set("shape-class", JsonValue.NewStr(sc));
+            }
+        }
+
+        styleObj.Set("properties", props);
+        return styleObj;
+    }
+
+    private static JsonValue SerializeBoundary(MindBoundary b) {
+        JsonValue obj = JsonValue.NewObject();
+        XMindZenCodec.MergeObjectRawExtra(obj, b.rawExtra);
+
+        string bid = (b.id != null && b.id.Length > 0) ? b.id : MindIdGen.Next();
+        obj.Set("id", JsonValue.NewStr(bid));
+        obj.Set("range", JsonValue.NewStr(XMindZenCodec.FormatRange(b.rangeStart, b.rangeEnd)));
+        if (b.title != null && b.title.Length > 0) {
+            obj.Set("title", JsonValue.NewStr(b.title));
+        }
+
+        bool hasFill = b.fillColor != null && b.fillColor.Length > 0;
+        bool hasBorder = b.borderColor != null && b.borderColor.Length > 0;
+        bool hasShape = b.shapeClass != null && b.shapeClass.Length > 0 && b.shapeClass != "org.xmind.boundaryShape.roundedRect";
+        if (hasFill || hasBorder || hasShape) {
+            JsonValue stObj = JsonValue.NewObject();
+            JsonValue props = JsonValue.NewObject();
+            if (hasFill) { props.Set("svg:fill", JsonValue.NewStr(b.fillColor)); }
+            if (hasBorder) { props.Set("line-color", JsonValue.NewStr(b.borderColor)); }
+            if (b.shapeClass != null && b.shapeClass.Length > 0) {
+                props.Set("shape-class", JsonValue.NewStr(b.shapeClass));
+            }
+            stObj.Set("properties", props);
+            obj.Set("style", stObj);
+        }
+
+        return obj;
+    }
+
+    private static JsonValue SerializeSummary(MindSummary sm) {
+        JsonValue obj = JsonValue.NewObject();
+        XMindZenCodec.MergeObjectRawExtra(obj, sm.rawExtra);
+
+        string sid = (sm.id != null && sm.id.Length > 0) ? sm.id : MindIdGen.Next();
+        obj.Set("id", JsonValue.NewStr(sid));
+        obj.Set("range", JsonValue.NewStr(XMindZenCodec.FormatRange(sm.rangeStart, sm.rangeEnd)));
+        obj.Set("topicId", JsonValue.NewStr(sm.topicId != null ? sm.topicId : ""));
+        if (sm.title != null && sm.title.Length > 0) {
+            obj.Set("title", JsonValue.NewStr(sm.title));
+        }
+
+        return obj;
+    }
+
+    private static JsonValue SerializeRelationship(MindRelationship rel) {
+        JsonValue obj = JsonValue.NewObject();
+        XMindZenCodec.MergeObjectRawExtra(obj, rel.rawExtra);
+
+        string rid = (rel.id != null && rel.id.Length > 0) ? rel.id : MindIdGen.Next();
+        obj.Set("id", JsonValue.NewStr(rid));
+        obj.Set("end1Id", JsonValue.NewStr(rel.end1Id != null ? rel.end1Id : ""));
+        obj.Set("end2Id", JsonValue.NewStr(rel.end2Id != null ? rel.end2Id : ""));
+        if (rel.title != null && rel.title.Length > 0) {
+            obj.Set("title", JsonValue.NewStr(rel.title));
+        }
+
+        if (rel.hasControlPoints) {
+            JsonValue cps = JsonValue.NewObject();
+            JsonValue cp0 = JsonValue.NewObject();
+            cp0.PutDouble("x", rel.ctrl1Dx);
+            cp0.PutDouble("y", rel.ctrl1Dy);
+            JsonValue cp1 = JsonValue.NewObject();
+            cp1.PutDouble("x", rel.ctrl2Dx);
+            cp1.PutDouble("y", rel.ctrl2Dy);
+            cps.Put("0", cp0);
+            cps.Put("1", cp1);
+            obj.Set("controlPoints", cps);
+        }
+
+        bool hasLineColor = rel.lineColor != null && rel.lineColor.Length > 0;
+        if (hasLineColor || !rel.dashed) {
+            JsonValue stObj = JsonValue.NewObject();
+            JsonValue props = JsonValue.NewObject();
+            if (hasLineColor) {
+                props.Set("line-color", JsonValue.NewStr(rel.lineColor));
+            }
+            props.Set("line-pattern", JsonValue.NewStr(rel.dashed ? "dash" : "solid"));
+            stObj.Set("properties", props);
+            obj.Set("style", stObj);
+        }
+
+        return obj;
+    }
+
+    public static string BuildMetadataJson(MindWorkbook wb) {
+        JsonValue meta = null;
+        if (wb != null && wb.metadataJson != null && wb.metadataJson.IsObject()) {
+            meta = wb.metadataJson.Clone();
+        } else {
+            meta = JsonValue.NewObject();
+        }
+
+        if (!meta.Has("creator")) {
+            JsonValue creator = JsonValue.NewObject();
+            creator.PutStr("name", "ZanMind");
+            creator.PutStr("version", "1.0.0");
+            meta.Set("creator", creator);
+        }
+
+        if (wb != null && wb.sheets != null && wb.sheets.Count > 0) {
+            int idx = wb.activeSheetIndex;
+            if (idx < 0 || idx >= wb.sheets.Count) { idx = 0; }
+            string activeId = wb.sheets[idx].id;
+            if (activeId != null && activeId.Length > 0) {
+                meta.Set("activeSheetId", JsonValue.NewStr(activeId));
+            }
+        }
+
+        return meta.ToJson();
+    }
+
+    public static string BuildManifestJson(MindWorkbook wb) {
+        JsonValue root = JsonValue.NewObject();
+        JsonValue fileEntries = JsonValue.NewObject();
+
+        fileEntries.Set("content.json", JsonValue.NewObject());
+        fileEntries.Set("metadata.json", JsonValue.NewObject());
+
+        if (wb != null && wb.resourceOrder != null) {
+            for (int i = 0; i < wb.resourceOrder.Count; i = i + 1) {
+                string entryPath = wb.resourceOrder[i];
+                if (entryPath == null || entryPath.Length == 0) { continue; }
+                if (entryPath == "content.json" || entryPath == "metadata.json" || entryPath == "manifest.json") {
+                    continue;
+                }
+                fileEntries.Set(entryPath, JsonValue.NewObject());
+            }
+        }
+
+        root.Set("file-entries", fileEntries);
+        return root.ToJson();
+    }
+}

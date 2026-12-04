@@ -1,0 +1,1125 @@
+using System;
+using System.Collections.Generic;
+using Gui;
+using Gui.Widget;
+using MindMap.Models;
+
+namespace Gui.MindMap;
+
+// 检查器可点击热区记录（在布局/绘制阶段重建，保证命中 100% 像素精确）
+internal class InspectorHit {
+    public int x;
+    public int y;
+    public int w;
+    public int h;
+    public int kind;
+    public int intVal;
+    public string strVal;
+
+    public InspectorHit(int x, int y, int w, int h, int kind, int intVal, string strVal) {
+        this.x = x;
+        this.y = y;
+        this.w = w;
+        this.h = h;
+        this.kind = kind;
+        this.intVal = intVal;
+        this.strVal = strVal != null ? strVal : "";
+    }
+
+    public bool Contains(int px, int py) {
+        return px >= this.x && px < (this.x + this.w) && py >= this.y && py < (this.y + this.h);
+    }
+}
+
+// 弱引用事件中继，杜绝 MindCanvas / Input -> 闭包 -> MindInspector 形成 ARC 引用环
+internal class MindInspectorRelay {
+    public weak MindInspector owner;
+
+    public MindInspectorRelay(MindInspector owner) {
+        this.owner = owner;
+    }
+
+    public void OnCanvasDocChanged() {
+        MindInspector v = this.owner;
+        if (v != null) { v.OnCanvasDocumentChanged(); }
+    }
+
+    public void OnCanvasSelChanged() {
+        MindInspector v = this.owner;
+        if (v != null) { v.OnCanvasSelectionChanged(); }
+    }
+
+    public void OnCanvasStatusChanged() {
+        MindInspector v = this.owner;
+        if (v != null) { v.OnCanvasStatusChanged(); }
+    }
+
+    public void OnLabelSubmit() {
+        MindInspector v = this.owner;
+        if (v != null) { v.CommitLabelInput(); }
+    }
+
+    public void OnNoteCommit() {
+        MindInspector v = this.owner;
+        if (v != null) { v.CommitNoteInput(); }
+    }
+
+    public void OnHrefCommit() {
+        MindInspector v = this.owner;
+        if (v != null) { v.CommitHrefInput(); }
+    }
+}
+
+// 商业级 XMind 风格右侧属性检查器（结构切换 + 主题卡片 + 节点样式 + 标记标签 + 批注与连接）
+public class MindInspector : Control {
+    private const int HIT_STRUCTURE = 1;
+    private const int HIT_THEME = 2;
+    private const int HIT_SHAPE = 3;
+    private const int HIT_BOLD = 4;
+    private const int HIT_ITALIC = 5;
+    private const int HIT_FILL = 6;
+    private const int HIT_TEXT_COLOR = 7;
+    private const int HIT_MARKER = 8;
+    private const int HIT_REMOVE_LABEL = 9;
+    private const int HIT_BOUNDARY = 10;
+    private const int HIT_SUMMARY = 11;
+    private const int HIT_LINK = 12;
+    private const int HIT_ADD_CHILD = 13;
+    private const int HIT_ADD_SIBLING = 14;
+    private const int HIT_DELETE_TOPIC = 15;
+    private const int HIT_TOGGLE_GRID = 16;
+    private const int HIT_TOGGLE_MINIMAP = 17;
+
+    private weak MindCanvas canvas;
+    private int scrollY;
+    private int contentHeight;
+    private List<InspectorHit> hits;
+    private int hoverHitIndex;
+
+    private Input labelInput;
+    private Input noteInput;
+    private Input hrefInput;
+    private bool syncingInputs;
+    private string lastSyncedTopicId;
+
+    private Action docChangedHandler;
+    private Action selChangedHandler;
+    private Action statusChangedHandler;
+
+    public MindInspector() {
+        this.InitControl("mindinspector");
+        this.wiresOwnEvents = true;
+        this.scrollY = 0;
+        this.contentHeight = 0;
+        this.hits = new List<InspectorHit>();
+        this.hoverHitIndex = -1;
+        this.syncingInputs = false;
+        this.lastSyncedTopicId = "";
+        this.docChangedHandler = null;
+        this.selChangedHandler = null;
+        this.statusChangedHandler = null;
+
+        MindInspectorRelay relay = new MindInspectorRelay(this);
+
+        this.labelInput = new Input("添加标签后回车...");
+        this.labelInput.Size = "small";
+        this.labelInput.Clearable = true;
+        this.labelInput.Submit.Add(() => { relay.OnLabelSubmit(); });
+
+        this.noteInput = new Input("输入备注回车保存...");
+        this.noteInput.Size = "small";
+        this.noteInput.Clearable = true;
+        this.noteInput.Submit.Add(() => { relay.OnNoteCommit(); });
+        UiEvent noteBlurEv = this.noteInput.EventOf("Blur", true);
+        if (noteBlurEv != null) { noteBlurEv.Add(() => { relay.OnNoteCommit(); }); }
+
+        this.hrefInput = new Input("https://...");
+        this.hrefInput.Size = "small";
+        this.hrefInput.Clearable = true;
+        this.hrefInput.Submit.Add(() => { relay.OnHrefCommit(); });
+        UiEvent hrefBlurEv = this.hrefInput.EventOf("Blur", true);
+        if (hrefBlurEv != null) { hrefBlurEv.Add(() => { relay.OnHrefCommit(); }); }
+
+        this.Add(this.labelInput);
+        this.Add(this.noteInput);
+        this.Add(this.hrefInput);
+    }
+
+    public override Control CreateCloneShell() {
+        return new MindInspector();
+    }
+
+    public override void CloneContentTo(Control target, CloneTreeFn clone) {
+        // 复合控件内部由构造函数自建 Input 子节点，避免重复挂载
+    }
+
+    public override int PointerCursor() {
+        return (!this.IsDisabled() && this.hoverHitIndex >= 0) ? 0 : -1;
+    }
+
+    public override bool ChildInViewport(Control child) {
+        return child != null && child.Visible;
+    }
+
+    public void BindCanvas(MindCanvas target) {
+        MindCanvas oldCv = this.canvas;
+        if (oldCv != null) {
+            if (this.docChangedHandler != null) { oldCv.DocumentChanged.Remove(this.docChangedHandler); }
+            if (this.selChangedHandler != null) { oldCv.SelectionChanged.Remove(this.selChangedHandler); }
+            if (this.statusChangedHandler != null) { oldCv.StatusChanged.Remove(this.statusChangedHandler); }
+        }
+        this.docChangedHandler = null;
+        this.selChangedHandler = null;
+        this.statusChangedHandler = null;
+        this.canvas = target;
+
+        if (target != null) {
+            MindInspectorRelay relay = new MindInspectorRelay(this);
+            this.docChangedHandler = () => { relay.OnCanvasDocChanged(); };
+            this.selChangedHandler = () => { relay.OnCanvasSelChanged(); };
+            this.statusChangedHandler = () => { relay.OnCanvasStatusChanged(); };
+            target.DocumentChanged.Add(this.docChangedHandler);
+            target.SelectionChanged.Add(this.selChangedHandler);
+            target.StatusChanged.Add(this.statusChangedHandler);
+        }
+        this.lastSyncedTopicId = "";
+        this.scrollY = 0;
+        this.Refresh();
+    }
+
+    internal void OnCanvasDocumentChanged() {
+        this.Refresh();
+    }
+
+    internal void OnCanvasSelectionChanged() {
+        this.Refresh();
+    }
+
+    internal void OnCanvasStatusChanged() {
+        this.Invalidate();
+        this.RequestRedraw();
+    }
+
+    internal void CommitLabelInput() {
+        if (this.syncingInputs || this.labelInput == null) { return; }
+        MindCanvas cv = this.canvas;
+        if (cv == null) { return; }
+        string txt = this.labelInput.GetText();
+        string trimmed = txt != null ? txt.Trim() : "";
+        if (trimmed.Length > 0) {
+            cv.AddLabelToSelected(trimmed);
+        }
+        this.syncingInputs = true;
+        this.labelInput.SetText("");
+        this.syncingInputs = false;
+        this.Invalidate();
+        this.RequestRedraw();
+    }
+
+    internal void CommitNoteInput() {
+        if (this.syncingInputs || this.noteInput == null) { return; }
+        MindCanvas cv = this.canvas;
+        if (cv == null) { return; }
+        MindTopic topic = cv.SelectedTopic();
+        if (topic == null) { return; }
+        string txt = this.noteInput.GetText();
+        if (txt == null) { txt = ""; }
+        string cur = topic.note != null ? topic.note : "";
+        if (txt != cur) {
+            cv.SetSelectedNote(txt);
+        }
+    }
+
+    internal void CommitHrefInput() {
+        if (this.syncingInputs || this.hrefInput == null) { return; }
+        MindCanvas cv = this.canvas;
+        if (cv == null) { return; }
+        MindTopic topic = cv.SelectedTopic();
+        if (topic == null) { return; }
+        string txt = this.hrefInput.GetText();
+        string trimmed = txt != null ? txt.Trim() : "";
+        string cur = topic.href != null ? topic.href : "";
+        if (trimmed != cur) {
+            cv.SetSelectedHref(trimmed);
+        }
+    }
+
+    public void Refresh() {
+        this.SyncInputsFromSelection();
+        App app = this.ResolveApp(null);
+        this.LayoutOrPaint(app, null, false);
+        this.Invalidate();
+        this.RequestRedraw();
+    }
+
+    private void SyncInputsFromSelection() {
+        MindCanvas cv = this.canvas;
+        MindTopic topic = cv != null ? cv.SelectedTopic() : null;
+        string tid = (topic != null && topic.id != null) ? topic.id : "";
+        bool topicSwitched = tid != this.lastSyncedTopicId;
+        this.lastSyncedTopicId = tid;
+
+        this.syncingInputs = true;
+        try {
+            if (topic == null) {
+                if (this.labelInput != null && this.labelInput.GetText() != "") { this.labelInput.SetText(""); }
+                if (this.noteInput != null && this.noteInput.GetText() != "") { this.noteInput.SetText(""); }
+                if (this.hrefInput != null && this.hrefInput.GetText() != "") { this.hrefInput.SetText(""); }
+                return;
+            }
+            if (topicSwitched && this.labelInput != null) {
+                this.labelInput.SetText("");
+            }
+            if (this.noteInput != null) {
+                string n = topic.note != null ? topic.note : "";
+                if ((topicSwitched || !this.noteInput.HasFocus()) && this.noteInput.GetText() != n) {
+                    this.noteInput.SetText(n);
+                }
+            }
+            if (this.hrefInput != null) {
+                string h = topic.href != null ? topic.href : "";
+                if ((topicSwitched || !this.hrefInput.HasFocus()) && this.hrefInput.GetText() != h) {
+                    this.hrefInput.SetText(h);
+                }
+            }
+        } finally {
+            this.syncingInputs = false;
+        }
+    }
+
+    private int HeaderHeight(App app) {
+        return app != null ? app.Scale(36) : 36;
+    }
+
+    private int ViewportHeight(App app) {
+        int h = this.bh - this.HeaderHeight(app);
+        return h > 0 ? h : 0;
+    }
+
+    private void ClampScroll(App app) {
+        int viewH = this.ViewportHeight(app);
+        int maxScroll = this.contentHeight - viewH;
+        if (maxScroll < 0) { maxScroll = 0; }
+        if (this.scrollY < 0) { this.scrollY = 0; }
+        if (this.scrollY > maxScroll) { this.scrollY = maxScroll; }
+    }
+
+    public override void OnMeasure(App app) {
+        app = this.ResolveApp(app);
+        if (app != null) {
+            if (this.labelInput != null) { this.labelInput.MeasureTree(app); }
+            if (this.noteInput != null) { this.noteInput.MeasureTree(app); }
+            if (this.hrefInput != null) { this.hrefInput.MeasureTree(app); }
+        }
+        this.prefW = app != null ? app.Scale(272) : 272;
+        this.prefH = app != null ? app.Scale(480) : 480;
+    }
+
+    public override void Arrange(int x, int y, int width, int height) {
+        this.ArrangeBounds(x, y, width, height);
+        App app = this.ResolveApp(null);
+        this.LayoutOrPaint(app, null, false);
+    }
+
+    public override void OnPointerMove(RoutedEventArgs e) {
+        base.OnPointerMove(e);
+        if (this.IsDisabled()) { return; }
+        App app = this.ResolveApp(null);
+        int bodyY = this.by + this.HeaderHeight(app);
+        int hitIdx = -1;
+        if (e.x >= this.bx && e.x < this.bx + this.bw && e.y >= bodyY && e.y < this.by + this.bh) {
+            for (int i = this.hits.Count - 1; i >= 0; i = i - 1) {
+                if (this.hits[i].Contains(e.x, e.y)) {
+                    hitIdx = i;
+                    break;
+                }
+            }
+        }
+        if (hitIdx != this.hoverHitIndex) {
+            this.hoverHitIndex = hitIdx;
+            this.Invalidate();
+            this.RequestRedraw();
+        }
+    }
+
+    public override void OnPointerLeave(RoutedEventArgs e) {
+        base.OnPointerLeave(e);
+        if (this.hoverHitIndex != -1) {
+            this.hoverHitIndex = -1;
+            this.Invalidate();
+            this.RequestRedraw();
+        }
+    }
+
+    public override void OnPointerDown(RoutedEventArgs e) {
+        base.OnPointerDown(e);
+        if (e.handled || this.IsDisabled() || e.originalSource != this) { return; }
+        App app = this.ResolveApp(null);
+        if (app != null && app.window != null && app.window.EventButton() != 0) { return; }
+
+        int bodyY = this.by + this.HeaderHeight(app);
+        if (e.x < this.bx || e.x >= this.bx + this.bw || e.y < bodyY || e.y >= this.by + this.bh) {
+            return;
+        }
+
+        InspectorHit hit = null;
+        for (int i = this.hits.Count - 1; i >= 0; i = i - 1) {
+            if (this.hits[i].Contains(e.x, e.y)) {
+                hit = this.hits[i];
+                break;
+            }
+        }
+        if (hit == null) { return; }
+
+        this.ExecuteHit(hit);
+        e.Handle();
+    }
+
+    private void ExecuteHit(InspectorHit hit) {
+        MindCanvas cv = this.canvas;
+        if (cv == null || hit == null) { return; }
+
+        if (hit.kind == MindInspector.HIT_STRUCTURE) {
+            cv.SetSheetStructure(hit.intVal);
+        } else if (hit.kind == MindInspector.HIT_THEME) {
+            cv.SetSheetTheme(hit.strVal);
+        } else if (hit.kind == MindInspector.HIT_SHAPE) {
+            cv.SetSelectedShape(hit.intVal);
+        } else if (hit.kind == MindInspector.HIT_BOLD) {
+            cv.ToggleSelectedBold();
+        } else if (hit.kind == MindInspector.HIT_ITALIC) {
+            cv.ToggleSelectedItalic();
+        } else if (hit.kind == MindInspector.HIT_FILL) {
+            cv.SetSelectedFillColor(hit.strVal);
+        } else if (hit.kind == MindInspector.HIT_TEXT_COLOR) {
+            cv.SetSelectedTextColor(hit.strVal);
+        } else if (hit.kind == MindInspector.HIT_MARKER) {
+            cv.ToggleSelectedMarker(hit.strVal);
+        } else if (hit.kind == MindInspector.HIT_REMOVE_LABEL) {
+            cv.RemoveLabelFromSelected(hit.strVal);
+        } else if (hit.kind == MindInspector.HIT_BOUNDARY) {
+            cv.AddBoundaryToSelected();
+        } else if (hit.kind == MindInspector.HIT_SUMMARY) {
+            cv.AddSummaryToSelected();
+        } else if (hit.kind == MindInspector.HIT_LINK) {
+            if (cv.IsLinkMode()) { cv.CancelLinkMode(); }
+            else { cv.BeginLinkMode(); }
+        } else if (hit.kind == MindInspector.HIT_ADD_CHILD) {
+            cv.AddChildToSelected();
+        } else if (hit.kind == MindInspector.HIT_ADD_SIBLING) {
+            cv.AddSiblingToSelected();
+        } else if (hit.kind == MindInspector.HIT_DELETE_TOPIC) {
+            cv.DeleteSelected();
+        } else if (hit.kind == MindInspector.HIT_TOGGLE_GRID) {
+            cv.ToggleGrid();
+        } else if (hit.kind == MindInspector.HIT_TOGGLE_MINIMAP) {
+            cv.ToggleMinimap();
+        }
+        this.Invalidate();
+        this.RequestRedraw();
+    }
+
+    public override void OnWheel(RoutedEventArgs e) {
+        if (e.handled || this.IsDisabled() || e.delta == 0) { return; }
+        App app = this.ResolveApp(null);
+        int viewH = this.ViewportHeight(app);
+        if (this.contentHeight <= viewH) { return; }
+
+        int speed = app != null && app.scrollSpeed > 0 ? app.scrollSpeed : 42;
+        int step = (int)((long)e.delta * speed / 120);
+        if (step == 0) { step = e.delta > 0 ? 32 : -32; }
+        int maxScroll = this.contentHeight - viewH;
+        if (maxScroll < 0) { maxScroll = 0; }
+        int nextY = this.scrollY - step;
+        if (nextY < 0) { nextY = 0; }
+        if (nextY > maxScroll) { nextY = maxScroll; }
+        if (nextY != this.scrollY) {
+            this.scrollY = nextY;
+            this.LayoutOrPaint(app, null, false);
+            this.Invalidate();
+            this.RequestRedraw();
+        }
+        e.Handle();
+    }
+
+    public override void OnPaint(App app) {
+        app = this.ResolveApp(app);
+        if (app == null || app.canvas == null || this.bw <= 0 || this.bh <= 0) { return; }
+        this.LayoutOrPaint(app, app.canvas, true);
+    }
+
+    private void PlaceMountedInput(
+        App app, Input inp, bool enabled,
+        int ix, int iy, int iw, int ih, int clipTop, int clipBottom) {
+        if (inp == null) { return; }
+        bool visible = enabled && iw > 28 && ih > 0 && iy >= clipTop && (iy + ih) <= clipBottom;
+        inp.Visible = visible;
+        if (visible) {
+            if (app != null) { inp.MeasureTree(app, iw); }
+            inp.Arrange(ix, iy, iw, ih);
+        }
+    }
+
+    private int Sc(App app, int px) {
+        return app != null ? app.Scale(px) : px;
+    }
+
+    private static bool ContainsStr(List<string> list, string target) {
+        if (list == null || target == null) { return false; }
+        for (int i = 0; i < list.Count; i = i + 1) {
+            if (list[i] == target) { return true; }
+        }
+        return false;
+    }
+
+    private static bool EqualsIgnoreCase(string a, string b) {
+        if (a == null && b == null) { return true; }
+        if (a == null || b == null) { return false; }
+        return a.ToLower() == b.ToLower();
+    }
+
+    private void LayoutOrPaint(App app, Canvas c, bool paint) {
+        if (this.bw <= 0 || this.bh <= 0) {
+            if (this.labelInput != null) { this.labelInput.Visible = false; }
+            if (this.noteInput != null) { this.noteInput.Visible = false; }
+            if (this.hrefInput != null) { this.hrefInput.Visible = false; }
+            return;
+        }
+
+        MindCanvas cv = this.canvas;
+        MindSheet sheet = cv != null ? cv.ActiveSheet() : null;
+        MindTheme theme = sheet != null ? sheet.ResolveTheme() : null;
+        MindTopic topic = cv != null ? cv.SelectedTopic() : null;
+        bool isDark = theme != null ? theme.isDark : (app != null && app.isDark);
+
+        int bgArgb = isDark ? (int)0xFF141923 : (int)0xFFF8FAFC;
+        int cardBg = isDark ? (int)0xFF1B2230 : (int)0xFFFFFFFF;
+        int cardBorder = isDark ? (int)0xFF283244 : (int)0xFFE2E8F0;
+        int borderArgb = isDark ? (int)0xFF242D3D : (int)0xFFE2E8F0;
+        int textPrimary = isDark ? (int)0xFFF1F5F9 : (int)0xFF0F172A;
+        int textSecondary = isDark ? (int)0xFF94A3B8 : (int)0xFF64748B;
+        int pillBg = isDark ? (int)0xFF232C3D : (int)0xFFF1F5F9;
+        int accentArgb = MindTheme.ParseHexArgb(theme != null ? theme.selectionColor : "#2563EB", (int)0xFF2563EB);
+        int activeFill = MindCanvasRenderer.WithAlpha(accentArgb, isDark ? 56 : 24);
+        int hoverFill = MindCanvasRenderer.WithAlpha(isDark ? (int)0xFFFFFFFF : (int)0xFF0F172A, isDark ? 20 : 12);
+
+        int headerH = this.HeaderHeight(app);
+        int bodyY = this.by + headerH;
+        int bodyH = this.bh - headerH;
+        if (bodyH < 0) { bodyH = 0; }
+
+        int padX = this.Sc(app, 12);
+        int gap4 = this.Sc(app, 4);
+        int gap8 = this.Sc(app, 8);
+        int gap12 = this.Sc(app, 12);
+        int innerX = this.bx + padX;
+        int innerW = this.bw - padX * 2 - this.Sc(app, 4);
+        if (innerW < 40) { innerW = Math.Max(0, this.bw - padX * 2); }
+
+        if (paint && c != null) {
+            c.FillRect(this.bx, this.by, this.bw, this.bh, bgArgb);
+            c.FillRect(this.bx, this.by, 1, this.bh, borderArgb);
+        }
+
+        // 先根据上一帧或估算修正 scrollY 上界，绘制时先计算真实总高
+        this.hits = new List<InspectorHit>();
+
+        int labelInX = innerX; int labelInY = -10000; int labelInW = innerW; int labelInH = 0;
+        int noteInX = innerX; int noteInY = -10000; int noteInW = innerW; int noteInH = 0;
+        int hrefInX = innerX; int hrefInY = -10000; int hrefInW = innerW; int hrefInH = 0;
+
+        int secTitleFs = this.Sc(app, 11);
+        int itemFs = this.Sc(app, 11);
+        int smallFs = this.Sc(app, 10);
+        int radius6 = this.Sc(app, 6);
+        int radius8 = this.Sc(app, 8);
+
+        if (paint && c != null && bodyH > 0) {
+            c.PushClipRect(this.bx + 1, bodyY, Math.Max(0, this.bw - 1), bodyH);
+        }
+
+        int curY = bodyY + gap12 - this.scrollY;
+        int startY = curY;
+
+        try {
+            // =========================================================================
+            // Section 1: 导图结构 (2 列 x 3 行)
+            // =========================================================================
+            if (paint && c != null) {
+                c.DrawTextBold(innerX, curY, "导图结构", textSecondary, secTitleFs);
+            }
+            curY = curY + this.Sc(app, 20);
+
+            int activeStruct = sheet != null ? (int)sheet.EffectiveStructure() : (int)MindStructure.MindMapBalanced;
+            int structColW = (innerW - gap8) / 2;
+            int structRowH = this.Sc(app, 32);
+
+            for (int si = 0; si < 6; si = si + 1) {
+                int stCode = si + 1;
+                string stName = "思维导图";
+                if (stCode == 2) { stName = "右侧逻辑"; }
+                else if (stCode == 3) { stName = "左侧逻辑"; }
+                else if (stCode == 4) { stName = "组织架构"; }
+                else if (stCode == 5) { stName = "时间轴"; }
+                else if (stCode == 6) { stName = "鱼骨图"; }
+
+                int col = si % 2;
+                int row = si / 2;
+                int rx = innerX + col * (structColW + gap8);
+                int ry = curY + row * (structRowH + gap4);
+
+                int hitIdx = this.hits.Count;
+                this.hits.Add(new InspectorHit(rx, ry, structColW, structRowH, MindInspector.HIT_STRUCTURE, stCode, ""));
+
+                if (paint && c != null && c.IsRectInClip(rx, ry, structColW, structRowH)) {
+                    bool active = activeStruct == stCode;
+                    bool hovered = hitIdx == this.hoverHitIndex;
+                    int fill = active ? activeFill : (hovered ? hoverFill : cardBg);
+                    int bdr = active ? accentArgb : cardBorder;
+                    c.SurfaceRoundRect(rx, ry, structColW, structRowH, radius6, fill, bdr, 1);
+
+                    int icoCol = active ? accentArgb : textSecondary;
+                    int ix = rx + this.Sc(app, 8);
+                    int iy = ry + (structRowH - this.Sc(app, 14)) / 2;
+                    this.PaintStructureIcon(app, c, stCode, ix, iy, this.Sc(app, 18), this.Sc(app, 14), icoCol);
+
+                    int tx = ix + this.Sc(app, 22);
+                    int maxTw = rx + structColW - tx - gap4;
+                    string fit = Ellipsis.Fit(stName, maxTw, itemFs);
+                    int ty = Canvas.CenterTextY(ry, structRowH, itemFs);
+                    c.DrawText(tx, ty, fit, active ? accentArgb : textPrimary, itemFs);
+                }
+            }
+            curY = curY + 3 * structRowH + 2 * gap4 + gap12;
+
+            if (paint && c != null) {
+                c.FillRect(innerX, curY, innerW, 1, borderArgb);
+            }
+            curY = curY + gap12;
+
+            // =========================================================================
+            // Section 2: 商业主题 (2 列 x 3 行)
+            // =========================================================================
+            if (paint && c != null) {
+                c.DrawTextBold(innerX, curY, "商业主题", textSecondary, secTitleFs);
+            }
+            curY = curY + this.Sc(app, 20);
+
+            List<MindTheme> themes = MindTheme.BuiltinThemes();
+            string activeThemeId = sheet != null && sheet.themeId != null ? sheet.themeId.ToLower() : "classic-light";
+            int themeColW = (innerW - gap8) / 2;
+            int themeCardH = this.Sc(app, 44);
+
+            for (int ti = 0; ti < themes.Count; ti = ti + 1) {
+                MindTheme th = themes[ti];
+                if (th == null) { continue; }
+                int col = ti % 2;
+                int row = ti / 2;
+                int rx = innerX + col * (themeColW + gap8);
+                int ry = curY + row * (themeCardH + gap4);
+
+                int hitIdx = this.hits.Count;
+                this.hits.Add(new InspectorHit(rx, ry, themeColW, themeCardH, MindInspector.HIT_THEME, 0, th.id));
+
+                if (paint && c != null && c.IsRectInClip(rx, ry, themeColW, themeCardH)) {
+                    bool active = th.id.ToLower() == activeThemeId;
+                    bool hovered = hitIdx == this.hoverHitIndex;
+                    int fill = active ? activeFill : (hovered ? hoverFill : cardBg);
+                    int bdr = active ? accentArgb : cardBorder;
+                    c.SurfaceRoundRect(rx, ry, themeColW, themeCardH, radius6, fill, bdr, active ? 2 : 1);
+
+                    // 迷你主题预览色卡
+                    int pvW = this.Sc(app, 30);
+                    int pvH = this.Sc(app, 24);
+                    int pvX = rx + this.Sc(app, 7);
+                    int pvY = ry + (themeCardH - pvH) / 2;
+                    int pvBg = MindTheme.ParseHexArgb(th.canvasBg, (int)0xFFF8FAFC);
+                    int pvRoot = MindTheme.ParseHexArgb(th.rootFill, (int)0xFF1E293B);
+                    c.SurfaceRoundRect(pvX, pvY, pvW, pvH, this.Sc(app, 4), pvBg, cardBorder, 1);
+                    c.FillRoundRect(pvX + this.Sc(app, 4), pvY + this.Sc(app, 5),
+                        this.Sc(app, 14), this.Sc(app, 6), 2, pvRoot);
+
+                    int dotY = pvY + pvH - this.Sc(app, 6);
+                    for (int bi = 0; bi < 3; bi = bi + 1) {
+                        int bCol = MindTheme.ParseHexArgb(th.BranchColorAt(bi), pvRoot);
+                        c.FillCircle(pvX + this.Sc(app, 7) + bi * this.Sc(app, 7), dotY, Math.Max(2, this.Sc(app, 2)), bCol);
+                    }
+
+                    int tx = pvX + pvW + this.Sc(app, 7);
+                    int maxTw = rx + themeColW - tx - gap4;
+                    string fit = Ellipsis.Fit(th.name, maxTw, smallFs);
+                    int ty = Canvas.CenterTextY(ry, themeCardH, smallFs);
+                    c.DrawText(tx, ty, fit, active ? accentArgb : textPrimary, smallFs);
+                }
+            }
+            int themeRows = (themes.Count + 1) / 2;
+            curY = curY + themeRows * themeCardH + Math.Max(0, themeRows - 1) * gap4 + gap12;
+
+            if (paint && c != null) {
+                c.FillRect(innerX, curY, innerW, 1, borderArgb);
+            }
+            curY = curY + gap12;
+
+            // =========================================================================
+            // Section 3: 节点样式
+            // =========================================================================
+            if (paint && c != null) {
+                c.DrawTextBold(innerX, curY, "节点样式", textSecondary, secTitleFs);
+                if (topic != null) {
+                    string selName = (topic.title != null && topic.title.Length > 0) ? topic.title : "未命名";
+                    string tag = Ellipsis.Fit(selName, innerW / 2, smallFs);
+                    int tagW = Canvas.MeasureText(tag, smallFs);
+                    c.DrawText(innerX + innerW - tagW, curY, tag, accentArgb, smallFs);
+                }
+            }
+            curY = curY + this.Sc(app, 20);
+
+            if (topic == null) {
+                int emptyH = this.Sc(app, 44);
+                if (paint && c != null && c.IsRectInClip(innerX, curY, innerW, emptyH)) {
+                    c.SurfaceRoundRect(innerX, curY, innerW, emptyH, radius6, cardBg, cardBorder, 1);
+                    c.DrawTextCentered(innerX, curY, innerW, emptyH, "在画布或大纲中选中主题以编辑样式", textSecondary, smallFs);
+                }
+                curY = curY + emptyH + gap12;
+            } else {
+                MindStyle st = topic.style != null ? topic.style : new MindStyle();
+
+                // 5 种形状胶囊
+                int shapeGap = gap4;
+                int shapeCols = 5;
+                int shapeW = (innerW - shapeGap * (shapeCols - 1)) / shapeCols;
+                int shapeH = this.Sc(app, 26);
+
+                for (int shi = 0; shi < 5; shi = shi + 1) {
+                    int shapeCode = 0;
+                    string shapeName = "自动";
+                    if (shi == 1) { shapeCode = (int)MindNodeShape.RoundedRect; shapeName = "圆角"; }
+                    else if (shi == 2) { shapeCode = (int)MindNodeShape.Capsule; shapeName = "胶囊"; }
+                    else if (shi == 3) { shapeCode = (int)MindNodeShape.Underline; shapeName = "下划线"; }
+                    else if (shi == 4) { shapeCode = (int)MindNodeShape.Diamond; shapeName = "菱形"; }
+
+                    int sx = innerX + shi * (shapeW + shapeGap);
+                    int hitIdx = this.hits.Count;
+                    this.hits.Add(new InspectorHit(sx, curY, shapeW, shapeH, MindInspector.HIT_SHAPE, shapeCode, ""));
+
+                    if (paint && c != null && c.IsRectInClip(sx, curY, shapeW, shapeH)) {
+                        bool active = (int)st.shape == shapeCode;
+                        bool hovered = hitIdx == this.hoverHitIndex;
+                        int fill = active ? activeFill : (hovered ? hoverFill : pillBg);
+                        int bdr = active ? accentArgb : cardBorder;
+                        c.SurfaceRoundRect(sx, curY, shapeW, shapeH, radius6, fill, bdr, 1);
+                        c.DrawTextCentered(sx, curY, shapeW, shapeH, shapeName, active ? accentArgb : textPrimary, smallFs);
+                    }
+                }
+                curY = curY + shapeH + gap8;
+
+                // 粗体 / 斜体 / 文字黑白 / 重置背景
+                int btnH = this.Sc(app, 26);
+                int bW = this.Sc(app, 30);
+                int bx0 = innerX;
+                int boldIdx = this.hits.Count;
+                this.hits.Add(new InspectorHit(bx0, curY, bW, btnH, MindInspector.HIT_BOLD, 0, ""));
+                if (paint && c != null && c.IsRectInClip(bx0, curY, bW, btnH)) {
+                    bool active = st.fontBold;
+                    bool hovered = boldIdx == this.hoverHitIndex;
+                    int fill = active ? activeFill : (hovered ? hoverFill : pillBg);
+                    c.SurfaceRoundRect(bx0, curY, bW, btnH, radius6, fill, active ? accentArgb : cardBorder, 1);
+                    int tw = Canvas.MeasureText("B", itemFs);
+                    c.DrawTextBold(bx0 + (bW - tw) / 2, Canvas.CenterTextY(curY, btnH, itemFs),
+                        "B", active ? accentArgb : textPrimary, itemFs);
+                }
+
+                int ix0 = bx0 + bW + gap4;
+                int italicIdx = this.hits.Count;
+                this.hits.Add(new InspectorHit(ix0, curY, bW, btnH, MindInspector.HIT_ITALIC, 0, ""));
+                if (paint && c != null && c.IsRectInClip(ix0, curY, bW, btnH)) {
+                    bool active = st.fontItalic;
+                    bool hovered = italicIdx == this.hoverHitIndex;
+                    int fill = active ? activeFill : (hovered ? hoverFill : pillBg);
+                    c.SurfaceRoundRect(ix0, curY, bW, btnH, radius6, fill, active ? accentArgb : cardBorder, 1);
+                    c.DrawTextCentered(ix0, curY, bW, btnH, "I", active ? accentArgb : textPrimary, itemFs);
+                }
+
+                int tcW = this.Sc(app, 38);
+                int tc1X = ix0 + bW + gap8;
+                int tc1Idx = this.hits.Count;
+                this.hits.Add(new InspectorHit(tc1X, curY, tcW, btnH, MindInspector.HIT_TEXT_COLOR, 0, "#0F172A"));
+                if (paint && c != null && c.IsRectInClip(tc1X, curY, tcW, btnH)) {
+                    bool active = MindInspector.EqualsIgnoreCase(st.textColor, "#0F172A");
+                    bool hovered = tc1Idx == this.hoverHitIndex;
+                    c.SurfaceRoundRect(tc1X, curY, tcW, btnH, radius6,
+                        active ? activeFill : (hovered ? hoverFill : pillBg),
+                        active ? accentArgb : cardBorder, 1);
+                    c.DrawTextCentered(tc1X, curY, tcW, btnH, "黑字", active ? accentArgb : textPrimary, smallFs);
+                }
+
+                int tc2X = tc1X + tcW + gap4;
+                int tc2Idx = this.hits.Count;
+                this.hits.Add(new InspectorHit(tc2X, curY, tcW, btnH, MindInspector.HIT_TEXT_COLOR, 0, "#FFFFFF"));
+                if (paint && c != null && c.IsRectInClip(tc2X, curY, tcW, btnH)) {
+                    bool active = MindInspector.EqualsIgnoreCase(st.textColor, "#FFFFFF");
+                    bool hovered = tc2Idx == this.hoverHitIndex;
+                    c.SurfaceRoundRect(tc2X, curY, tcW, btnH, radius6,
+                        active ? activeFill : (hovered ? hoverFill : pillBg),
+                        active ? accentArgb : cardBorder, 1);
+                    c.DrawTextCentered(tc2X, curY, tcW, btnH, "白字", active ? accentArgb : textPrimary, smallFs);
+                }
+
+                int resetW = this.Sc(app, 44);
+                int resetX = innerX + innerW - resetW;
+                int resetIdx = this.hits.Count;
+                this.hits.Add(new InspectorHit(resetX, curY, resetW, btnH, MindInspector.HIT_FILL, 0, ""));
+                if (paint && c != null && c.IsRectInClip(resetX, curY, resetW, btnH)) {
+                    bool hovered = resetIdx == this.hoverHitIndex;
+                    c.SurfaceRoundRect(resetX, curY, resetW, btnH, radius6,
+                        hovered ? hoverFill : pillBg, cardBorder, 1);
+                    c.DrawTextCentered(resetX, curY, resetW, btnH, "重置", textSecondary, smallFs);
+                }
+                curY = curY + btnH + gap8;
+
+                // 8 个精选填充色板
+                List<string> swatches = new List<string>{
+                    "#2563EB", "#059669", "#EA580C", "#7C3AED",
+                    "#DC2626", "#0891B2", "#F59E0B", "#334155"
+                };
+                int swSize = this.Sc(app, 22);
+                int swStep = swatches.Count > 1 ? (innerW - swSize) / (swatches.Count - 1) : swSize;
+                if (swStep < swSize + 2) { swStep = swSize + 2; }
+                int swR = swSize / 2;
+
+                for (int wi = 0; wi < swatches.Count; wi = wi + 1) {
+                    string hex = swatches[wi];
+                    int sx = innerX + wi * swStep;
+                    int sy = curY;
+                    int hitIdx = this.hits.Count;
+                    this.hits.Add(new InspectorHit(sx, sy, swSize, swSize, MindInspector.HIT_FILL, 0, hex));
+
+                    if (paint && c != null && c.IsRectInClip(sx - 2, sy - 2, swSize + 4, swSize + 4)) {
+                        int colArgb = MindTheme.ParseHexArgb(hex, (int)0xFF2563EB);
+                        bool active = MindInspector.EqualsIgnoreCase(st.fillColor, hex);
+                        bool hovered = hitIdx == this.hoverHitIndex;
+                        int cx = sx + swR;
+                        int cy = sy + swR;
+                        c.FillCircle(cx, cy, swR - 1, colArgb);
+                        if (active) {
+                            c.DrawCircle(cx, cy, swR + 1, accentArgb, 2);
+                        } else if (hovered) {
+                            c.DrawCircle(cx, cy, swR, textPrimary, 1);
+                        }
+                    }
+                }
+                curY = curY + swSize + gap12;
+
+                if (paint && c != null) {
+                    c.FillRect(innerX, curY, innerW, 1, borderArgb);
+                }
+                curY = curY + gap12;
+
+                // =========================================================================
+                // Section 4: 标记与标签
+                // =========================================================================
+                if (paint && c != null) {
+                    c.DrawTextBold(innerX, curY, "标记与标签", textSecondary, secTitleFs);
+                }
+                curY = curY + this.Sc(app, 20);
+
+                List<string> markers = new List<string>{
+                    "priority-1", "priority-2", "priority-3", "priority-4", "priority-5",
+                    "task-done", "star-yellow", "flag-red", "symbol-warn"
+                };
+                int mkSize = this.Sc(app, 22);
+                int mkGap = this.Sc(app, 5);
+                int mkCols = (innerW + mkGap) / (mkSize + mkGap);
+                if (mkCols < 1) { mkCols = 1; }
+                int mkR = mkSize / 2;
+                int mkFs = this.Sc(app, 10);
+
+                for (int mi = 0; mi < markers.Count; mi = mi + 1) {
+                    string mId = markers[mi];
+                    int col = mi % mkCols;
+                    int row = mi / mkCols;
+                    int mx = innerX + col * (mkSize + mkGap);
+                    int my = curY + row * (mkSize + mkGap);
+
+                    int hitIdx = this.hits.Count;
+                    this.hits.Add(new InspectorHit(mx, my, mkSize, mkSize, MindInspector.HIT_MARKER, 0, mId));
+
+                    if (paint && c != null && c.IsRectInClip(mx - 2, my - 2, mkSize + 4, mkSize + 4)) {
+                        bool active = MindInspector.ContainsStr(topic.markers, mId);
+                        bool hovered = hitIdx == this.hoverHitIndex;
+                        int cx = mx + mkR;
+                        int cy = my + mkR;
+                        MindCanvasRenderer.DrawMarkerBadge(c, cx, cy, mkR - 1, mId, mkFs);
+                        if (active) {
+                            c.DrawCircle(cx, cy, mkR + 1, accentArgb, 2);
+                        } else if (hovered) {
+                            c.DrawCircle(cx, cy, mkR, textPrimary, 1);
+                        }
+                    }
+                }
+                int mkRows = (markers.Count + mkCols - 1) / mkCols;
+                curY = curY + mkRows * mkSize + Math.Max(0, mkRows - 1) * mkGap + gap8;
+
+                // 已有标签列表（自动换行可移除胶囊）
+                if (topic.labels != null && topic.labels.Count > 0) {
+                    int pillH = this.Sc(app, 22);
+                    int px = innerX;
+                    int py = curY;
+                    for (int li = 0; li < topic.labels.Count; li = li + 1) {
+                        string lbl = topic.labels[li];
+                        if (lbl == null || lbl.Length == 0) { continue; }
+                        string display = lbl + " ×";
+                        int tw = Canvas.MeasureText(display, smallFs);
+                        int pw = tw + this.Sc(app, 14);
+                        if (pw > innerW) { pw = innerW; }
+                        if (px > innerX && px + pw > innerX + innerW) {
+                            px = innerX;
+                            py = py + pillH + gap4;
+                        }
+                        int hitIdx = this.hits.Count;
+                        this.hits.Add(new InspectorHit(px, py, pw, pillH, MindInspector.HIT_REMOVE_LABEL, 0, lbl));
+                        if (paint && c != null && c.IsRectInClip(px, py, pw, pillH)) {
+                            bool hovered = hitIdx == this.hoverHitIndex;
+                            int pFill = hovered ? MindCanvasRenderer.WithAlpha(accentArgb, isDark ? 68 : 36) : pillBg;
+                            c.SurfaceRoundRect(px, py, pw, pillH, this.Sc(app, 11), pFill,
+                                hovered ? accentArgb : cardBorder, 1);
+                            string fitLbl = Ellipsis.Fit(display, pw - this.Sc(app, 8), smallFs);
+                            c.DrawTextCentered(px, py, pw, pillH, fitLbl, textPrimary, smallFs);
+                        }
+                        px = px + pw + gap4;
+                    }
+                    curY = py + pillH + gap8;
+                }
+
+                // 标签输入框挂载位置
+                labelInX = innerX;
+                labelInY = curY;
+                labelInW = innerW;
+                labelInH = this.Sc(app, 26);
+                curY = curY + labelInH + gap12;
+
+                if (paint && c != null) {
+                    c.FillRect(innerX, curY, innerW, 1, borderArgb);
+                }
+                curY = curY + gap12;
+
+                // =========================================================================
+                // Section 5: 结构与批注
+                // =========================================================================
+                if (paint && c != null) {
+                    c.DrawTextBold(innerX, curY, "结构与批注", textSecondary, secTitleFs);
+                }
+                curY = curY + this.Sc(app, 20);
+
+                // 外框 / 概要 / 联系
+                int actW = (innerW - gap4 * 2) / 3;
+                int actH = this.Sc(app, 28);
+                bool linkOn = cv != null && cv.IsLinkMode();
+
+                for (int ai = 0; ai < 3; ai = ai + 1) {
+                    int kind = MindInspector.HIT_BOUNDARY;
+                    string actName = "外框";
+                    bool active = false;
+                    if (ai == 1) { kind = MindInspector.HIT_SUMMARY; actName = "概要"; }
+                    else if (ai == 2) { kind = MindInspector.HIT_LINK; actName = linkOn ? "连线中..." : "联系"; active = linkOn; }
+
+                    int ax = innerX + ai * (actW + gap4);
+                    int hitIdx = this.hits.Count;
+                    this.hits.Add(new InspectorHit(ax, curY, actW, actH, kind, 0, ""));
+
+                    if (paint && c != null && c.IsRectInClip(ax, curY, actW, actH)) {
+                        bool hovered = hitIdx == this.hoverHitIndex;
+                        int fill = active ? activeFill : (hovered ? hoverFill : cardBg);
+                        int bdr = active ? accentArgb : cardBorder;
+                        c.SurfaceRoundRect(ax, curY, actW, actH, radius6, fill, bdr, 1);
+                        c.DrawTextCentered(ax, curY, actW, actH, actName, active ? accentArgb : textPrimary, smallFs);
+                    }
+                }
+                curY = curY + actH + gap4;
+
+                // +子主题 / +同级 / 删除
+                for (int qi = 0; qi < 3; qi = qi + 1) {
+                    int kind = MindInspector.HIT_ADD_CHILD;
+                    string qName = "+ 子主题";
+                    if (qi == 1) { kind = MindInspector.HIT_ADD_SIBLING; qName = "+ 同级"; }
+                    else if (qi == 2) { kind = MindInspector.HIT_DELETE_TOPIC; qName = "删除"; }
+
+                    int qx = innerX + qi * (actW + gap4);
+                    int hitIdx = this.hits.Count;
+                    this.hits.Add(new InspectorHit(qx, curY, actW, actH, kind, 0, ""));
+
+                    if (paint && c != null && c.IsRectInClip(qx, curY, actW, actH)) {
+                        bool hovered = hitIdx == this.hoverHitIndex;
+                        int fill = hovered ? hoverFill : pillBg;
+                        int tCol = qi == 2 ? (int)0xFFEF4444 : textPrimary;
+                        c.SurfaceRoundRect(qx, curY, actW, actH, radius6, fill, cardBorder, 1);
+                        c.DrawTextCentered(qx, curY, actW, actH, qName, tCol, smallFs);
+                    }
+                }
+                curY = curY + actH + gap12;
+
+                // 备注输入框
+                if (paint && c != null && curY >= bodyY - this.Sc(app, 16) && curY < this.by + this.bh) {
+                    c.DrawText(innerX, curY, "备注", textSecondary, smallFs);
+                }
+                curY = curY + this.Sc(app, 16);
+                noteInX = innerX;
+                noteInY = curY;
+                noteInW = innerW;
+                noteInH = this.Sc(app, 26);
+                curY = curY + noteInH + gap8;
+
+                // 超链接输入框
+                if (paint && c != null && curY >= bodyY - this.Sc(app, 16) && curY < this.by + this.bh) {
+                    c.DrawText(innerX, curY, "超链接", textSecondary, smallFs);
+                }
+                curY = curY + this.Sc(app, 16);
+                hrefInX = innerX;
+                hrefInY = curY;
+                hrefInW = innerW;
+                hrefInH = this.Sc(app, 26);
+                curY = curY + hrefInH + gap12;
+            }
+
+            // 画布辅助开关（网格 / 小地图）
+            int viewBtnW = (innerW - gap8) / 2;
+            int viewBtnH = this.Sc(app, 26);
+            bool gridOn = cv != null && cv.ShowGrid();
+            bool miniOn = cv != null && cv.ShowMinimap();
+
+            int gIdx = this.hits.Count;
+            this.hits.Add(new InspectorHit(innerX, curY, viewBtnW, viewBtnH, MindInspector.HIT_TOGGLE_GRID, 0, ""));
+            if (paint && c != null && c.IsRectInClip(innerX, curY, viewBtnW, viewBtnH)) {
+                bool hovered = gIdx == this.hoverHitIndex;
+                c.SurfaceRoundRect(innerX, curY, viewBtnW, viewBtnH, radius6,
+                    gridOn ? activeFill : (hovered ? hoverFill : pillBg),
+                    gridOn ? accentArgb : cardBorder, 1);
+                c.DrawTextCentered(innerX, curY, viewBtnW, viewBtnH,
+                    gridOn ? "网格：开" : "网格：关", gridOn ? accentArgb : textSecondary, smallFs);
+            }
+
+            int mX = innerX + viewBtnW + gap8;
+            int mIdx = this.hits.Count;
+            this.hits.Add(new InspectorHit(mX, curY, viewBtnW, viewBtnH, MindInspector.HIT_TOGGLE_MINIMAP, 0, ""));
+            if (paint && c != null && c.IsRectInClip(mX, curY, viewBtnW, viewBtnH)) {
+                bool hovered = mIdx == this.hoverHitIndex;
+                c.SurfaceRoundRect(mX, curY, viewBtnW, viewBtnH, radius6,
+                    miniOn ? activeFill : (hovered ? hoverFill : pillBg),
+                    miniOn ? accentArgb : cardBorder, 1);
+                c.DrawTextCentered(mX, curY, viewBtnW, viewBtnH,
+                    miniOn ? "小地图：开" : "小地图：关", miniOn ? accentArgb : textSecondary, smallFs);
+            }
+            curY = curY + viewBtnH + this.Sc(app, 16);
+
+            this.contentHeight = curY - startY;
+            int prevScroll = this.scrollY;
+            this.ClampScroll(app);
+            if (this.scrollY != prevScroll) {
+                int delta = prevScroll - this.scrollY;
+                labelInY = labelInY + delta;
+                noteInY = noteInY + delta;
+                hrefInY = hrefInY + delta;
+                for (int hi = 0; hi < this.hits.Count; hi = hi + 1) {
+                    this.hits[hi].y = this.hits[hi].y + delta;
+                }
+            }
+
+            // 同步定位挂载的 Input 子控件（严格限制在滚动视口 [bodyY, by + bh] 内，超出即隐藏杜绝重叠）
+            bool hasTopic = topic != null;
+            int clipBottom = this.by + this.bh;
+            this.PlaceMountedInput(app, this.labelInput, hasTopic, labelInX, labelInY, labelInW, labelInH, bodyY, clipBottom);
+            this.PlaceMountedInput(app, this.noteInput, hasTopic, noteInX, noteInY, noteInW, noteInH, bodyY, clipBottom);
+            this.PlaceMountedInput(app, this.hrefInput, hasTopic, hrefInX, hrefInY, hrefInW, hrefInH, bodyY, clipBottom);
+
+            // 极简滚动条滑块
+            if (paint && c != null && this.contentHeight > bodyH && bodyH > 16) {
+                int barW = Math.Max(3, this.Sc(app, 4));
+                int barX = this.bx + this.bw - barW - this.Sc(app, 3);
+                int thumbH = bodyH * bodyH / this.contentHeight;
+                if (thumbH < this.Sc(app, 24)) { thumbH = this.Sc(app, 24); }
+                if (thumbH > bodyH) { thumbH = bodyH; }
+                int maxScroll = this.contentHeight - bodyH;
+                int travel = bodyH - thumbH;
+                int thumbY = bodyY + (maxScroll > 0 ? (this.scrollY * travel / maxScroll) : 0);
+                c.FillRoundRect(barX, thumbY, barW, thumbH, barW / 2,
+                    MindCanvasRenderer.WithAlpha(textSecondary, 90));
+            }
+        } finally {
+            if (paint && c != null && bodyH > 0) {
+                c.PopClipRect();
+            }
+        }
+
+        // =========================================================================
+        // 顶部粘性标题条（绘制在裁剪区之外，始终清晰可见）
+        // =========================================================================
+        if (paint && c != null) {
+            c.FillRect(this.bx + 1, this.by, Math.Max(0, this.bw - 1), headerH, bgArgb);
+            c.FillRect(this.bx + 1, bodyY - 1, Math.Max(0, this.bw - 1), 1, borderArgb);
+
+            int titleFs = this.Sc(app, 12);
+            int titleY = Canvas.CenterTextY(this.by, headerH, titleFs);
+            c.DrawTextBold(this.bx + padX, titleY, "检查器", textPrimary, titleFs);
+
+            string modeBadge = topic != null ? "节点属性" : "画布设置";
+            int mbW = Canvas.MeasureText(modeBadge, smallFs) + this.Sc(app, 12);
+            int mbH = this.Sc(app, 18);
+            int mbX = this.bx + this.bw - padX - mbW;
+            int mbY = this.by + (headerH - mbH) / 2;
+            c.FillRoundRect(mbX, mbY, mbW, mbH, radius8,
+                topic != null ? activeFill : pillBg);
+            c.DrawTextCentered(mbX, mbY, mbW, mbH, modeBadge,
+                topic != null ? accentArgb : textSecondary, smallFs);
+        }
+    }
+
+    private void PaintStructureIcon(App app, Canvas c, int stCode, int x, int y, int w, int h, int col) {
+        int cy = y + h / 2;
+        int cx = x + w / 2;
+        int s1 = Math.Max(1, this.Sc(app, 1));
+        int s2 = Math.Max(2, this.Sc(app, 2));
+        int s3 = Math.Max(3, this.Sc(app, 3));
+        int s4 = Math.Max(4, this.Sc(app, 4));
+        int s5 = Math.Max(5, this.Sc(app, 5));
+        int s6 = Math.Max(6, this.Sc(app, 6));
+        if (stCode == (int)MindStructure.MindMapBalanced) {
+            c.FillRoundRect(cx - s3, cy - s2, s6, s4, s1, col);
+            c.DrawLine(cx - s3, cy, x + s2, y + s3, col, s1);
+            c.DrawLine(cx - s3, cy, x + s2, y + h - s3, col, s1);
+            c.DrawLine(cx + s3, cy, x + w - s2, y + s3, col, s1);
+            c.DrawLine(cx + s3, cy, x + w - s2, y + h - s3, col, s1);
+        } else if (stCode == (int)MindStructure.LogicRight) {
+            c.FillRoundRect(x + s1, cy - s2, s5, s4, s1, col);
+            c.DrawLine(x + s6, cy, x + w - s2, y + s2, col, s1);
+            c.DrawLine(x + s6, cy, x + w - s2, cy, col, s1);
+            c.DrawLine(x + s6, cy, x + w - s2, y + h - s2, col, s1);
+        } else if (stCode == (int)MindStructure.LogicLeft) {
+            c.FillRoundRect(x + w - s6, cy - s2, s5, s4, s1, col);
+            c.DrawLine(x + w - s6, cy, x + s2, y + s2, col, s1);
+            c.DrawLine(x + w - s6, cy, x + s2, cy, col, s1);
+            c.DrawLine(x + w - s6, cy, x + s2, y + h - s2, col, s1);
+        } else if (stCode == (int)MindStructure.OrgChartDown) {
+            c.FillRoundRect(cx - s3, y + s1, s6, s4, s1, col);
+            c.DrawLine(cx, y + s5, cx, cy, col, s1);
+            c.DrawLine(x + s3, cy, x + w - s3, cy, col, s1);
+            c.DrawLine(x + s3, cy, x + s3, y + h - s2, col, s1);
+            c.DrawLine(x + w - s3, cy, x + w - s3, y + h - s2, col, s1);
+        } else if (stCode == (int)MindStructure.TimelineHorizontal) {
+            c.DrawLine(x + s1, cy, x + w - s1, cy, col, s1);
+            c.FillCircle(x + s4, cy, s2, col);
+            c.FillCircle(cx, cy, s2, col);
+            c.FillCircle(x + w - s4, cy, s2, col);
+            c.DrawLine(x + s4, cy, x + s4, y + s2, col, s1);
+            c.DrawLine(cx, cy, cx, y + h - s2, col, s1);
+            c.DrawLine(x + w - s4, cy, x + w - s4, y + s2, col, s1);
+        } else {
+            // 鱼骨图
+            int p1 = x + w / 3;
+            int p2 = x + (w * 2) / 3 - s1;
+            c.DrawLine(x + s2, cy, x + w - s4, cy, col, s1);
+            c.FillRoundRect(x + w - s5, cy - s2, s4, s4, s1, col);
+            c.DrawLine(p1, cy, x + s3, y + s2, col, s1);
+            c.DrawLine(p2, cy, p1 + s2, y + h - s2, col, s1);
+        }
+    }
+}

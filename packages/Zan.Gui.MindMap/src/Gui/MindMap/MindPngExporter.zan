@@ -1,0 +1,143 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Drawing.Imaging;
+using Gui;
+using MindMap.Models;
+using MindMap.Layout;
+
+namespace Gui.MindMap;
+
+// 离屏高清 PNG 导出器（基于 Canvas 抗锯齿渲染 + ZPX1 像素回读 + Png.Encode）
+public class MindPngExporter {
+    public static bool ExportSheetToPng(
+        MindSheet sheet,
+        MindLayoutResult layout,
+        string path,
+        double scale
+    ) {
+        if (sheet == null || path == null || path.Length == 0) {
+            return false;
+        }
+
+        MindLayoutResult activeLayout = layout;
+        if (activeLayout == null) {
+            activeLayout = MindLayoutEngine.Compute(sheet, new CanvasTextMeasurer());
+        }
+
+        bool hasNodes = activeLayout != null && activeLayout.nodes != null && activeLayout.nodes.Count > 0;
+        double minX = hasNodes ? activeLayout.minX : 0.0;
+        double minY = hasNodes ? activeLayout.minY : 0.0;
+        double contentW = hasNodes ? (activeLayout.maxX - activeLayout.minX) : 200.0;
+        double contentH = hasNodes ? (activeLayout.maxY - activeLayout.minY) : 120.0;
+        if (contentW < 1.0) { contentW = 1.0; }
+        if (contentH < 1.0) { contentH = 1.0; }
+
+        double pad = 48.0;
+        double worldW = contentW + pad * 2.0;
+        double worldH = contentH + pad * 2.0;
+
+        double useScale = scale > 0.0 ? scale : 1.0;
+        if (useScale < 0.1) { useScale = 0.1; }
+
+        int imgW = (int)(worldW * useScale + 0.5);
+        int imgH = (int)(worldH * useScale + 0.5);
+
+        // 安全上限 4096x4096：若超限则等比缩小缩放倍率
+        if (imgW > 4096 || imgH > 4096) {
+            double sx = 4096.0 / worldW;
+            double sy = 4096.0 / worldH;
+            double fitScale = sx < sy ? sx : sy;
+            if (fitScale < useScale) {
+                useScale = fitScale;
+                if (useScale < 0.05) { useScale = 0.05; }
+                imgW = (int)(worldW * useScale + 0.5);
+                imgH = (int)(worldH * useScale + 0.5);
+            }
+            if (imgW > 4096) { imgW = 4096; }
+            if (imgH > 4096) { imgH = 4096; }
+        }
+
+        if (imgW < 200) { imgW = 200; }
+        if (imgH < 150) { imgH = 150; }
+
+        try {
+            string dir = Path.GetDirectoryName(path);
+            if (dir != null && dir.Length > 0 && !Directory.Exists(dir)) {
+                Directory.CreateDirectoryRecursive(dir);
+            }
+        } catch (Exception) {
+            return false;
+        }
+
+        Canvas off = new Canvas(imgW, imgH);
+        if (off.Width() <= 0 || off.Height() <= 0) {
+            off.Destroy();
+            return false;
+        }
+
+        string tmpPath = path + ".zpx1.tmp";
+        try {
+            MindTheme theme = sheet.ResolveTheme();
+            int bgArgb = MindTheme.ParseHexArgb(theme.canvasBg, 0xFFF8FAFC);
+            off.Clear(bgArgb);
+
+            double extraWorldX = (((double)imgW / useScale) - worldW) * 0.5;
+            double extraWorldY = (((double)imgH / useScale) - worldH) * 0.5;
+
+            MindRenderState st = new MindRenderState();
+            st.zoom = useScale;
+            st.panX = pad - minX + extraWorldX;
+            st.panY = pad - minY + extraWorldY;
+            st.showGrid = false;
+            st.showMinimap = false;
+
+            MindCanvasRenderer.Render(off, 0, 0, imgW, imgH, sheet, activeLayout, st);
+
+            int pixelCount = imgW * imgH;
+            int expectedBytes = 24 + pixelCount * 4;
+            int written = off.WritePixels(tmpPath, 0, 0, imgW, imgH);
+            if (written < expectedBytes) {
+                return false;
+            }
+
+            byte[] zpx = File.ReadAllBytes(tmpPath);
+            if (zpx == null || zpx.Length < expectedBytes) {
+                return false;
+            }
+            // 校验 ZPX1 魔数
+            if ((zpx[0] & 255) != 90 || (zpx[1] & 255) != 80 || (zpx[2] & 255) != 88 || (zpx[3] & 255) != 49) {
+                return false;
+            }
+
+            byte[] rgba = new byte[pixelCount * 4];
+            int src = 24;
+            int dst = 0;
+            for (int i = 0; i < pixelCount; i = i + 1) {
+                rgba[dst]     = zpx[src + 2]; // R
+                rgba[dst + 1] = zpx[src + 1]; // G
+                rgba[dst + 2] = zpx[src];     // B
+                rgba[dst + 3] = (byte)255;    // 不透明背景
+                src = src + 4;
+                dst = dst + 4;
+            }
+
+            byte[] png = Png.Encode(imgW, imgH, rgba);
+            if (png == null || png.Length < 57) {
+                return false;
+            }
+            File.WriteAllBytes(path, png);
+            return true;
+        } catch (Exception) {
+            return false;
+        } finally {
+            off.Destroy();
+            try {
+                if (File.Exists(tmpPath)) {
+                    File.Delete(tmpPath);
+                }
+            } catch (Exception) {
+            }
+        }
+    }
+}

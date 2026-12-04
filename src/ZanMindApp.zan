@@ -1,0 +1,699 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using Gui;
+using Gui.Backend;
+using Gui.Widget;
+using Gui.Component;
+using Gui.MindMap;
+using MindMap.Models;
+using MindMap.Codec;
+using MindMap.Export;
+using MindMap.Layout;
+using MindMap.Commands;
+
+partial class ZanMindApp : Form {
+    private const int PickerNone = 0;
+    private const int PickerOpen = 1;
+    private const int PickerSaveXmind = 2;
+    private const int PickerExportPng = 3;
+    private const int PickerExportSvg = 4;
+    private const int PickerExportMd = 5;
+    private const int PickerExportOpml = 6;
+
+    static Form ui;
+    static MindCanvas canvas;
+    static MindOutlineView outlineView;
+    static MindInspector inspector;
+    static FilePicker picker;
+    static Tabs sheetTabs;
+
+    static int pickerMode = PickerNone;
+    static string currentFilePath = "";
+    static string startupArgPath = "";
+    static bool showOutline = true;
+    static bool showInspector = true;
+    static bool syncingTabs = false;
+    static int ioLoadSeq = 0;
+    static int docGen = 0;
+    static string transientStatus = "";
+
+    static void Main(string[] args) {
+        if (args != null && args.Count > 0) {
+            string arg0 = args[0] != null ? args[0].Trim() : "";
+            if (arg0 != "" && !arg0.StartsWith("-")) {
+                startupArgPath = arg0;
+            }
+        } else if (Environment.ArgCount() > 0) {
+            string arg0 = Environment.ArgAt(0) != null ? Environment.ArgAt(0).Trim() : "";
+            if (arg0 != "" && !arg0.StartsWith("-")) {
+                startupArgPath = arg0;
+            }
+        }
+        new ZanMindApp().Show();
+    }
+
+    static void OnLoad(Form form) {
+        ui = form;
+        App app = form.GetApp();
+        app.EnableSkins(0);
+        Gui.Backend.UiDriver.Enable(app);
+        form.SetMinSize(960, 600);
+
+        canvas = new MindCanvas();
+        outlineView = new MindOutlineView();
+        inspector = new MindInspector();
+
+        Panel outlineHost = (Panel)ui.Ctl("OutlineHost");
+        Panel canvasHost = (Panel)ui.Ctl("CanvasHost");
+        Panel inspectorHost = (Panel)ui.Ctl("InspectorHost");
+        outlineHost.Add(outlineView);
+        canvasHost.Add(canvas);
+        inspectorHost.Add(inspector);
+
+        outlineView.BindCanvas(canvas);
+        inspector.BindCanvas(canvas);
+
+        canvas.DocumentChanged.Add(OnDocumentChanged);
+        canvas.SelectionChanged.Add(OnSelectionChanged);
+        canvas.ViewportChanged.Add(OnViewportChanged);
+        canvas.StatusChanged.Add(OnStatusChanged);
+
+        sheetTabs = (Tabs)ui.Ctl("SheetTabs");
+        sheetTabs.SetHostModel(true);
+        sheetTabs.TabChanged.Add(OnSheetTabChanged);
+        sheetTabs.TabAdded.Add(OnSheetTabAdded);
+        sheetTabs.TabClosed.Add(OnSheetTabClosed);
+
+        picker = new FilePicker();
+        picker.Accepted.Add(OnFilePicked);
+        ChildWindows.RegisterComponentPicker(picker);
+        picker.ApplySkin(app.ThemeMenuIndex());
+
+        app.OnUnhandledKey(OnGlobalKey);
+
+        ApplyPanelLayout();
+        SyncToolbarStates();
+
+        if (startupArgPath != "") {
+            if (File.Exists(startupArgPath)) {
+                LoadFileAsync(startupArgPath);
+                return;
+            }
+            transientStatus = "未找到文件: " + startupArgPath;
+        }
+
+        LoadWorkbookOnUi(MindWorkbook.CreateDemo(), "", true);
+    }
+
+    static void OnToolbarClick() {
+        ToolStrip tb = (ToolStrip)ui.Ctl("MainToolbar");
+        int idx = tb.LastIndex();
+        if (idx == 0) { DoNewWorkbook(); }
+        else if (idx == 1) { BeginOpenFile(); }
+        else if (idx == 2) { DoSave(); }
+        else if (idx == 3) { BeginSaveAs(); }
+        else if (idx == 5) { canvas.Undo(); }
+        else if (idx == 6) { canvas.Redo(); }
+        else if (idx == 8) { canvas.AddChildToSelected(); }
+        else if (idx == 9) { canvas.AddSiblingToSelected(); }
+        else if (idx == 10) { canvas.AddBoundaryToSelected(); }
+        else if (idx == 11) { canvas.AddSummaryToSelected(); }
+        else if (idx == 12) { ToggleLinkMode(); }
+        else if (idx == 14) { BeginExportPng(); }
+        else if (idx == 15) { BeginExportSvg(); }
+        else if (idx == 16) { BeginExportMd(); }
+        else if (idx == 18) { canvas.FitToView(); }
+        else if (idx == 19) { ToggleOutline(); }
+        else if (idx == 20) { ToggleInspector(); }
+    }
+
+    static void OnGlobalKey(int key) {
+        if (ui == null || canvas == null) { return; }
+        App app = ui.GetApp();
+        if (app == null || app.window == null) { return; }
+        int mods = app.window.EventMods();
+        if (!Modifiers.HasCtrl(mods) || Modifiers.HasAlt(mods)) { return; }
+
+        if (key == 78) {        // Ctrl+N
+            DoNewWorkbook();
+        } else if (key == 79) { // Ctrl+O
+            BeginOpenFile();
+        } else if (key == 83) { // Ctrl+S / Ctrl+Shift+S
+            if (Modifiers.HasShift(mods)) { BeginSaveAs(); }
+            else { DoSave(); }
+        }
+    }
+
+    static void OnExportOpml() { BeginExportOpml(); }
+    static void OnZoomOut() { canvas.ZoomBy(1.0 / 1.2); }
+    static void OnZoomReset() { canvas.ResetZoom(); }
+    static void OnZoomIn() { canvas.ZoomBy(1.2); }
+    static void OnZoomFit() { canvas.FitToView(); }
+
+    static void DoNewWorkbook() {
+        ioLoadSeq = ioLoadSeq + 1;
+        transientStatus = "已新建空白思维导图";
+        LoadWorkbookOnUi(MindWorkbook.CreateBlank("中心主题"), "", true);
+    }
+
+    static void ToggleLinkMode() {
+        if (canvas.IsLinkMode()) { canvas.CancelLinkMode(); }
+        else { canvas.BeginLinkMode(); }
+        SyncToolbarStates();
+        RefreshStatusBar();
+    }
+
+    static void ToggleOutline() {
+        showOutline = !showOutline;
+        ApplyPanelLayout();
+        SyncToolbarStates();
+    }
+
+    static void ToggleInspector() {
+        showInspector = !showInspector;
+        ApplyPanelLayout();
+        SyncToolbarStates();
+    }
+
+    static void ApplyPanelLayout() {
+        Panel outlineHost = (Panel)ui.Ctl("OutlineHost");
+        Panel inspectorHost = (Panel)ui.Ctl("InspectorHost");
+        outlineHost.Visible = showOutline;
+        inspectorHost.Visible = showInspector;
+
+        string col1 = showOutline ? "232px" : "0px";
+        string col3 = showInspector ? "276px" : "0px";
+        if (ui.docRoot != null) {
+            ui.docRoot.InlineStyle("display:grid;grid-template-columns:" + col1
+                + " minmax(0,1fr) " + col3 + ";grid-template-rows:40px minmax(0,1fr) 28px");
+        }
+        canvas.RefreshLayout();
+        ui.GetApp().RequestRedraw();
+    }
+
+    static void BeginOpenFile() {
+        pickerMode = PickerOpen;
+        List<FileFilter> filters = new List<FileFilter>();
+        filters.Add(new FileFilter("思维导图 (*.xmind;*.xmin)", "*.xmind;*.xmin"));
+        filters.Add(new FileFilter("Markdown 大纲 (*.md)", "*.md"));
+        filters.Add(new FileFilter("所有文件 (*.*)", "*.*"));
+        picker.ApplySkin(ui.GetApp().ThemeMenuIndex());
+        picker.BeginOpenFileFilters(InitialDirectory(), filters, "打开思维导图");
+    }
+
+    static void DoSave() {
+        if (currentFilePath != "" && XMindArchiveCodec.IsSupportedMindFile(currentFilePath)) {
+            SaveWorkbookAsync(currentFilePath);
+            return;
+        }
+        BeginSaveAs();
+    }
+
+    static void BeginSaveAs() {
+        pickerMode = PickerSaveXmind;
+        picker.ApplySkin(ui.GetApp().ThemeMenuIndex());
+        picker.BeginSaveFile(InitialDirectory(), ".xmind", DefaultFileStem(), "保存思维导图");
+    }
+
+    static void BeginExportPng() {
+        pickerMode = PickerExportPng;
+        picker.ApplySkin(ui.GetApp().ThemeMenuIndex());
+        picker.BeginSaveFile(InitialDirectory(), ".png", DefaultFileStem(), "导出高清 PNG 图片");
+    }
+
+    static void BeginExportSvg() {
+        pickerMode = PickerExportSvg;
+        picker.ApplySkin(ui.GetApp().ThemeMenuIndex());
+        picker.BeginSaveFile(InitialDirectory(), ".svg", DefaultFileStem(), "导出矢量 SVG");
+    }
+
+    static void BeginExportMd() {
+        pickerMode = PickerExportMd;
+        picker.ApplySkin(ui.GetApp().ThemeMenuIndex());
+        picker.BeginSaveFile(InitialDirectory(), ".md", DefaultFileStem(), "导出 Markdown 大纲");
+    }
+
+    static void BeginExportOpml() {
+        pickerMode = PickerExportOpml;
+        picker.ApplySkin(ui.GetApp().ThemeMenuIndex());
+        picker.BeginSaveFile(InitialDirectory(), ".opml", DefaultFileStem(), "导出 OPML 2.0 大纲");
+    }
+
+    static void OnFilePicked() {
+        int mode = pickerMode;
+        pickerMode = PickerNone;
+        string path = picker.SelectedPath();
+        if (path == null || path.Trim() == "") { return; }
+        path = path.Trim();
+
+        if (mode == PickerOpen) {
+            LoadFileAsync(path);
+        } else if (mode == PickerSaveXmind) {
+            SaveWorkbookAsync(EnsureExtension(path, ".xmind", ".xmin"));
+        } else if (mode == PickerExportPng) {
+            ExportPngDirect(EnsureExtension(path, ".png", ""));
+        } else if (mode == PickerExportSvg) {
+            ExportSvgAsync(EnsureExtension(path, ".svg", ""));
+        } else if (mode == PickerExportMd) {
+            ExportMarkdownAsync(EnsureExtension(path, ".md", ".markdown"));
+        } else if (mode == PickerExportOpml) {
+            ExportOpmlAsync(EnsureExtension(path, ".opml", ""));
+        }
+    }
+
+    static void LoadFileAsync(string path) {
+        ioLoadSeq = ioLoadSeq + 1;
+        int mySeq = ioLoadSeq;
+        App hostApp = ui.GetApp();
+        SetStatusMessage("正在打开: " + Path.GetFileName(path) + " ...");
+
+        Task.Run(() => {
+            MindWorkbook loaded = null;
+            string err = "";
+            bool isMd = path.ToLower().EndsWith(".md") || path.ToLower().EndsWith(".markdown");
+            try {
+                if (isMd) {
+                    string mdText = File.ReadAllText(path);
+                    string stem = Path.GetFileNameWithoutExtension(path);
+                    if (stem == null || stem == "") { stem = "Markdown 导入"; }
+                    MindSheet imported = MindMarkdownExporter.ImportMarkdown(mdText, stem);
+                    loaded = new MindWorkbook();
+                    loaded.sheets.Add(imported);
+                    loaded.activeSheetIndex = 0;
+                    loaded.filePath = "";
+                    loaded.dirty = true;
+                } else {
+                    loaded = XMindArchiveCodec.LoadFile(path);
+                }
+            } catch (Exception ex) {
+                err = ex.Message != null && ex.Message != "" ? ex.Message : "读取文件失败";
+            }
+
+            hostApp.Post(() => {
+                if (mySeq != ioLoadSeq) { return; }
+                if (err != "" || loaded == null) {
+                    transientStatus = "打开失败: " + (err != "" ? err : path);
+                    RefreshStatusBar();
+                    return;
+                }
+                string openPath = isMd ? "" : path;
+                transientStatus = isMd
+                    ? "已从 Markdown 导入: " + Path.GetFileName(path)
+                    : "已打开: " + path;
+                LoadWorkbookOnUi(loaded, openPath, false);
+            });
+        });
+    }
+
+    static void SaveWorkbookAsync(string targetPath) {
+        MindWorkbook wb = canvas.Workbook();
+        if (wb == null) { return; }
+        MindWorkbook snapshot = CloneWorkbookForSave(wb);
+        int expectedDocGen = docGen;
+        App hostApp = ui.GetApp();
+        SetStatusMessage("正在保存: " + Path.GetFileName(targetPath) + " ...");
+
+        Task.Run(() => {
+            string err = "";
+            try {
+                XMindArchiveCodec.SaveFile(snapshot, targetPath);
+            } catch (Exception ex) {
+                err = ex.Message != null && ex.Message != "" ? ex.Message : "保存文件失败";
+            }
+
+            hostApp.Post(() => {
+                if (err != "") {
+                    transientStatus = "保存失败: " + err;
+                    RefreshStatusBar();
+                    return;
+                }
+                if (docGen == expectedDocGen) {
+                    currentFilePath = targetPath;
+                    MindWorkbook cur = canvas.Workbook();
+                    if (cur != null) { cur.filePath = targetPath; }
+                    canvas.SetDirty(false);
+                    RefreshWindowTitle();
+                }
+                transientStatus = "已保存: " + targetPath;
+                RefreshStatusBar();
+            });
+        });
+    }
+
+    static void ExportPngDirect(string targetPath) {
+        bool ok = canvas.ExportPng(targetPath, 2.0);
+        transientStatus = ok
+            ? "已导出 2x PNG: " + targetPath
+            : "导出 PNG 失败: " + targetPath;
+        RefreshStatusBar();
+    }
+
+    static void ExportSvgAsync(string targetPath) {
+        MindSheet active = canvas.ActiveSheet();
+        if (active == null) { return; }
+        MindSheet sheetSnap = active.CloneDeep();
+        MindLayoutResult layout = canvas.Layout();
+        App hostApp = ui.GetApp();
+        SetStatusMessage("正在导出 SVG: " + Path.GetFileName(targetPath) + " ...");
+
+        Task.Run(() => {
+            string err = "";
+            try {
+                MindLayoutResult useLayout = layout != null
+                    ? layout
+                    : MindLayoutEngine.Compute(sheetSnap, new ApproxTextMeasurer());
+                string svg = MindSvgExporter.ExportSheet(sheetSnap, useLayout, 32.0);
+                WriteTextFileAtomic(targetPath, svg);
+            } catch (Exception ex) {
+                err = ex.Message != null && ex.Message != "" ? ex.Message : "导出 SVG 失败";
+            }
+
+            hostApp.Post(() => {
+                transientStatus = err == ""
+                    ? "已导出 SVG: " + targetPath
+                    : "导出 SVG 失败: " + err;
+                RefreshStatusBar();
+            });
+        });
+    }
+
+    static void ExportMarkdownAsync(string targetPath) {
+        MindSheet active = canvas.ActiveSheet();
+        if (active == null) { return; }
+        MindSheet sheetSnap = active.CloneDeep();
+        App hostApp = ui.GetApp();
+        SetStatusMessage("正在导出 Markdown: " + Path.GetFileName(targetPath) + " ...");
+
+        Task.Run(() => {
+            string err = "";
+            try {
+                string md = MindMarkdownExporter.ExportSheet(sheetSnap);
+                WriteTextFileAtomic(targetPath, md);
+            } catch (Exception ex) {
+                err = ex.Message != null && ex.Message != "" ? ex.Message : "导出 Markdown 失败";
+            }
+
+            hostApp.Post(() => {
+                transientStatus = err == ""
+                    ? "已导出 Markdown: " + targetPath
+                    : "导出 Markdown 失败: " + err;
+                RefreshStatusBar();
+            });
+        });
+    }
+
+    static void ExportOpmlAsync(string targetPath) {
+        MindSheet active = canvas.ActiveSheet();
+        if (active == null) { return; }
+        MindSheet sheetSnap = active.CloneDeep();
+        App hostApp = ui.GetApp();
+        SetStatusMessage("正在导出 OPML: " + Path.GetFileName(targetPath) + " ...");
+
+        Task.Run(() => {
+            string err = "";
+            try {
+                string opml = MindOpmlExporter.ExportSheet(sheetSnap);
+                WriteTextFileAtomic(targetPath, opml);
+            } catch (Exception ex) {
+                err = ex.Message != null && ex.Message != "" ? ex.Message : "导出 OPML 失败";
+            }
+
+            hostApp.Post(() => {
+                transientStatus = err == ""
+                    ? "已导出 OPML: " + targetPath
+                    : "导出 OPML 失败: " + err;
+                RefreshStatusBar();
+            });
+        });
+    }
+
+    static void LoadWorkbookOnUi(MindWorkbook wb, string filePath, bool markClean) {
+        docGen = docGen + 1;
+        currentFilePath = filePath != null ? filePath : "";
+        wb.filePath = currentFilePath;
+        canvas.SetWorkbook(wb);
+        if (markClean) { canvas.SetDirty(false); }
+        canvas.FitToView();
+        outlineView.Refresh();
+        inspector.Refresh();
+        SyncSheetTabs();
+        SyncToolbarStates();
+        RefreshWindowTitle();
+        RefreshStatusBar();
+    }
+
+    static void OnDocumentChanged() {
+        SyncSheetTabs();
+        SyncToolbarStates();
+        RefreshWindowTitle();
+        RefreshStatusBar();
+    }
+
+    static void OnSelectionChanged() {
+        SyncToolbarStates();
+        RefreshStatusBar();
+    }
+
+    static void OnViewportChanged() {
+        RefreshZoomControls();
+        RefreshStatusBar();
+    }
+
+    static void OnStatusChanged() {
+        transientStatus = "";
+        SyncToolbarStates();
+        RefreshStatusBar();
+    }
+
+    static void OnSheetTabChanged() {
+        if (syncingTabs) { return; }
+        int idx = sheetTabs.Active();
+        MindWorkbook wb = canvas.Workbook();
+        if (wb == null || idx < 0 || idx >= wb.sheets.Count) { return; }
+        if (idx != wb.activeSheetIndex) {
+            canvas.SwitchSheet(idx);
+        }
+    }
+
+    static void OnSheetTabAdded() {
+        if (syncingTabs) { return; }
+        canvas.AddNewSheet();
+    }
+
+    static void OnSheetTabClosed() {
+        if (syncingTabs) { return; }
+        int idx = sheetTabs.ClosedIndex();
+        MindWorkbook wb = canvas.Workbook();
+        if (wb == null || idx < 0 || idx >= wb.sheets.Count) { return; }
+        if (wb.sheets.Count <= 1) {
+            transientStatus = "至少保留一个画布";
+            SyncSheetTabs();
+            RefreshStatusBar();
+            return;
+        }
+        if (idx != wb.activeSheetIndex) {
+            canvas.SwitchSheet(idx);
+        }
+        canvas.RemoveActiveSheet();
+    }
+
+    static void SyncSheetTabs() {
+        if (sheetTabs == null || canvas == null) { return; }
+        MindWorkbook wb = canvas.Workbook();
+        if (wb == null || wb.sheets == null) { return; }
+
+        bool needRebuild = (sheetTabs.Count() != wb.sheets.Count);
+        bool allowClose = wb.sheets.Count > 1;
+        if (!needRebuild) {
+            for (int i = 0; i < wb.sheets.Count; i = i + 1) {
+                string title = SheetDisplayTitle(wb.sheets[i], i);
+                if (sheetTabs.LabelAt(i) != title || sheetTabs.Closable(i) != allowClose) {
+                    needRebuild = true;
+                    break;
+                }
+            }
+        }
+
+        syncingTabs = true;
+        if (needRebuild) {
+            sheetTabs.Clear();
+            for (int i = 0; i < wb.sheets.Count; i = i + 1) {
+                sheetTabs.Add(SheetDisplayTitle(wb.sheets[i], i), allowClose);
+            }
+        }
+        int activeIdx = wb.activeSheetIndex;
+        if (activeIdx < 0 || activeIdx >= wb.sheets.Count) { activeIdx = 0; }
+        if (sheetTabs.Active() != activeIdx) {
+            sheetTabs.SetActive(activeIdx);
+        }
+        syncingTabs = false;
+    }
+
+    static void SyncToolbarStates() {
+        ToolStrip tb = (ToolStrip)ui.Ctl("MainToolbar");
+        if (tb == null || canvas == null) { return; }
+
+        MindHistory hist = canvas.History();
+        Button undoBtn = tb.ItemAt(5);
+        Button redoBtn = tb.ItemAt(6);
+        if (undoBtn != null) { undoBtn.Disabled = hist == null || !hist.CanUndo(); }
+        if (redoBtn != null) { redoBtn.Disabled = hist == null || !hist.CanRedo(); }
+
+        SetButtonChecked(tb.ItemAt(12), canvas.IsLinkMode());
+        SetButtonChecked(tb.ItemAt(19), showOutline);
+        SetButtonChecked(tb.ItemAt(20), showInspector);
+    }
+
+    static void SetButtonChecked(Button btn, bool on) {
+        if (btn == null) { return; }
+        if (on) { btn.AddClass("checked"); }
+        else { btn.RemoveClass("checked"); }
+    }
+
+    static void RefreshWindowTitle() {
+        string name = "未命名导图";
+        if (currentFilePath != "") {
+            string fn = Path.GetFileName(currentFilePath);
+            if (fn != null && fn != "") { name = fn; }
+        } else {
+            MindSheet sheet = canvas.ActiveSheet();
+            if (sheet != null && sheet.rootTopic != null && sheet.rootTopic.title != null
+                && sheet.rootTopic.title.Trim() != "") {
+                name = sheet.rootTopic.title.Trim();
+            }
+        }
+        string dirtyMark = canvas.IsDirty() ? " *" : "";
+        ui.SetTitle("ZanMind — " + name + dirtyMark);
+    }
+
+    static void RefreshZoomControls() {
+        Button resetBtn = (Button)ui.Ctl("BtnZoomReset");
+        if (resetBtn == null || canvas == null) { return; }
+        int pct = ZoomPercent();
+        resetBtn.SetText(Convert.ToString(pct) + "%");
+    }
+
+    static void RefreshStatusBar() {
+        StatusBar sb = (StatusBar)ui.Ctl("MainStatusBar");
+        if (sb == null || canvas == null) { return; }
+
+        string msg = transientStatus;
+        if (msg == "") { msg = canvas.StatusMessage(); }
+        if (msg == null || msg == "") { msg = "就绪 · ZanMind"; }
+        sb.SetText(0, msg);
+
+        int count = 0;
+        string stName = "思维导图";
+        MindSheet sheet = canvas.ActiveSheet();
+        if (sheet != null) {
+            if (sheet.rootTopic != null) { count = sheet.rootTopic.CountSubtree(); }
+            stName = MindEnumCodec.StructureDisplayName(sheet.EffectiveStructure());
+        }
+        sb.SetText(1, "节点: " + Convert.ToString(count) + " · " + stName);
+
+        int pct = ZoomPercent();
+        sb.SetText(2, "缩放: " + Convert.ToString(pct) + "%");
+        sb.SetText(3, canvas.IsDirty() ? "未保存 *" : "XMind 兼容");
+
+        RefreshZoomControls();
+    }
+
+    static void SetStatusMessage(string msg) {
+        transientStatus = msg != null ? msg : "";
+        StatusBar sb = (StatusBar)ui.Ctl("MainStatusBar");
+        if (sb != null) { sb.SetText(0, transientStatus); }
+    }
+
+    static int ZoomPercent() {
+        double z = canvas != null ? canvas.Zoom() : 1.0;
+        if (z <= 0.0) { z = 1.0; }
+        int pct = (int)(z * 100.0 + 0.5);
+        return pct > 0 ? pct : 100;
+    }
+
+    static string SheetDisplayTitle(MindSheet sheet, int idx) {
+        if (sheet != null && sheet.title != null && sheet.title.Trim() != "") {
+            return sheet.title.Trim();
+        }
+        return "画布 " + Convert.ToString(idx + 1);
+    }
+
+    static string InitialDirectory() {
+        if (currentFilePath != "") {
+            string dir = Path.GetDirectoryName(currentFilePath);
+            if (dir != null && dir != "" && Directory.Exists(dir)) {
+                return dir;
+            }
+        }
+        return Environment.CurrentDirectory;
+    }
+
+    static string DefaultFileStem() {
+        if (currentFilePath != "") {
+            string stem = Path.GetFileNameWithoutExtension(currentFilePath);
+            if (stem != null && stem.Trim() != "") { return SanitizeFileName(stem); }
+        }
+        MindSheet sheet = canvas != null ? canvas.ActiveSheet() : null;
+        if (sheet != null && sheet.rootTopic != null && sheet.rootTopic.title != null
+            && sheet.rootTopic.title.Trim() != "") {
+            return SanitizeFileName(sheet.rootTopic.title.Trim());
+        }
+        return "思维导图";
+    }
+
+    static string SanitizeFileName(string raw) {
+        if (raw == null || raw == "") { return "思维导图"; }
+        string s = raw.Replace("\r", " ").Replace("\n", " ").Trim();
+        s = s.Replace("/", "_").Replace("\\", "_").Replace(":", "_");
+        s = s.Replace("*", "_").Replace("?", "_").Replace("\"", "_");
+        s = s.Replace("<", "_").Replace(">", "_").Replace("|", "_");
+        if (s == "") { return "思维导图"; }
+        if (s.Length > 48) { s = s.Substring(0, 48).Trim(); }
+        return s == "" ? "思维导图" : s;
+    }
+
+    static string EnsureExtension(string path, string primaryExt, string altExt) {
+        string lower = path.ToLower();
+        if (lower.EndsWith(primaryExt)) { return path; }
+        if (altExt != "" && lower.EndsWith(altExt)) { return path; }
+        return path + primaryExt;
+    }
+
+    static MindWorkbook CloneWorkbookForSave(MindWorkbook src) {
+        MindWorkbook copy = new MindWorkbook();
+        copy.activeSheetIndex = src.activeSheetIndex;
+        copy.sourceFormat = src.sourceFormat;
+        copy.filePath = src.filePath;
+        copy.dirty = false;
+        if (src.metadataJson != null) {
+            copy.metadataJson = src.metadataJson.Clone();
+        }
+        for (int i = 0; i < src.sheets.Count; i = i + 1) {
+            copy.sheets.Add(src.sheets[i].CloneDeep());
+        }
+        if (src.resourceOrder != null) {
+            for (int i = 0; i < src.resourceOrder.Count; i = i + 1) {
+                string key = src.resourceOrder[i];
+                byte[] bytes = src.GetResource(key);
+                if (key != null && bytes != null) {
+                    copy.PutResource(key, bytes);
+                }
+            }
+        }
+        return copy;
+    }
+
+    static void WriteTextFileAtomic(string path, string content) {
+        string dir = Path.GetDirectoryName(path);
+        if (dir != null && dir.Length > 0 && !Directory.Exists(dir)) {
+            Directory.CreateDirectoryRecursive(dir);
+        }
+        string tmp = path + ".tmp";
+        if (File.Exists(tmp)) { File.Delete(tmp); }
+        File.WriteAllText(tmp, content != null ? content : "");
+        if (File.Exists(path)) { File.Delete(path); }
+        File.Move(tmp, path);
+    }
+}

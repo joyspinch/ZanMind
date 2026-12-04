@@ -1,0 +1,252 @@
+using System;
+using System.Text;
+using MindMap.Models;
+
+namespace MindMap.Export;
+
+// 商业级 Markdown 大纲双向导出与导入器
+public class MindMarkdownExporter {
+    public static string ExportSheet(MindSheet sheet) {
+        if (sheet == null || sheet.rootTopic == null) { return ""; }
+        StringBuilder sb = new StringBuilder();
+        MindMarkdownExporter.WriteTopic(sb, sheet.rootTopic, 0);
+        return sb.ToString();
+    }
+
+    private static void WriteTopic(StringBuilder sb, MindTopic topic, int depth) {
+        if (topic == null) { return; }
+
+        string title = topic.title != null ? topic.title.Replace("\r\n", " ").Replace("\n", " ").Trim() : "";
+        if (title.Length == 0) { title = "未命名主题"; }
+
+        if (depth == 0) {
+            sb.Append("# ");
+        } else if (depth == 1) {
+            if (sb.Length > 0) { sb.Append("\n"); }
+            sb.Append("## ");
+        } else if (depth == 2) {
+            if (sb.Length > 0) { sb.Append("\n"); }
+            sb.Append("### ");
+        } else {
+            int indentLevels = depth - 3;
+            for (int i = 0; i < indentLevels; i = i + 1) {
+                sb.Append("  ");
+            }
+            sb.Append("- ");
+        }
+
+        if (topic.href != null && topic.href.Length > 0) {
+            sb.Append("[");
+            sb.Append(title);
+            sb.Append("](");
+            sb.Append(topic.href);
+            sb.Append(")");
+        } else {
+            sb.Append(title);
+        }
+
+        if (topic.labels != null) {
+            for (int i = 0; i < topic.labels.Count; i = i + 1) {
+                string lbl = topic.labels[i];
+                if (lbl != null && lbl.Length > 0) {
+                    sb.Append(" `");
+                    sb.Append(lbl);
+                    sb.Append("`");
+                }
+            }
+        }
+        sb.Append("\n");
+
+        if (topic.note != null && topic.note.Length > 0) {
+            string norm = topic.note.Replace("\r\n", "\n");
+            List<string> noteLines = norm.Split("\n");
+            string notePrefix = "";
+            if (depth >= 3) {
+                int indentLevels = depth - 3;
+                for (int i = 0; i < indentLevels; i = i + 1) {
+                    notePrefix = notePrefix + "  ";
+                }
+                notePrefix = notePrefix + "  ";
+            }
+            for (int i = 0; i < noteLines.Count; i = i + 1) {
+                sb.Append(notePrefix);
+                sb.Append("> ");
+                sb.Append(noteLines[i]);
+                sb.Append("\n");
+            }
+        }
+
+        if (depth < 3) {
+            sb.Append("\n");
+        }
+
+        if (topic.children != null) {
+            for (int i = 0; i < topic.children.Count; i = i + 1) {
+                MindMarkdownExporter.WriteTopic(sb, topic.children[i], depth + 1);
+            }
+        }
+    }
+
+    public static MindSheet ImportMarkdown(string mdText, string sheetTitle) {
+        string stTitle = (sheetTitle != null && sheetTitle.Length > 0) ? sheetTitle : "Markdown 导入";
+        MindSheet sheet = new MindSheet(MindIdGen.Next(), stTitle, stTitle);
+        if (mdText == null || mdText.Length == 0) { return sheet; }
+
+        string norm = mdText.Replace("\r\n", "\n").Replace("\r", "\n");
+        List<string> lines = norm.Split("\n");
+
+        // 标题层级栈：stackDepth[i] 对应 stackTopics[i]
+        List<int> headingLevels = new List<int>();
+        List<MindTopic> headingTopics = new List<MindTopic>();
+
+        // 列表缩进栈：listIndents[i] 对应 listTopics[i]
+        List<int> listIndents = new List<int>();
+        List<MindTopic> listTopics = new List<MindTopic>();
+
+        MindTopic currentHeadingParent = sheet.rootTopic;
+        MindTopic lastTopic = sheet.rootTopic;
+        bool rootAssignedFromH1 = false;
+        bool inCodeBlock = false;
+
+        for (int i = 0; i < lines.Count; i = i + 1) {
+            string raw = lines[i];
+            string trimmed = raw.Trim();
+
+            if (trimmed.StartsWith("```")) {
+                inCodeBlock = !inCodeBlock;
+                continue;
+            }
+            if (inCodeBlock) {
+                if (lastTopic != null) {
+                    if (lastTopic.note.Length > 0) { lastTopic.note = lastTopic.note + "\n" + raw; }
+                    else { lastTopic.note = raw; }
+                }
+                continue;
+            }
+
+            if (trimmed.Length == 0) { continue; }
+
+            // 1) 引用块备注行 (> ...)
+            if (trimmed.StartsWith(">")) {
+                string notePart = trimmed.Substring(1).Trim();
+                if (lastTopic != null) {
+                    if (lastTopic.note.Length > 0) { lastTopic.note = lastTopic.note + "\n" + notePart; }
+                    else { lastTopic.note = notePart; }
+                }
+                continue;
+            }
+
+            // 2) Markdown 标题 (# .. ######)
+            int hLevel = MindMarkdownExporter.ParseHeadingLevel(trimmed);
+            if (hLevel > 0) {
+                string hTitle = trimmed.Substring(hLevel).Trim();
+                if (hTitle.Length == 0) { hTitle = "未命名主题"; }
+
+                // 切换标题分支时重置列表缩进栈
+                listIndents.Clear();
+                listTopics.Clear();
+
+                if (hLevel == 1 && !rootAssignedFromH1 && sheet.rootTopic.children.Count == 0) {
+                    sheet.rootTopic.title = hTitle;
+                    rootAssignedFromH1 = true;
+                    headingLevels.Clear();
+                    headingTopics.Clear();
+                    headingLevels.Add(1);
+                    headingTopics.Add(sheet.rootTopic);
+                    currentHeadingParent = sheet.rootTopic;
+                    lastTopic = sheet.rootTopic;
+                    continue;
+                }
+
+                // 找到最近的浅层标题作为父节点
+                while (headingLevels.Count > 0 && headingLevels[headingLevels.Count - 1] >= hLevel) {
+                    headingLevels.RemoveAt(headingLevels.Count - 1);
+                    headingTopics.RemoveAt(headingTopics.Count - 1);
+                }
+                MindTopic parent = headingTopics.Count > 0 ? headingTopics[headingTopics.Count - 1] : sheet.rootTopic;
+                MindTopic node = parent.AddChild(hTitle);
+
+                headingLevels.Add(hLevel);
+                headingTopics.Add(node);
+                currentHeadingParent = node;
+                lastTopic = node;
+                continue;
+            }
+
+            // 3) 无序/有序缩进列表 (- / * / + / 1. )
+            int indent = MindMarkdownExporter.CountIndentColumns(raw);
+            string itemTitle = MindMarkdownExporter.ParseListItemText(trimmed);
+            if (itemTitle != null) {
+                if (itemTitle.Length == 0) { itemTitle = "未命名主题"; }
+
+                while (listIndents.Count > 0 && listIndents[listIndents.Count - 1] >= indent) {
+                    listIndents.RemoveAt(listIndents.Count - 1);
+                    listTopics.RemoveAt(listTopics.Count - 1);
+                }
+                MindTopic parent = listTopics.Count > 0 ? listTopics[listTopics.Count - 1] : currentHeadingParent;
+                if (parent == null) { parent = sheet.rootTopic; }
+                MindTopic node = parent.AddChild(itemTitle);
+
+                listIndents.Add(indent);
+                listTopics.Add(node);
+                lastTopic = node;
+                continue;
+            }
+        }
+
+        return sheet;
+    }
+
+    private static int ParseHeadingLevel(string trimmed) {
+        int count = 0;
+        while (count < trimmed.Length && count < 6 && (trimmed[count] & 255) == 35) {
+            count = count + 1;
+        }
+        if (count == 0) { return 0; }
+        if (count < trimmed.Length) {
+            int next = trimmed[count] & 255;
+            if (next != 32 && next != 9) { return 0; }
+        }
+        return count;
+    }
+
+    private static int CountIndentColumns(string line) {
+        int cols = 0;
+        for (int i = 0; i < line.Length; i = i + 1) {
+            int c = line[i] & 255;
+            if (c == 32) { cols = cols + 1; }
+            else if (c == 9) { cols = cols + 2; }
+            else { break; }
+        }
+        return cols;
+    }
+
+    private static string ParseListItemText(string trimmed) {
+        if (trimmed.Length >= 2) {
+            int c0 = trimmed[0] & 255;
+            int c1 = trimmed[1] & 255;
+            // '- ', '* ', '+ '
+            if ((c0 == 45 || c0 == 42 || c0 == 43) && (c1 == 32 || c1 == 9)) {
+                return trimmed.Substring(2).Trim();
+            }
+        }
+        // 有序列表: digits + '. ' 或 ') '
+        int i = 0;
+        while (i < trimmed.Length) {
+            int c = trimmed[i] & 255;
+            if (c >= 48 && c <= 57) {
+                i = i + 1;
+            } else {
+                break;
+            }
+        }
+        if (i > 0 && i + 1 < trimmed.Length) {
+            int sep = trimmed[i] & 255;
+            int sp = trimmed[i + 1] & 255;
+            if ((sep == 46 || sep == 41) && (sp == 32 || sp == 9)) {
+                return trimmed.Substring(i + 2).Trim();
+            }
+        }
+        return null;
+    }
+}

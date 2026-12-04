@@ -1,0 +1,5 @@
+name = ZanMind
+type = gui
+entry = src/ZanMindApp.zan
+target = exe
+gen.embed = src/ZanMindApp.html

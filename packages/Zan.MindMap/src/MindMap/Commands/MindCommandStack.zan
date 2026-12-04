@@ -1,0 +1,732 @@
+using System;
+using MindMap.Models;
+
+namespace MindMap.Commands;
+
+// 单个撤销/重做快照条目（保存画布快照与焦点节点 ID）
+public class MindHistoryEntry {
+    public string label;
+    public int sheetIndex;
+    public MindSheet sheetSnapshot;
+    public string selectedTopicId;
+
+    public MindHistoryEntry(string label, int sheetIndex, MindSheet sheetSnapshot, string selectedTopicId) {
+        this.label = label != null ? label : "";
+        this.sheetIndex = sheetIndex;
+        this.sheetSnapshot = sheetSnapshot;
+        this.selectedTopicId = selectedTopicId != null ? selectedTopicId : "";
+    }
+}
+
+// 可逆 Undo/Redo 命令历史栈（按活动画布做无环深拷贝快照）
+public class MindHistory {
+    private List<MindHistoryEntry> undoStack;
+    private List<MindHistoryEntry> redoStack;
+    public int maxDepth;
+
+    public MindHistory() {
+        this.undoStack = new List<MindHistoryEntry>();
+        this.redoStack = new List<MindHistoryEntry>();
+        this.maxDepth = 100;
+    }
+
+    public MindHistory(int maxDepth) {
+        this.undoStack = new List<MindHistoryEntry>();
+        this.redoStack = new List<MindHistoryEntry>();
+        this.maxDepth = maxDepth > 0 ? maxDepth : 100;
+    }
+
+    public void PushUndo(MindWorkbook wb, string selectedTopicId, string label) {
+        if (wb == null) { return; }
+        MindSheet active = wb.ActiveSheet();
+        MindSheet snap = active.CloneDeep();
+        MindHistoryEntry entry = new MindHistoryEntry(label, wb.activeSheetIndex, snap, selectedTopicId);
+        this.undoStack.Add(entry);
+        this.redoStack.Clear();
+        int cap = this.maxDepth > 0 ? this.maxDepth : 100;
+        while (this.undoStack.Count > cap) {
+            this.undoStack.RemoveAt(0);
+        }
+    }
+
+    public bool CanUndo() {
+        return this.undoStack.Count > 0;
+    }
+
+    public bool CanRedo() {
+        return this.redoStack.Count > 0;
+    }
+
+    public int UndoCount() {
+        return this.undoStack.Count;
+    }
+
+    public int RedoCount() {
+        return this.redoStack.Count;
+    }
+
+    public string UndoLabel() {
+        if (this.undoStack.Count == 0) { return ""; }
+        return this.undoStack[this.undoStack.Count - 1].label;
+    }
+
+    public string RedoLabel() {
+        if (this.redoStack.Count == 0) { return ""; }
+        return this.redoStack[this.redoStack.Count - 1].label;
+    }
+
+    public string Undo(MindWorkbook wb, string currentSelectedId) {
+        if (wb == null || this.undoStack.Count == 0) {
+            return currentSelectedId != null ? currentSelectedId : "";
+        }
+        int lastIdx = this.undoStack.Count - 1;
+        MindHistoryEntry entry = this.undoStack[lastIdx];
+        this.undoStack.RemoveAt(lastIdx);
+
+        if (entry.sheetIndex >= 0 && entry.sheetIndex < wb.sheets.Count) {
+            wb.activeSheetIndex = entry.sheetIndex;
+        }
+        MindSheet cur = wb.ActiveSheet();
+        string curSel = currentSelectedId != null ? currentSelectedId : "";
+        this.redoStack.Add(new MindHistoryEntry(entry.label, wb.activeSheetIndex, cur.CloneDeep(), curSel));
+
+        if (entry.sheetSnapshot != null) {
+            wb.sheets[wb.activeSheetIndex] = entry.sheetSnapshot.CloneDeep();
+        }
+        wb.dirty = true;
+        return entry.selectedTopicId;
+    }
+
+    public string Redo(MindWorkbook wb, string currentSelectedId) {
+        if (wb == null || this.redoStack.Count == 0) {
+            return currentSelectedId != null ? currentSelectedId : "";
+        }
+        int lastIdx = this.redoStack.Count - 1;
+        MindHistoryEntry entry = this.redoStack[lastIdx];
+        this.redoStack.RemoveAt(lastIdx);
+
+        if (entry.sheetIndex >= 0 && entry.sheetIndex < wb.sheets.Count) {
+            wb.activeSheetIndex = entry.sheetIndex;
+        }
+        MindSheet cur = wb.ActiveSheet();
+        string curSel = currentSelectedId != null ? currentSelectedId : "";
+        this.undoStack.Add(new MindHistoryEntry(entry.label, wb.activeSheetIndex, cur.CloneDeep(), curSel));
+
+        if (entry.sheetSnapshot != null) {
+            wb.sheets[wb.activeSheetIndex] = entry.sheetSnapshot.CloneDeep();
+        }
+        wb.dirty = true;
+        return entry.selectedTopicId;
+    }
+
+    public void Clear() {
+        this.undoStack.Clear();
+        this.redoStack.Clear();
+    }
+}
+
+// 商业级高阶编辑操作集（自动记录撤销历史、维护边界/概要/联系线一致性并置 dirty）
+public class MindEditorOps {
+    private static void Record(MindWorkbook wb, MindHistory history, string selectedTopicId, string label) {
+        if (history != null) {
+            history.PushUndo(wb, selectedTopicId, label);
+        }
+    }
+
+    private static void AdjustRangesOnInsert(MindTopic parent, int insertIndex) {
+        if (parent == null) { return; }
+        for (int i = 0; i < parent.boundaries.Count; i = i + 1) {
+            MindBoundary b = parent.boundaries[i];
+            if (insertIndex <= b.rangeStart) {
+                b.rangeStart = b.rangeStart + 1;
+                b.rangeEnd = b.rangeEnd + 1;
+            } else if (insertIndex <= b.rangeEnd) {
+                b.rangeEnd = b.rangeEnd + 1;
+            }
+        }
+        for (int i = 0; i < parent.summaries.Count; i = i + 1) {
+            MindSummary sm = parent.summaries[i];
+            if (insertIndex <= sm.rangeStart) {
+                sm.rangeStart = sm.rangeStart + 1;
+                sm.rangeEnd = sm.rangeEnd + 1;
+            } else if (insertIndex <= sm.rangeEnd) {
+                sm.rangeEnd = sm.rangeEnd + 1;
+            }
+        }
+    }
+
+    private static void AdjustRangesOnRemove(MindTopic parent, int removeIndex) {
+        if (parent == null) { return; }
+        for (int i = parent.boundaries.Count - 1; i >= 0; i = i - 1) {
+            MindBoundary b = parent.boundaries[i];
+            if (removeIndex < b.rangeStart) {
+                b.rangeStart = b.rangeStart - 1;
+                b.rangeEnd = b.rangeEnd - 1;
+            } else if (removeIndex <= b.rangeEnd) {
+                b.rangeEnd = b.rangeEnd - 1;
+                if (b.rangeEnd < b.rangeStart) {
+                    parent.boundaries.RemoveAt(i);
+                }
+            }
+        }
+        for (int i = parent.summaries.Count - 1; i >= 0; i = i - 1) {
+            MindSummary sm = parent.summaries[i];
+            if (removeIndex < sm.rangeStart) {
+                sm.rangeStart = sm.rangeStart - 1;
+                sm.rangeEnd = sm.rangeEnd - 1;
+            } else if (removeIndex <= sm.rangeEnd) {
+                sm.rangeEnd = sm.rangeEnd - 1;
+                if (sm.rangeEnd < sm.rangeStart) {
+                    string sumTopicId = sm.topicId;
+                    parent.summaries.RemoveAt(i);
+                    MindEditorOps.RemoveSummaryTopicById(parent, sumTopicId);
+                }
+            }
+        }
+    }
+
+    private static void RemoveSummaryTopicById(MindTopic parent, string sumTopicId) {
+        if (parent == null || sumTopicId == null || sumTopicId.Length == 0) { return; }
+        for (int i = parent.summaryTopics.Count - 1; i >= 0; i = i - 1) {
+            if (parent.summaryTopics[i].id == sumTopicId) {
+                parent.summaryTopics.RemoveAt(i);
+            }
+        }
+    }
+
+    private static void CollectSubtreeIds(MindTopic node, List<string> ids) {
+        if (node == null) { return; }
+        ids.Add(node.id);
+        for (int i = 0; i < node.children.Count; i = i + 1) {
+            MindEditorOps.CollectSubtreeIds(node.children[i], ids);
+        }
+        for (int i = 0; i < node.detachedChildren.Count; i = i + 1) {
+            MindEditorOps.CollectSubtreeIds(node.detachedChildren[i], ids);
+        }
+        for (int i = 0; i < node.summaryTopics.Count; i = i + 1) {
+            MindEditorOps.CollectSubtreeIds(node.summaryTopics[i], ids);
+        }
+        if (node.callout != null) {
+            MindEditorOps.CollectSubtreeIds(node.callout, ids);
+        }
+    }
+
+    private static void CleanupDanglingRelationships(MindSheet sheet, List<string> deletedIds) {
+        if (sheet == null || deletedIds.Count == 0) { return; }
+        for (int i = sheet.relationships.Count - 1; i >= 0; i = i - 1) {
+            MindRelationship rel = sheet.relationships[i];
+            if (deletedIds.Contains(rel.end1Id) || deletedIds.Contains(rel.end2Id)) {
+                sheet.relationships.RemoveAt(i);
+            }
+        }
+    }
+
+    public static string AddChildTopic(MindWorkbook wb, MindHistory history, string parentId, string title) {
+        if (wb == null) { return ""; }
+        MindSheet sheet = wb.ActiveSheet();
+        MindTopic parent = (parentId != null && parentId.Length > 0) ? sheet.FindTopic(parentId) : sheet.rootTopic;
+        if (parent == null) { return ""; }
+
+        MindEditorOps.Record(wb, history, parent.id, "添加子主题");
+        parent.folded = false;
+        string t = (title != null && title.Length > 0) ? title : "分支主题";
+        MindTopic child = parent.AddChild(t);
+        wb.dirty = true;
+        return child.id;
+    }
+
+    public static string AddSiblingTopic(MindWorkbook wb, MindHistory history, string topicId, string title) {
+        if (wb == null) { return ""; }
+        MindSheet sheet = wb.ActiveSheet();
+        if (sheet.rootTopic == null) { return ""; }
+        string t = (title != null && title.Length > 0) ? title : "分支主题";
+
+        if (topicId == sheet.rootTopic.id) {
+            MindEditorOps.Record(wb, history, topicId, "添加子主题");
+            sheet.rootTopic.folded = false;
+            MindTopic child = sheet.rootTopic.AddChild(t);
+            wb.dirty = true;
+            return child.id;
+        }
+
+        MindTopic parent = sheet.FindParent(topicId);
+        if (parent == null) { return ""; }
+        int idx = parent.IndexOfChild(topicId);
+        if (idx < 0) { return ""; }
+
+        MindEditorOps.Record(wb, history, topicId, "添加同级主题");
+        int insertAt = idx + 1;
+        MindTopic sib = parent.InsertChild(insertAt, t);
+        sib.branchSide = parent.children[idx].branchSide;
+        MindEditorOps.AdjustRangesOnInsert(parent, insertAt);
+        wb.dirty = true;
+        return sib.id;
+    }
+
+    public static string InsertParentTopic(MindWorkbook wb, MindHistory history, string topicId, string title) {
+        if (wb == null) { return ""; }
+        MindSheet sheet = wb.ActiveSheet();
+        if (sheet.rootTopic == null || topicId == null || topicId == sheet.rootTopic.id) { return ""; }
+
+        MindTopic oldParent = sheet.FindParent(topicId);
+        if (oldParent == null) { return ""; }
+        int idx = oldParent.IndexOfChild(topicId);
+        if (idx < 0) { return ""; }
+
+        MindEditorOps.Record(wb, history, topicId, "插入父主题");
+        MindTopic target = oldParent.children[idx];
+        string t = (title != null && title.Length > 0) ? title : "父主题";
+        MindTopic newParent = new MindTopic(MindIdGen.Next(), t);
+        newParent.branchSide = target.branchSide;
+        newParent.children.Add(target);
+        oldParent.children[idx] = newParent;
+        wb.dirty = true;
+        return newParent.id;
+    }
+
+    public static bool RenameTopic(MindWorkbook wb, MindHistory history, string topicId, string newTitle) {
+        if (wb == null) { return false; }
+        MindSheet sheet = wb.ActiveSheet();
+        MindTopic topic = sheet.FindTopic(topicId);
+        if (topic == null) { return false; }
+
+        string t = newTitle != null ? newTitle : "";
+        if (topic.title == t) { return false; }
+
+        MindEditorOps.Record(wb, history, topicId, "修改标题");
+        topic.title = t;
+        wb.dirty = true;
+        return true;
+    }
+
+    public static bool SetTopicNote(MindWorkbook wb, MindHistory history, string topicId, string note) {
+        if (wb == null) { return false; }
+        MindSheet sheet = wb.ActiveSheet();
+        MindTopic topic = sheet.FindTopic(topicId);
+        if (topic == null) { return false; }
+
+        string n = note != null ? note : "";
+        if (topic.note == n) { return false; }
+
+        MindEditorOps.Record(wb, history, topicId, "修改备注");
+        topic.note = n;
+        wb.dirty = true;
+        return true;
+    }
+
+    public static bool SetTopicHref(MindWorkbook wb, MindHistory history, string topicId, string href) {
+        if (wb == null) { return false; }
+        MindSheet sheet = wb.ActiveSheet();
+        MindTopic topic = sheet.FindTopic(topicId);
+        if (topic == null) { return false; }
+
+        string h = href != null ? href : "";
+        if (topic.href == h) { return false; }
+
+        MindEditorOps.Record(wb, history, topicId, "修改超链接");
+        topic.href = h;
+        wb.dirty = true;
+        return true;
+    }
+
+    public static bool ToggleFold(MindWorkbook wb, MindHistory history, string topicId) {
+        if (wb == null) { return false; }
+        MindSheet sheet = wb.ActiveSheet();
+        if (sheet.rootTopic == null || topicId == sheet.rootTopic.id) { return false; }
+        MindTopic topic = sheet.FindTopic(topicId);
+        if (topic == null) { return false; }
+        if (topic.children.Count == 0 && !topic.folded) { return false; }
+
+        MindEditorOps.Record(wb, history, topicId, topic.folded ? "展开分支" : "折叠分支");
+        topic.folded = !topic.folded;
+        wb.dirty = true;
+        return true;
+    }
+
+    public static string DeleteTopic(MindWorkbook wb, MindHistory history, string topicId) {
+        if (wb == null) { return ""; }
+        MindSheet sheet = wb.ActiveSheet();
+        if (sheet.rootTopic == null) { return ""; }
+        if (topicId == null || topicId.Length == 0 || topicId == sheet.rootTopic.id) {
+            return sheet.rootTopic.id;
+        }
+
+        MindTopic parent = sheet.FindParent(topicId);
+        if (parent == null) { return ""; }
+
+        int idx = parent.IndexOfChild(topicId);
+        if (idx >= 0) {
+            MindEditorOps.Record(wb, history, topicId, "删除主题");
+            MindTopic victim = parent.children[idx];
+            List<string> deletedIds = new List<string>();
+            MindEditorOps.CollectSubtreeIds(victim, deletedIds);
+
+            parent.children.RemoveAt(idx);
+            MindEditorOps.AdjustRangesOnRemove(parent, idx);
+            MindEditorOps.CleanupDanglingRelationships(sheet, deletedIds);
+            wb.dirty = true;
+
+            if (parent.children.Count > 0) {
+                int nextIdx = idx < parent.children.Count ? idx : (parent.children.Count - 1);
+                return parent.children[nextIdx].id;
+            }
+            return parent.id;
+        }
+
+        for (int i = 0; i < parent.detachedChildren.Count; i = i + 1) {
+            if (parent.detachedChildren[i].id == topicId) {
+                MindEditorOps.Record(wb, history, topicId, "删除自由主题");
+                List<string> deletedIds = new List<string>();
+                MindEditorOps.CollectSubtreeIds(parent.detachedChildren[i], deletedIds);
+                parent.detachedChildren.RemoveAt(i);
+                MindEditorOps.CleanupDanglingRelationships(sheet, deletedIds);
+                wb.dirty = true;
+                return parent.id;
+            }
+        }
+
+        for (int i = 0; i < parent.summaryTopics.Count; i = i + 1) {
+            if (parent.summaryTopics[i].id == topicId) {
+                MindEditorOps.Record(wb, history, topicId, "删除概要");
+                List<string> deletedIds = new List<string>();
+                MindEditorOps.CollectSubtreeIds(parent.summaryTopics[i], deletedIds);
+                parent.summaryTopics.RemoveAt(i);
+                for (int j = parent.summaries.Count - 1; j >= 0; j = j - 1) {
+                    if (parent.summaries[j].topicId == topicId) {
+                        parent.summaries.RemoveAt(j);
+                    }
+                }
+                MindEditorOps.CleanupDanglingRelationships(sheet, deletedIds);
+                wb.dirty = true;
+                return parent.id;
+            }
+        }
+
+        return "";
+    }
+
+    public static bool MoveTopic(MindWorkbook wb, MindHistory history, string sourceId, string targetParentId, int insertIndex) {
+        if (wb == null) { return false; }
+        MindSheet sheet = wb.ActiveSheet();
+        if (sheet.rootTopic == null) { return false; }
+        if (sourceId == null || targetParentId == null || sourceId == sheet.rootTopic.id) { return false; }
+        if (sourceId == targetParentId) { return false; }
+
+        MindTopic src = sheet.FindTopic(sourceId);
+        MindTopic dst = sheet.FindTopic(targetParentId);
+        if (src == null || dst == null) { return false; }
+
+        // 环路保护：禁止把节点移动到自身或其任意后代下
+        if (src.ContainsDescendant(targetParentId)) { return false; }
+
+        MindTopic srcParent = sheet.FindParent(sourceId);
+        if (srcParent == null) { return false; }
+        int oldIdx = srcParent.IndexOfChild(sourceId);
+        if (oldIdx < 0) { return false; }
+
+        int dstIdx = insertIndex;
+        if (dstIdx < 0 || dstIdx > dst.children.Count) {
+            dstIdx = dst.children.Count;
+        }
+        if (srcParent.id == dst.id) {
+            if (oldIdx == dstIdx || oldIdx + 1 == dstIdx) { return false; }
+        }
+
+        MindEditorOps.Record(wb, history, sourceId, "移动主题");
+        srcParent.children.RemoveAt(oldIdx);
+        MindEditorOps.AdjustRangesOnRemove(srcParent, oldIdx);
+
+        if (srcParent.id == dst.id && oldIdx < dstIdx) {
+            dstIdx = dstIdx - 1;
+        }
+        if (dstIdx < 0) { dstIdx = 0; }
+        if (dstIdx > dst.children.Count) { dstIdx = dst.children.Count; }
+
+        dst.folded = false;
+        dst.children.Insert(dstIdx, src);
+        MindEditorOps.AdjustRangesOnInsert(dst, dstIdx);
+        wb.dirty = true;
+        return true;
+    }
+
+    public static bool ReorderTopic(MindWorkbook wb, MindHistory history, string topicId, int delta) {
+        if (wb == null || delta == 0) { return false; }
+        MindSheet sheet = wb.ActiveSheet();
+        if (sheet.rootTopic == null || topicId == sheet.rootTopic.id) { return false; }
+
+        MindTopic parent = sheet.FindParent(topicId);
+        if (parent == null) { return false; }
+        int idx = parent.IndexOfChild(topicId);
+        if (idx < 0) { return false; }
+
+        int targetIdx = idx + delta;
+        if (targetIdx < 0) { targetIdx = 0; }
+        if (targetIdx >= parent.children.Count) { targetIdx = parent.children.Count - 1; }
+        if (targetIdx == idx) { return false; }
+
+        MindEditorOps.Record(wb, history, topicId, "调整顺序");
+        MindTopic item = parent.children[idx];
+        parent.children.RemoveAt(idx);
+        parent.children.Insert(targetIdx, item);
+        wb.dirty = true;
+        return true;
+    }
+
+    public static bool SetTopicStyleColors(MindWorkbook wb, MindHistory history, string topicId, string fillHex, string textHex, string borderHex) {
+        if (wb == null) { return false; }
+        MindSheet sheet = wb.ActiveSheet();
+        MindTopic topic = sheet.FindTopic(topicId);
+        if (topic == null) { return false; }
+
+        MindEditorOps.Record(wb, history, topicId, "设置主题配色");
+        if (topic.style == null) { topic.style = new MindStyle(); }
+        if (fillHex != null) { topic.style.fillColor = fillHex; }
+        if (textHex != null) { topic.style.textColor = textHex; }
+        if (borderHex != null) { topic.style.borderColor = borderHex; }
+        wb.dirty = true;
+        return true;
+    }
+
+    public static bool SetTopicShape(MindWorkbook wb, MindHistory history, string topicId, MindNodeShape shape) {
+        if (wb == null) { return false; }
+        MindSheet sheet = wb.ActiveSheet();
+        MindTopic topic = sheet.FindTopic(topicId);
+        if (topic == null) { return false; }
+        if (topic.style != null && topic.style.shape == shape) { return false; }
+
+        MindEditorOps.Record(wb, history, topicId, "设置节点形状");
+        if (topic.style == null) { topic.style = new MindStyle(); }
+        topic.style.shape = shape;
+        wb.dirty = true;
+        return true;
+    }
+
+    public static bool ToggleMarker(MindWorkbook wb, MindHistory history, string topicId, string markerId) {
+        if (wb == null || markerId == null || markerId.Length == 0) { return false; }
+        MindSheet sheet = wb.ActiveSheet();
+        MindTopic topic = sheet.FindTopic(topicId);
+        if (topic == null) { return false; }
+
+        MindEditorOps.Record(wb, history, topicId, "切换标记");
+        int foundIdx = -1;
+        for (int i = 0; i < topic.markers.Count; i = i + 1) {
+            if (topic.markers[i] == markerId) {
+                foundIdx = i;
+                break;
+            }
+        }
+        if (foundIdx >= 0) {
+            topic.markers.RemoveAt(foundIdx);
+        } else {
+            topic.markers.Add(markerId);
+        }
+        wb.dirty = true;
+        return true;
+    }
+
+    public static bool AddLabel(MindWorkbook wb, MindHistory history, string topicId, string label) {
+        if (wb == null || label == null || label.Length == 0) { return false; }
+        MindSheet sheet = wb.ActiveSheet();
+        MindTopic topic = sheet.FindTopic(topicId);
+        if (topic == null) { return false; }
+        if (topic.labels.Contains(label)) { return false; }
+
+        MindEditorOps.Record(wb, history, topicId, "添加标签");
+        topic.labels.Add(label);
+        wb.dirty = true;
+        return true;
+    }
+
+    public static bool RemoveLabel(MindWorkbook wb, MindHistory history, string topicId, string label) {
+        if (wb == null || label == null || label.Length == 0) { return false; }
+        MindSheet sheet = wb.ActiveSheet();
+        MindTopic topic = sheet.FindTopic(topicId);
+        if (topic == null) { return false; }
+
+        int idx = -1;
+        for (int i = 0; i < topic.labels.Count; i = i + 1) {
+            if (topic.labels[i] == label) {
+                idx = i;
+                break;
+            }
+        }
+        if (idx < 0) { return false; }
+
+        MindEditorOps.Record(wb, history, topicId, "移除标签");
+        topic.labels.RemoveAt(idx);
+        wb.dirty = true;
+        return true;
+    }
+
+    public static string AddBoundaryForTopic(MindWorkbook wb, MindHistory history, string topicId, string title) {
+        if (wb == null) { return ""; }
+        MindSheet sheet = wb.ActiveSheet();
+        if (sheet.rootTopic == null) { return ""; }
+
+        string t = (title != null && title.Length > 0) ? title : "外框";
+        if (topicId == sheet.rootTopic.id) {
+            if (sheet.rootTopic.children.Count == 0) { return ""; }
+            MindEditorOps.Record(wb, history, topicId, "添加外框");
+            MindBoundary bnd = new MindBoundary();
+            bnd.id = MindIdGen.Next();
+            bnd.rangeStart = 0;
+            bnd.rangeEnd = sheet.rootTopic.children.Count - 1;
+            bnd.title = t;
+            sheet.rootTopic.boundaries.Add(bnd);
+            wb.dirty = true;
+            return bnd.id;
+        }
+
+        MindTopic parent = sheet.FindParent(topicId);
+        if (parent == null) { return ""; }
+        int idx = parent.IndexOfChild(topicId);
+        if (idx < 0) { return ""; }
+
+        MindEditorOps.Record(wb, history, topicId, "添加外框");
+        MindBoundary b = new MindBoundary();
+        b.id = MindIdGen.Next();
+        b.rangeStart = idx;
+        b.rangeEnd = idx;
+        b.title = t;
+        parent.boundaries.Add(b);
+        wb.dirty = true;
+        return b.id;
+    }
+
+    public static string AddSummaryForTopic(MindWorkbook wb, MindHistory history, string topicId, string title) {
+        if (wb == null) { return ""; }
+        MindSheet sheet = wb.ActiveSheet();
+        if (sheet.rootTopic == null) { return ""; }
+
+        string t = (title != null && title.Length > 0) ? title : "概要";
+        if (topicId == sheet.rootTopic.id) {
+            if (sheet.rootTopic.children.Count == 0) { return ""; }
+            MindEditorOps.Record(wb, history, topicId, "添加概要");
+            MindTopic sumTopic = new MindTopic(MindIdGen.Next(), t);
+            sheet.rootTopic.summaryTopics.Add(sumTopic);
+            MindSummary sm = new MindSummary();
+            sm.id = MindIdGen.Next();
+            sm.rangeStart = 0;
+            sm.rangeEnd = sheet.rootTopic.children.Count - 1;
+            sm.topicId = sumTopic.id;
+            sm.title = t;
+            sheet.rootTopic.summaries.Add(sm);
+            wb.dirty = true;
+            return sm.id;
+        }
+
+        MindTopic parent = sheet.FindParent(topicId);
+        if (parent == null) { return ""; }
+        int idx = parent.IndexOfChild(topicId);
+        if (idx < 0) { return ""; }
+
+        MindEditorOps.Record(wb, history, topicId, "添加概要");
+        MindTopic st = new MindTopic(MindIdGen.Next(), t);
+        parent.summaryTopics.Add(st);
+        MindSummary s = new MindSummary();
+        s.id = MindIdGen.Next();
+        s.rangeStart = idx;
+        s.rangeEnd = idx;
+        s.topicId = st.id;
+        s.title = t;
+        parent.summaries.Add(s);
+        wb.dirty = true;
+        return s.id;
+    }
+
+    public static string AddRelationship(MindWorkbook wb, MindHistory history, string end1Id, string end2Id, string title) {
+        if (wb == null || end1Id == null || end2Id == null) { return ""; }
+        if (end1Id.Length == 0 || end2Id.Length == 0 || end1Id == end2Id) { return ""; }
+
+        MindSheet sheet = wb.ActiveSheet();
+        if (sheet.FindTopic(end1Id) == null || sheet.FindTopic(end2Id) == null) { return ""; }
+
+        MindEditorOps.Record(wb, history, end1Id, "添加联系线");
+        MindRelationship rel = new MindRelationship();
+        rel.id = MindIdGen.Next();
+        rel.end1Id = end1Id;
+        rel.end2Id = end2Id;
+        rel.title = (title != null && title.Length > 0) ? title : "联系";
+        sheet.relationships.Add(rel);
+        wb.dirty = true;
+        return rel.id;
+    }
+
+    public static bool SetSheetStructure(MindWorkbook wb, MindHistory history, MindStructure structure) {
+        if (wb == null) { return false; }
+        MindSheet sheet = wb.ActiveSheet();
+        if (sheet.rootTopic == null) { return false; }
+        if (sheet.rootTopic.structure == structure) { return false; }
+
+        MindEditorOps.Record(wb, history, sheet.rootTopic.id, "切换导图结构");
+        sheet.rootTopic.structure = structure;
+        wb.dirty = true;
+        return true;
+    }
+
+    public static bool SetSheetTheme(MindWorkbook wb, MindHistory history, string themeId) {
+        if (wb == null) { return false; }
+        MindSheet sheet = wb.ActiveSheet();
+        string tid = (themeId != null && themeId.Length > 0) ? themeId : "classic-light";
+        if (sheet.themeId == tid) { return false; }
+
+        string sel = sheet.rootTopic != null ? sheet.rootTopic.id : "";
+        MindEditorOps.Record(wb, history, sel, "切换导图主题");
+        sheet.themeId = tid;
+        wb.dirty = true;
+        return true;
+    }
+
+    public static int AddSheet(MindWorkbook wb, string title) {
+        if (wb == null) { return -1; }
+        string t = (title != null && title.Length > 0) ? title : ("画布 " + (wb.sheets.Count + 1).ToString());
+        MindSheet sheet = new MindSheet(MindIdGen.Next(), t, "中心主题");
+        sheet.rootTopic.AddChild("分支主题 1");
+        sheet.rootTopic.AddChild("分支主题 2");
+        wb.sheets.Add(sheet);
+        wb.activeSheetIndex = wb.sheets.Count - 1;
+        wb.dirty = true;
+        return wb.activeSheetIndex;
+    }
+
+    public static bool RemoveSheet(MindWorkbook wb, int index) {
+        if (wb == null || wb.sheets.Count <= 1) { return false; }
+        if (index < 0 || index >= wb.sheets.Count) { return false; }
+        wb.sheets.RemoveAt(index);
+        if (wb.activeSheetIndex >= wb.sheets.Count) {
+            wb.activeSheetIndex = wb.sheets.Count - 1;
+        } else if (wb.activeSheetIndex > index) {
+            wb.activeSheetIndex = wb.activeSheetIndex - 1;
+        }
+        wb.dirty = true;
+        return true;
+    }
+
+    public static bool RenameSheet(MindWorkbook wb, int index, string title) {
+        if (wb == null || index < 0 || index >= wb.sheets.Count) { return false; }
+        string t = title != null ? title : "";
+        if (t.Length == 0 || wb.sheets[index].title == t) { return false; }
+        wb.sheets[index].title = t;
+        wb.dirty = true;
+        return true;
+    }
+
+    public static string DuplicateSubtree(MindWorkbook wb, MindHistory history, string topicId) {
+        if (wb == null) { return ""; }
+        MindSheet sheet = wb.ActiveSheet();
+        if (sheet.rootTopic == null || topicId == null || topicId == sheet.rootTopic.id) { return ""; }
+
+        MindTopic parent = sheet.FindParent(topicId);
+        if (parent == null) { return ""; }
+        int idx = parent.IndexOfChild(topicId);
+        if (idx < 0) { return ""; }
+
+        MindEditorOps.Record(wb, history, topicId, "复制分支");
+        MindTopic clone = parent.children[idx].CloneDeep(true);
+        int insertAt = idx + 1;
+        parent.children.Insert(insertAt, clone);
+        MindEditorOps.AdjustRangesOnInsert(parent, insertAt);
+        wb.dirty = true;
+        return clone.id;
+    }
+}

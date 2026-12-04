@@ -1,0 +1,24 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>ZanMind</title>
+</head>
+<body data-zan-design id="ZanMindApp" data-win-w="1360" data-win-h="840" data-win-title="ZanMind — 商业思维导图" data-win-center="true" data-layout-mode="1" data-win-zoom="0" style="display:grid;grid-template-columns:232px minmax(0,1fr) 276px;grid-template-rows:40px minmax(0,1fr) 28px">
+  <toolbar id="MainToolbar" data-label="主工具栏" data-x-options="[&quot;新建:file-plus&quot;,&quot;打开:folder&quot;,&quot;保存:device-floppy&quot;,&quot;另存为:file-arrow-right&quot;,&quot;-&quot;,&quot;撤销:arrow-back-up&quot;,&quot;重做:arrow-forward-up&quot;,&quot;-&quot;,&quot;子主题:list-tree&quot;,&quot;同级:plus&quot;,&quot;外框:box&quot;,&quot;概要:brackets&quot;,&quot;联系:link-plus&quot;,&quot;-&quot;,&quot;导出PNG:photo&quot;,&quot;导出SVG:vector&quot;,&quot;导出MD:markdown&quot;,&quot;-&quot;,&quot;&gt;适应视图:maximize&quot;,&quot;&gt;大纲:layout-sidebar&quot;,&quot;&gt;格式:palette&quot;]" @item-click="OnToolbarClick" style="min-width:0;min-height:0;height:40px;grid-column:1 / 4;grid-row:1"></toolbar>
+  <panel id="OutlineHost" data-label="" style="min-width:0;min-height:0;grid-column:1;grid-row:2;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);background:var(--bg-secondary);border-right:1px solid var(--divider)"></panel>
+  <panel id="CenterPane" data-label="" style="min-width:0;min-height:0;grid-column:2;grid-row:2;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) 32px">
+    <panel id="CanvasHost" data-label="" style="min-width:0;min-height:0;grid-column:1;grid-row:1;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);background:var(--bg-primary)"></panel>
+    <panel id="SheetBar" data-label="" style="min-width:0;min-height:0;height:32px;grid-column:1;grid-row:2;display:flex;flex-direction:row;align-items:center;gap:var(--gap-small);padding:0 var(--padding-small);background:var(--bg-secondary);border-top:1px solid var(--divider)">
+      <tabs id="SheetTabs" data-tab-style="line" data-size="small" data-show-add="true" data-closable="true" style="flex:1;min-width:0;min-height:0;height:32px"></tabs>
+      <button id="BtnExportOpml" class="text tiny" tip="导出 OPML 2.0 大纲" @click="OnExportOpml" style="flex-shrink:0">OPML</button>
+      <button id="BtnZoomOut" class="text tiny icon-only" icon="minus" tip="缩小" @click="OnZoomOut" style="flex-shrink:0"></button>
+      <button id="BtnZoomReset" class="text tiny" tip="重置缩放为 100%" @click="OnZoomReset" style="flex-shrink:0">100%</button>
+      <button id="BtnZoomIn" class="text tiny icon-only" icon="plus" tip="放大" @click="OnZoomIn" style="flex-shrink:0"></button>
+      <button id="BtnZoomFit" class="text tiny" tip="适应视图" @click="OnZoomFit" style="flex-shrink:0">适应</button>
+    </panel>
+  </panel>
+  <panel id="InspectorHost" data-label="" style="min-width:0;min-height:0;grid-column:3;grid-row:2;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);background:var(--bg-secondary);border-left:1px solid var(--divider)"></panel>
+  <status-bar id="MainStatusBar" data-label="就绪" data-x-options="[&quot;就绪 · ZanMind&quot;,&quot;节点: 0&quot;,&quot;缩放: 100%&quot;,&quot;&gt;XMind 兼容&quot;]" style="min-width:0;min-height:0;height:28px;grid-column:1 / 4;grid-row:3"></status-bar>
+</body>
+</html>

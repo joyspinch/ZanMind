@@ -1,0 +1,139 @@
+using System;
+using System.Json;
+
+namespace MindMap.Models;
+
+// 节点关联图片（xap:resources/... 或外链）
+public class MindImageRef {
+    public string src;
+    public int width;
+    public int height;
+
+    public MindImageRef() {
+        this.src = "";
+        this.width = 0;
+        this.height = 0;
+    }
+
+    public MindImageRef Clone() {
+        MindImageRef c = new MindImageRef();
+        c.src = this.src;
+        c.width = this.width;
+        c.height = this.height;
+        return c;
+    }
+}
+
+// 跨主题联系线（XMind Relationship）
+public class MindRelationship {
+    public string id;
+    public string end1Id;
+    public string end2Id;
+    public string title;
+    public double ctrl1Dx;
+    public double ctrl1Dy;
+    public double ctrl2Dx;
+    public double ctrl2Dy;
+    public bool hasControlPoints;
+    public string lineColor;
+    public bool dashed;
+    public JsonValue rawExtra;
+
+    public MindRelationship() {
+        this.id = "";
+        this.end1Id = "";
+        this.end2Id = "";
+        this.title = "";
+        this.ctrl1Dx = 0.0;
+        this.ctrl1Dy = 0.0;
+        this.ctrl2Dx = 0.0;
+        this.ctrl2Dy = 0.0;
+        this.hasControlPoints = false;
+        this.lineColor = "";
+        this.dashed = true;
+        this.rawExtra = null;
+    }
+
+    public MindRelationship Clone() {
+        MindRelationship c = new MindRelationship();
+        c.id = this.id;
+        c.end1Id = this.end1Id;
+        c.end2Id = this.end2Id;
+        c.title = this.title;
+        c.ctrl1Dx = this.ctrl1Dx;
+        c.ctrl1Dy = this.ctrl1Dy;
+        c.ctrl2Dx = this.ctrl2Dx;
+        c.ctrl2Dy = this.ctrl2Dy;
+        c.hasControlPoints = this.hasControlPoints;
+        c.lineColor = this.lineColor;
+        c.dashed = this.dashed;
+        if (this.rawExtra != null) { c.rawExtra = this.rawExtra.Clone(); }
+        return c;
+    }
+}
+
+// 外框分组（XMind Boundary，按父节点的子索引闭区间 [rangeStart, rangeEnd] 框定）
+public class MindBoundary {
+    public string id;
+    public int rangeStart;
+    public int rangeEnd;
+    public string title;
+    public string fillColor;
+    public string borderColor;
+    public string shapeClass;
+    public JsonValue rawExtra;
+
+    public MindBoundary() {
+        this.id = "";
+        this.rangeStart = 0;
+        this.rangeEnd = 0;
+        this.title = "";
+        this.fillColor = "";
+        this.borderColor = "";
+        this.shapeClass = "org.xmind.boundaryShape.roundedRect";
+        this.rawExtra = null;
+    }
+
+    public MindBoundary Clone() {
+        MindBoundary c = new MindBoundary();
+        c.id = this.id;
+        c.rangeStart = this.rangeStart;
+        c.rangeEnd = this.rangeEnd;
+        c.title = this.title;
+        c.fillColor = this.fillColor;
+        c.borderColor = this.borderColor;
+        c.shapeClass = this.shapeClass;
+        if (this.rawExtra != null) { c.rawExtra = this.rawExtra.Clone(); }
+        return c;
+    }
+}
+
+// 概要（XMind Summary，将 [rangeStart, rangeEnd] 子分支汇聚到概要主题）
+public class MindSummary {
+    public string id;
+    public int rangeStart;
+    public int rangeEnd;
+    public string topicId;
+    public string title;
+    public JsonValue rawExtra;
+
+    public MindSummary() {
+        this.id = "";
+        this.rangeStart = 0;
+        this.rangeEnd = 0;
+        this.topicId = "";
+        this.title = "概要";
+        this.rawExtra = null;
+    }
+
+    public MindSummary Clone() {
+        MindSummary c = new MindSummary();
+        c.id = this.id;
+        c.rangeStart = this.rangeStart;
+        c.rangeEnd = this.rangeEnd;
+        c.topicId = this.topicId;
+        c.title = this.title;
+        if (this.rawExtra != null) { c.rawExtra = this.rawExtra.Clone(); }
+        return c;
+    }
+}

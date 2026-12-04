@@ -1,0 +1,618 @@
+using System;
+using System.Text;
+using MindMap.Models;
+using MindMap.Layout;
+
+namespace MindMap.Export;
+
+// 纯矢量 SVG 思维导图导出器（100% 对齐 MindLayoutResult 几何与主题色）
+public class MindSvgExporter {
+    public static string ExportSheet(MindSheet sheet, MindLayoutResult layout, double padding) {
+        if (sheet == null) { return ""; }
+        MindTheme theme = sheet.ResolveTheme();
+        double pad = padding >= 0.0 ? padding : 32.0;
+
+        if (layout == null || layout.nodes.Count == 0) {
+            StringBuilder emptySb = new StringBuilder();
+            emptySb.Append("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"320\" height=\"180\" viewBox=\"0 0 320 180\">\n");
+            emptySb.Append("  <rect x=\"0\" y=\"0\" width=\"320\" height=\"180\" fill=\"");
+            emptySb.Append(MindSvgExporter.Attr(theme.canvasBg));
+            emptySb.Append("\"/>\n");
+            emptySb.Append("</svg>\n");
+            return emptySb.ToString();
+        }
+
+        double contentW = layout.maxX - layout.minX;
+        double contentH = layout.maxY - layout.minY;
+        if (contentW < 1.0) { contentW = 1.0; }
+        if (contentH < 1.0) { contentH = 1.0; }
+        double svgW = contentW + pad * 2.0;
+        double svgH = contentH + pad * 2.0 + 18.0;
+        double tx = pad - layout.minX;
+        double ty = pad - layout.minY;
+
+        StringBuilder sb = new StringBuilder();
+        sb.Append("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"");
+        sb.Append(MindSvgExporter.Fmt(svgW));
+        sb.Append("\" height=\"");
+        sb.Append(MindSvgExporter.Fmt(svgH));
+        sb.Append("\" viewBox=\"0 0 ");
+        sb.Append(MindSvgExporter.Fmt(svgW));
+        sb.Append(" ");
+        sb.Append(MindSvgExporter.Fmt(svgH));
+        sb.Append("\">\n");
+
+        // <defs>: 卡片投影滤镜 + 联系线箭头标记
+        sb.Append("  <defs>\n");
+        sb.Append("    <filter id=\"zm-shadow\" x=\"-10%\" y=\"-10%\" width=\"130%\" height=\"130%\">\n");
+        sb.Append("      <feDropShadow dx=\"0\" dy=\"2\" stdDeviation=\"3\" flood-color=\"#0F172A\" flood-opacity=\"");
+        sb.Append(theme.isDark ? "0.35" : "0.10");
+        sb.Append("\"/>\n");
+        sb.Append("    </filter>\n");
+        sb.Append("    <marker id=\"zm-arrow\" viewBox=\"0 0 10 10\" refX=\"8\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\">\n");
+        sb.Append("      <path d=\"M 1 1 L 9 5 L 1 9 z\" fill=\"");
+        sb.Append(MindSvgExporter.Attr(theme.relationshipColor));
+        sb.Append("\"/>\n");
+        sb.Append("    </marker>\n");
+        sb.Append("  </defs>\n");
+
+        // 画布背景
+        sb.Append("  <rect x=\"0\" y=\"0\" width=\"");
+        sb.Append(MindSvgExporter.Fmt(svgW));
+        sb.Append("\" height=\"");
+        sb.Append(MindSvgExporter.Fmt(svgH));
+        sb.Append("\" fill=\"");
+        sb.Append(MindSvgExporter.Attr(theme.canvasBg));
+        sb.Append("\"/>\n");
+
+        sb.Append("  <g transform=\"translate(");
+        sb.Append(MindSvgExporter.Fmt(tx));
+        sb.Append(", ");
+        sb.Append(MindSvgExporter.Fmt(ty));
+        sb.Append(")\">\n");
+
+        // 1. 外框分组 (Boundaries)
+        for (int i = 0; i < layout.boundaries.Count; i = i + 1) {
+            MindSvgExporter.RenderBoundary(sb, layout.boundaries[i], theme);
+        }
+
+        // 2. 分支连线 (Edges)
+        for (int i = 0; i < layout.edges.Count; i = i + 1) {
+            MindSvgExporter.RenderEdge(sb, layout.edges[i], theme);
+        }
+
+        // 3. 分支概要 (Summaries: 花括号 + 概要节点)
+        for (int i = 0; i < layout.summaries.Count; i = i + 1) {
+            MindSvgExporter.RenderSummary(sb, layout.summaries[i], theme);
+        }
+
+        // 4. 主题节点 (Nodes + 文字 + 折叠徽标 + 图标/标签)
+        for (int i = 0; i < layout.nodes.Count; i = i + 1) {
+            MindLayoutNode node = layout.nodes[i];
+            MindTopic topic = sheet.FindTopic(node.topicId);
+            MindSvgExporter.RenderNode(sb, node, topic, theme);
+        }
+
+        // 5. 跨主题联系线 (Relationships)
+        for (int i = 0; i < layout.relationships.Count; i = i + 1) {
+            MindSvgExporter.RenderRelationship(sb, layout.relationships[i], theme);
+        }
+
+        sb.Append("  </g>\n");
+        sb.Append("</svg>\n");
+        return sb.ToString();
+    }
+
+    private static void RenderBoundary(StringBuilder sb, MindLayoutBoundary b, MindTheme theme) {
+        if (b == null) { return; }
+        string fill = (b.fillColor != null && b.fillColor.Length > 0) ? b.fillColor : theme.boundaryFill;
+        string border = (b.borderColor != null && b.borderColor.Length > 0) ? b.borderColor : theme.boundaryBorder;
+
+        sb.Append("    <g class=\"zm-boundary\">\n");
+        sb.Append("      <rect x=\"");
+        sb.Append(MindSvgExporter.Fmt(b.x));
+        sb.Append("\" y=\"");
+        sb.Append(MindSvgExporter.Fmt(b.y));
+        sb.Append("\" width=\"");
+        sb.Append(MindSvgExporter.Fmt(b.w));
+        sb.Append("\" height=\"");
+        sb.Append(MindSvgExporter.Fmt(b.h));
+        sb.Append("\" rx=\"10\" ry=\"10\" fill=\"");
+        sb.Append(MindSvgExporter.Attr(fill));
+        sb.Append("\" fill-opacity=\"0.55\" stroke=\"");
+        sb.Append(MindSvgExporter.Attr(border));
+        sb.Append("\" stroke-width=\"1.5\" stroke-dasharray=\"6,4\"/>\n");
+
+        if (b.title != null && b.title.Length > 0) {
+            double pillW = (double)(b.title.Length * 7 + 16);
+            if (pillW < 42.0) { pillW = 42.0; }
+            sb.Append("      <rect x=\"");
+            sb.Append(MindSvgExporter.Fmt(b.x + 10.0));
+            sb.Append("\" y=\"");
+            sb.Append(MindSvgExporter.Fmt(b.y - 11.0));
+            sb.Append("\" width=\"");
+            sb.Append(MindSvgExporter.Fmt(pillW));
+            sb.Append("\" height=\"20\" rx=\"6\" ry=\"6\" fill=\"");
+            sb.Append(MindSvgExporter.Attr(border));
+            sb.Append("\"/>\n");
+            sb.Append("      <text x=\"");
+            sb.Append(MindSvgExporter.Fmt(b.x + 18.0));
+            sb.Append("\" y=\"");
+            sb.Append(MindSvgExporter.Fmt(b.y + 3.0));
+            sb.Append("\" font-family=\"'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif\" font-size=\"11\" font-weight=\"bold\" fill=\"#FFFFFF\">");
+            sb.Append(MindSvgExporter.Text(b.title));
+            sb.Append("</text>\n");
+        }
+        sb.Append("    </g>\n");
+    }
+
+    private static void RenderEdge(StringBuilder sb, MindLayoutEdge e, MindTheme theme) {
+        if (e == null) { return; }
+        string stroke = (e.color != null && e.color.Length > 0) ? e.color : theme.lineColor;
+        double sw = e.width > 0.0 ? e.width : 2.0;
+
+        sb.Append("    <path d=\"");
+        bool useBezier = (e.lineStyle == MindLineStyle.Bezier || e.lineStyle == MindLineStyle.CurvedTapered || e.lineStyle == MindLineStyle.Auto);
+        if (useBezier) {
+            sb.Append("M ");
+            sb.Append(MindSvgExporter.Fmt(e.x0));
+            sb.Append(" ");
+            sb.Append(MindSvgExporter.Fmt(e.y0));
+            sb.Append(" C ");
+            sb.Append(MindSvgExporter.Fmt(e.cx1));
+            sb.Append(" ");
+            sb.Append(MindSvgExporter.Fmt(e.cy1));
+            sb.Append(", ");
+            sb.Append(MindSvgExporter.Fmt(e.cx2));
+            sb.Append(" ");
+            sb.Append(MindSvgExporter.Fmt(e.cy2));
+            sb.Append(", ");
+            sb.Append(MindSvgExporter.Fmt(e.x1));
+            sb.Append(" ");
+            sb.Append(MindSvgExporter.Fmt(e.y1));
+        } else if (e.sampleX != null && e.sampleX.Count >= 2 && e.sampleY != null && e.sampleY.Count == e.sampleX.Count) {
+            sb.Append("M ");
+            sb.Append(MindSvgExporter.Fmt(e.sampleX[0]));
+            sb.Append(" ");
+            sb.Append(MindSvgExporter.Fmt(e.sampleY[0]));
+            for (int i = 1; i < e.sampleX.Count; i = i + 1) {
+                sb.Append(" L ");
+                sb.Append(MindSvgExporter.Fmt(e.sampleX[i]));
+                sb.Append(" ");
+                sb.Append(MindSvgExporter.Fmt(e.sampleY[i]));
+            }
+        } else {
+            sb.Append("M ");
+            sb.Append(MindSvgExporter.Fmt(e.x0));
+            sb.Append(" ");
+            sb.Append(MindSvgExporter.Fmt(e.y0));
+            sb.Append(" L ");
+            sb.Append(MindSvgExporter.Fmt(e.x1));
+            sb.Append(" ");
+            sb.Append(MindSvgExporter.Fmt(e.y1));
+        }
+        sb.Append("\" fill=\"none\" stroke=\"");
+        sb.Append(MindSvgExporter.Attr(stroke));
+        sb.Append("\" stroke-width=\"");
+        sb.Append(MindSvgExporter.Fmt(sw));
+        sb.Append("\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>\n");
+    }
+
+    private static void RenderSummary(StringBuilder sb, MindLayoutSummary sm, MindTheme theme) {
+        if (sm == null) { return; }
+        string fill = (sm.fillColor != null && sm.fillColor.Length > 0) ? sm.fillColor : theme.summaryFill;
+        string textCol = (sm.textColor != null && sm.textColor.Length > 0) ? sm.textColor : theme.summaryText;
+        string border = (sm.borderColor != null && sm.borderColor.Length > 0) ? sm.borderColor : theme.summaryBorder;
+
+        double dir = sm.side >= 0 ? 1.0 : -1.0;
+        double bx = sm.braceX;
+        double topY = sm.braceTopY;
+        double botY = sm.braceBottomY;
+        double midY = 0.5 * (topY + botY);
+        double tipX = bx + dir * 10.0;
+        double ctrlX = bx + dir * 6.0;
+
+        sb.Append("    <g class=\"zm-summary\">\n");
+        // 花括号上半段与下半段
+        sb.Append("      <path d=\"M ");
+        sb.Append(MindSvgExporter.Fmt(bx));
+        sb.Append(" ");
+        sb.Append(MindSvgExporter.Fmt(topY));
+        sb.Append(" C ");
+        sb.Append(MindSvgExporter.Fmt(ctrlX));
+        sb.Append(" ");
+        sb.Append(MindSvgExporter.Fmt(topY));
+        sb.Append(", ");
+        sb.Append(MindSvgExporter.Fmt(ctrlX));
+        sb.Append(" ");
+        sb.Append(MindSvgExporter.Fmt(midY));
+        sb.Append(", ");
+        sb.Append(MindSvgExporter.Fmt(tipX));
+        sb.Append(" ");
+        sb.Append(MindSvgExporter.Fmt(midY));
+        sb.Append(" C ");
+        sb.Append(MindSvgExporter.Fmt(ctrlX));
+        sb.Append(" ");
+        sb.Append(MindSvgExporter.Fmt(midY));
+        sb.Append(", ");
+        sb.Append(MindSvgExporter.Fmt(ctrlX));
+        sb.Append(" ");
+        sb.Append(MindSvgExporter.Fmt(botY));
+        sb.Append(", ");
+        sb.Append(MindSvgExporter.Fmt(bx));
+        sb.Append(" ");
+        sb.Append(MindSvgExporter.Fmt(botY));
+        sb.Append("\" fill=\"none\" stroke=\"");
+        sb.Append(MindSvgExporter.Attr(border));
+        sb.Append("\" stroke-width=\"2\" stroke-linecap=\"round\"/>\n");
+
+        // 概要框连接短线
+        double linkX = sm.side >= 0 ? sm.nodeX : (sm.nodeX + sm.nodeW);
+        double linkY = sm.nodeY + sm.nodeH * 0.5;
+        sb.Append("      <line x1=\"");
+        sb.Append(MindSvgExporter.Fmt(tipX));
+        sb.Append("\" y1=\"");
+        sb.Append(MindSvgExporter.Fmt(midY));
+        sb.Append("\" x2=\"");
+        sb.Append(MindSvgExporter.Fmt(linkX));
+        sb.Append("\" y2=\"");
+        sb.Append(MindSvgExporter.Fmt(linkY));
+        sb.Append("\" stroke=\"");
+        sb.Append(MindSvgExporter.Attr(border));
+        sb.Append("\" stroke-width=\"1.8\"/>\n");
+
+        // 概要节点框
+        sb.Append("      <rect x=\"");
+        sb.Append(MindSvgExporter.Fmt(sm.nodeX));
+        sb.Append("\" y=\"");
+        sb.Append(MindSvgExporter.Fmt(sm.nodeY));
+        sb.Append("\" width=\"");
+        sb.Append(MindSvgExporter.Fmt(sm.nodeW));
+        sb.Append("\" height=\"");
+        sb.Append(MindSvgExporter.Fmt(sm.nodeH));
+        sb.Append("\" rx=\"6\" ry=\"6\" fill=\"");
+        sb.Append(MindSvgExporter.Attr(fill));
+        sb.Append("\" stroke=\"");
+        sb.Append(MindSvgExporter.Attr(border));
+        sb.Append("\" stroke-width=\"1.5\"/>\n");
+
+        if (sm.title != null && sm.title.Length > 0) {
+            sb.Append("      <text x=\"");
+            sb.Append(MindSvgExporter.Fmt(sm.nodeX + sm.nodeW * 0.5));
+            sb.Append("\" y=\"");
+            sb.Append(MindSvgExporter.Fmt(sm.nodeY + sm.nodeH * 0.5 + 4.5));
+            sb.Append("\" text-anchor=\"middle\" font-family=\"'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif\" font-size=\"12\" font-weight=\"bold\" fill=\"");
+            sb.Append(MindSvgExporter.Attr(textCol));
+            sb.Append("\">");
+            sb.Append(MindSvgExporter.Text(sm.title));
+            sb.Append("</text>\n");
+        }
+        sb.Append("    </g>\n");
+    }
+
+    private static void RenderNode(StringBuilder sb, MindLayoutNode node, MindTopic topic, MindTheme theme) {
+        if (node == null) { return; }
+        string fill = (node.fillColor != null && node.fillColor.Length > 0) ? node.fillColor : theme.subFill;
+        string textCol = (node.textColor != null && node.textColor.Length > 0) ? node.textColor : theme.subText;
+        string border = (node.borderColor != null && node.borderColor.Length > 0) ? node.borderColor : theme.subBorder;
+        double bw = node.borderWidth > 0 ? (double)node.borderWidth : 1.0;
+        double r = node.cornerRadius >= 0 ? (double)node.cornerRadius : 6.0;
+        bool useShadow = node.depth <= 1 && node.shape != MindNodeShape.Underline;
+
+        sb.Append("    <g class=\"zm-node\"");
+        if (useShadow) {
+            sb.Append(" filter=\"url(#zm-shadow)\"");
+        }
+        sb.Append(">\n");
+
+        if (node.shape == MindNodeShape.Underline) {
+            string lineCol = (node.branchColor != null && node.branchColor.Length > 0) ? node.branchColor : border;
+            sb.Append("      <line x1=\"");
+            sb.Append(MindSvgExporter.Fmt(node.x));
+            sb.Append("\" y1=\"");
+            sb.Append(MindSvgExporter.Fmt(node.y + node.h));
+            sb.Append("\" x2=\"");
+            sb.Append(MindSvgExporter.Fmt(node.x + node.w));
+            sb.Append("\" y2=\"");
+            sb.Append(MindSvgExporter.Fmt(node.y + node.h));
+            sb.Append("\" stroke=\"");
+            sb.Append(MindSvgExporter.Attr(lineCol));
+            sb.Append("\" stroke-width=\"");
+            sb.Append(MindSvgExporter.Fmt(bw > 1.5 ? bw : 2.0));
+            sb.Append("\" stroke-linecap=\"round\"/>\n");
+        } else if (node.shape == MindNodeShape.Diamond) {
+            double midX = node.x + node.w * 0.5;
+            double midY = node.y + node.h * 0.5;
+            sb.Append("      <polygon points=\"");
+            sb.Append(MindSvgExporter.Fmt(midX));
+            sb.Append(",");
+            sb.Append(MindSvgExporter.Fmt(node.y));
+            sb.Append(" ");
+            sb.Append(MindSvgExporter.Fmt(node.x + node.w));
+            sb.Append(",");
+            sb.Append(MindSvgExporter.Fmt(midY));
+            sb.Append(" ");
+            sb.Append(MindSvgExporter.Fmt(midX));
+            sb.Append(",");
+            sb.Append(MindSvgExporter.Fmt(node.y + node.h));
+            sb.Append(" ");
+            sb.Append(MindSvgExporter.Fmt(node.x));
+            sb.Append(",");
+            sb.Append(MindSvgExporter.Fmt(midY));
+            sb.Append("\" fill=\"");
+            sb.Append(MindSvgExporter.Attr(fill));
+            sb.Append("\" stroke=\"");
+            sb.Append(MindSvgExporter.Attr(border));
+            sb.Append("\" stroke-width=\"");
+            sb.Append(MindSvgExporter.Fmt(bw));
+            sb.Append("\"/>\n");
+        } else {
+            double rx = r;
+            if (node.shape == MindNodeShape.Rect) { rx = 2.0; }
+            else if (node.shape == MindNodeShape.Capsule) { rx = node.h * 0.5; }
+            sb.Append("      <rect x=\"");
+            sb.Append(MindSvgExporter.Fmt(node.x));
+            sb.Append("\" y=\"");
+            sb.Append(MindSvgExporter.Fmt(node.y));
+            sb.Append("\" width=\"");
+            sb.Append(MindSvgExporter.Fmt(node.w));
+            sb.Append("\" height=\"");
+            sb.Append(MindSvgExporter.Fmt(node.h));
+            sb.Append("\" rx=\"");
+            sb.Append(MindSvgExporter.Fmt(rx));
+            sb.Append("\" ry=\"");
+            sb.Append(MindSvgExporter.Fmt(rx));
+            sb.Append("\" fill=\"");
+            sb.Append(MindSvgExporter.Attr(fill));
+            sb.Append("\" stroke=\"");
+            sb.Append(MindSvgExporter.Attr(border));
+            sb.Append("\" stroke-width=\"");
+            sb.Append(MindSvgExporter.Fmt(bw));
+            sb.Append("\"/>\n");
+        }
+
+        // 换行文本渲染
+        int fs = node.fontSize > 0 ? node.fontSize : 13;
+        int lineCount = node.wrappedLines != null ? node.wrappedLines.Count : 0;
+        if (lineCount > 0) {
+            double lineH = node.textH > 0.0 ? (node.textH / (double)lineCount) : ((double)fs * 1.38);
+            for (int i = 0; i < lineCount; i = i + 1) {
+                double ly = node.textY + ((double)i) * lineH + (double)fs * 0.92;
+                sb.Append("      <text x=\"");
+                sb.Append(MindSvgExporter.Fmt(node.textX));
+                sb.Append("\" y=\"");
+                sb.Append(MindSvgExporter.Fmt(ly));
+                sb.Append("\" font-family=\"'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif\" font-size=\"");
+                sb.Append(fs.ToString());
+                sb.Append("\"");
+                if (node.bold) { sb.Append(" font-weight=\"bold\""); }
+                if (node.italic) { sb.Append(" font-style=\"italic\""); }
+                if (node.strikeThrough) { sb.Append(" text-decoration=\"line-through\""); }
+                sb.Append(" fill=\"");
+                sb.Append(MindSvgExporter.Attr(textCol));
+                sb.Append("\">");
+                sb.Append(MindSvgExporter.Text(node.wrappedLines[i]));
+                sb.Append("</text>\n");
+            }
+        } else if (topic != null && topic.title != null && topic.title.Length > 0) {
+            double ly = node.y + node.h * 0.5 + (double)fs * 0.35;
+            sb.Append("      <text x=\"");
+            sb.Append(MindSvgExporter.Fmt(node.x + 12.0));
+            sb.Append("\" y=\"");
+            sb.Append(MindSvgExporter.Fmt(ly));
+            sb.Append("\" font-family=\"'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif\" font-size=\"");
+            sb.Append(fs.ToString());
+            sb.Append("\"");
+            if (node.bold) { sb.Append(" font-weight=\"bold\""); }
+            sb.Append(" fill=\"");
+            sb.Append(MindSvgExporter.Attr(textCol));
+            sb.Append("\">");
+            sb.Append(MindSvgExporter.Text(topic.title));
+            sb.Append("</text>\n");
+        }
+
+        // 图标标记与标签徽章
+        if (topic != null) {
+            double badgeX = node.x;
+            double badgeY = node.y - 16.0;
+            if (topic.markers != null && topic.markers.Count > 0) {
+                for (int i = 0; i < topic.markers.Count; i = i + 1) {
+                    string mk = topic.markers[i];
+                    string shortText = MindSvgExporter.MarkerGlyph(mk);
+                    string mkColor = MindSvgExporter.MarkerBg(mk, theme);
+                    sb.Append("      <rect x=\"");
+                    sb.Append(MindSvgExporter.Fmt(badgeX));
+                    sb.Append("\" y=\"");
+                    sb.Append(MindSvgExporter.Fmt(badgeY));
+                    sb.Append("\" width=\"18\" height=\"14\" rx=\"4\" ry=\"4\" fill=\"");
+                    sb.Append(MindSvgExporter.Attr(mkColor));
+                    sb.Append("\"/>\n");
+                    sb.Append("      <text x=\"");
+                    sb.Append(MindSvgExporter.Fmt(badgeX + 9.0));
+                    sb.Append("\" y=\"");
+                    sb.Append(MindSvgExporter.Fmt(badgeY + 10.5));
+                    sb.Append("\" text-anchor=\"middle\" font-family=\"'Segoe UI', sans-serif\" font-size=\"9\" font-weight=\"bold\" fill=\"#FFFFFF\">");
+                    sb.Append(MindSvgExporter.Text(shortText));
+                    sb.Append("</text>\n");
+                    badgeX = badgeX + 21.0;
+                }
+            }
+
+            if (topic.labels != null && topic.labels.Count > 0) {
+                double lx = node.x;
+                double ly = node.y + node.h + 4.0;
+                for (int i = 0; i < topic.labels.Count; i = i + 1) {
+                    string lbl = topic.labels[i];
+                    if (lbl == null || lbl.Length == 0) { continue; }
+                    double lw = (double)(lbl.Length * 9 + 12);
+                    if (lw < 28.0) { lw = 28.0; }
+                    sb.Append("      <rect x=\"");
+                    sb.Append(MindSvgExporter.Fmt(lx));
+                    sb.Append("\" y=\"");
+                    sb.Append(MindSvgExporter.Fmt(ly));
+                    sb.Append("\" width=\"");
+                    sb.Append(MindSvgExporter.Fmt(lw));
+                    sb.Append("\" height=\"15\" rx=\"4\" ry=\"4\" fill=\"");
+                    sb.Append(MindSvgExporter.Attr(theme.isDark ? "#334155" : "#E2E8F0"));
+                    sb.Append("\"/>\n");
+                    sb.Append("      <text x=\"");
+                    sb.Append(MindSvgExporter.Fmt(lx + lw * 0.5));
+                    sb.Append("\" y=\"");
+                    sb.Append(MindSvgExporter.Fmt(ly + 11.0));
+                    sb.Append("\" text-anchor=\"middle\" font-family=\"'Segoe UI', 'Microsoft YaHei', sans-serif\" font-size=\"10\" fill=\"");
+                    sb.Append(MindSvgExporter.Attr(theme.isDark ? "#E2E8F0" : "#334155"));
+                    sb.Append("\">");
+                    sb.Append(MindSvgExporter.Text(lbl));
+                    sb.Append("</text>\n");
+                    lx = lx + lw + 4.0;
+                }
+            }
+        }
+
+        // 折叠计数圆标
+        if (node.folded && node.hiddenChildCount > 0 && node.foldBtnR > 0.0) {
+            string badgeStroke = (node.branchColor != null && node.branchColor.Length > 0) ? node.branchColor : border;
+            sb.Append("      <circle cx=\"");
+            sb.Append(MindSvgExporter.Fmt(node.foldBtnX));
+            sb.Append("\" cy=\"");
+            sb.Append(MindSvgExporter.Fmt(node.foldBtnY));
+            sb.Append("\" r=\"");
+            sb.Append(MindSvgExporter.Fmt(node.foldBtnR));
+            sb.Append("\" fill=\"");
+            sb.Append(MindSvgExporter.Attr(theme.canvasBg));
+            sb.Append("\" stroke=\"");
+            sb.Append(MindSvgExporter.Attr(badgeStroke));
+            sb.Append("\" stroke-width=\"1.5\"/>\n");
+            sb.Append("      <text x=\"");
+            sb.Append(MindSvgExporter.Fmt(node.foldBtnX));
+            sb.Append("\" y=\"");
+            sb.Append(MindSvgExporter.Fmt(node.foldBtnY + 3.5));
+            sb.Append("\" text-anchor=\"middle\" font-family=\"'Segoe UI', sans-serif\" font-size=\"9\" font-weight=\"bold\" fill=\"");
+            sb.Append(MindSvgExporter.Attr(badgeStroke));
+            sb.Append("\">");
+            sb.Append(node.hiddenChildCount.ToString());
+            sb.Append("</text>\n");
+        }
+
+        sb.Append("    </g>\n");
+    }
+
+    private static void RenderRelationship(StringBuilder sb, MindLayoutRelationship rel, MindTheme theme) {
+        if (rel == null) { return; }
+        string color = (rel.color != null && rel.color.Length > 0) ? rel.color : theme.relationshipColor;
+
+        sb.Append("    <g class=\"zm-relationship\">\n");
+        sb.Append("      <path d=\"M ");
+        sb.Append(MindSvgExporter.Fmt(rel.x0));
+        sb.Append(" ");
+        sb.Append(MindSvgExporter.Fmt(rel.y0));
+        sb.Append(" C ");
+        sb.Append(MindSvgExporter.Fmt(rel.cx1));
+        sb.Append(" ");
+        sb.Append(MindSvgExporter.Fmt(rel.cy1));
+        sb.Append(", ");
+        sb.Append(MindSvgExporter.Fmt(rel.cx2));
+        sb.Append(" ");
+        sb.Append(MindSvgExporter.Fmt(rel.cy2));
+        sb.Append(", ");
+        sb.Append(MindSvgExporter.Fmt(rel.x1));
+        sb.Append(" ");
+        sb.Append(MindSvgExporter.Fmt(rel.y1));
+        sb.Append("\" fill=\"none\" stroke=\"");
+        sb.Append(MindSvgExporter.Attr(color));
+        sb.Append("\" stroke-width=\"1.8\"");
+        if (rel.dashed) {
+            sb.Append(" stroke-dasharray=\"6,4\"");
+        }
+        sb.Append(" marker-end=\"url(#zm-arrow)\"/>\n");
+
+        if (rel.title != null && rel.title.Length > 0) {
+            double midX = 0.125 * rel.x0 + 0.375 * rel.cx1 + 0.375 * rel.cx2 + 0.125 * rel.x1;
+            double midY = 0.125 * rel.y0 + 0.375 * rel.cy1 + 0.375 * rel.cy2 + 0.125 * rel.y1;
+            double pw = (double)(rel.title.Length * 8 + 14);
+            if (pw < 34.0) { pw = 34.0; }
+            sb.Append("      <rect x=\"");
+            sb.Append(MindSvgExporter.Fmt(midX - pw * 0.5));
+            sb.Append("\" y=\"");
+            sb.Append(MindSvgExporter.Fmt(midY - 10.0));
+            sb.Append("\" width=\"");
+            sb.Append(MindSvgExporter.Fmt(pw));
+            sb.Append("\" height=\"20\" rx=\"6\" ry=\"6\" fill=\"");
+            sb.Append(MindSvgExporter.Attr(theme.canvasBg));
+            sb.Append("\" stroke=\"");
+            sb.Append(MindSvgExporter.Attr(color));
+            sb.Append("\" stroke-width=\"1\"/>\n");
+            sb.Append("      <text x=\"");
+            sb.Append(MindSvgExporter.Fmt(midX));
+            sb.Append("\" y=\"");
+            sb.Append(MindSvgExporter.Fmt(midY + 3.5));
+            sb.Append("\" text-anchor=\"middle\" font-family=\"'Segoe UI', 'Microsoft YaHei', sans-serif\" font-size=\"11\" fill=\"");
+            sb.Append(MindSvgExporter.Attr(color));
+            sb.Append("\">");
+            sb.Append(MindSvgExporter.Text(rel.title));
+            sb.Append("</text>\n");
+        }
+        sb.Append("    </g>\n");
+    }
+
+    private static string MarkerGlyph(string markerId) {
+        if (markerId == null) { return "•"; }
+        if (markerId.StartsWith("priority-")) {
+            string p = markerId.Substring(9);
+            return p.Length > 0 ? ("P" + p) : "P";
+        }
+        if (markerId.StartsWith("star-")) { return "★"; }
+        if (markerId == "task-done") { return "✓"; }
+        if (markerId.StartsWith("task-")) { return "◔"; }
+        if (markerId.StartsWith("flag-")) { return "⚑"; }
+        return "•";
+    }
+
+    private static string MarkerBg(string markerId, MindTheme theme) {
+        if (markerId == null) { return theme.selectionColor; }
+        if (markerId == "priority-1") { return "#EF4444"; }
+        if (markerId == "priority-2") { return "#F97316"; }
+        if (markerId == "priority-3") { return "#F59E0B"; }
+        if (markerId.StartsWith("priority-")) { return "#3B82F6"; }
+        if (markerId == "task-done" || markerId == "star-green") { return "#10B981"; }
+        if (markerId.StartsWith("star-")) { return "#EAB308"; }
+        if (markerId.StartsWith("flag-")) { return "#8B5CF6"; }
+        return theme.selectionColor;
+    }
+
+    private static string Text(string s) {
+        if (s == null || s.Length == 0) { return ""; }
+        return Encoding.XmlEscape(s, false, true);
+    }
+
+    private static string Attr(string s) {
+        if (s == null || s.Length == 0) { return ""; }
+        return Encoding.XmlEscape(s, true, true);
+    }
+
+    private static string Fmt(double v) {
+        if (v != v) { return "0"; }
+        bool neg = v < 0.0;
+        double absV = neg ? (0.0 - v) : v;
+        long scaled = (long)(absV * 100.0 + 0.5);
+        if (scaled == 0L) { return "0"; }
+        long intPart = scaled / 100L;
+        long fracPart = scaled % 100L;
+
+        StringBuilder sb = new StringBuilder();
+        if (neg) { sb.Append("-"); }
+        sb.Append(intPart.ToString());
+        if (fracPart > 0L) {
+            sb.Append(".");
+            if (fracPart < 10L) {
+                sb.Append("0");
+                sb.Append(fracPart.ToString());
+            } else if ((fracPart % 10L) == 0L) {
+                sb.Append((fracPart / 10L).ToString());
+            } else {
+                sb.Append(fracPart.ToString());
+            }
+        }
+        return sb.ToString();
+    }
+}

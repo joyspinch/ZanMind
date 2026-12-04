@@ -1,0 +1,10 @@
+name = "Zan.MindMap"
+version = "1.0.0"
+description = "Commercial-grade headless mind map engine for Zan: strongly typed workbook/topic model, XMind Zen (content.json) and XMind 8 (content.xml) bidirectional .xmind/.xmin codec with round-trip preservation, reversible Undo/Redo command stack, multi-structure layout engine (MindMap/Logic/OrgChart/Timeline/Fishbone), and SVG/Markdown/OPML exporters — pure Zan, zero GUI dependencies"
+author = "ZanMind"
+license = "MIT"
+
+[dependencies]
+Zan.IO = "^1.0.0"
+Zan.Json = "^1.0.0"
+Zan.Xml = "^1.0.0"

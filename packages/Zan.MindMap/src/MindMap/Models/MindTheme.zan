@@ -1,0 +1,315 @@
+using System;
+
+namespace MindMap.Models;
+
+// 商业级配色主题（画布渲染与 SVG 导出共享的唯一真源）
+public class MindTheme {
+    public string id;
+    public string name;
+    public bool isDark;
+    public string canvasBg;
+    public string gridDotColor;
+
+    // 中心主题（Depth 0）
+    public string rootFill;
+    public string rootText;
+    public string rootBorder;
+    public int rootFontSize;
+    public int rootRadius;
+
+    // 一级分支（Depth 1）
+    public string mainFill;
+    public string mainText;
+    public string mainBorder;
+    public int mainFontSize;
+    public int mainRadius;
+
+    // 次级子主题（Depth >= 2）
+    public string subFill;
+    public string subText;
+    public string subBorder;
+    public int subFontSize;
+    public int subRadius;
+
+    // 自由主题 / 概要 / 外框 / 联系线 / 选中高亮
+    public string lineColor;
+    public string selectionColor;
+    public string hoverColor;
+    public string relationshipColor;
+    public string boundaryFill;
+    public string boundaryBorder;
+    public string summaryFill;
+    public string summaryText;
+    public string summaryBorder;
+
+    public bool rainbowBranches;
+    public MindLineStyle defaultLineStyle;
+    public List<string> branchPalette;
+
+    public MindTheme() {
+        this.id = "classic-light";
+        this.name = "经典商务白";
+        this.isDark = false;
+        this.canvasBg = "#F8FAFC";
+        this.gridDotColor = "#E2E8F0";
+        this.rootFill = "#1E293B";
+        this.rootText = "#FFFFFF";
+        this.rootBorder = "#0F172A";
+        this.rootFontSize = 18;
+        this.rootRadius = 10;
+        this.mainFill = "#FFFFFF";
+        this.mainText = "#0F172A";
+        this.mainBorder = "#CBD5E1";
+        this.mainFontSize = 14;
+        this.mainRadius = 8;
+        this.subFill = "#FFFFFF";
+        this.subText = "#334155";
+        this.subBorder = "#E2E8F0";
+        this.subFontSize = 13;
+        this.subRadius = 6;
+        this.lineColor = "#94A3B8";
+        this.selectionColor = "#2563EB";
+        this.hoverColor = "#60A5FA";
+        this.relationshipColor = "#F97316";
+        this.boundaryFill = "#EFF6FF";
+        this.boundaryBorder = "#93C5FD";
+        this.summaryFill = "#FEF3C7";
+        this.summaryText = "#92400E";
+        this.summaryBorder = "#F59E0B";
+        this.rainbowBranches = true;
+        this.defaultLineStyle = MindLineStyle.Bezier;
+        this.branchPalette = new List<string>();
+    }
+
+    public string BranchColorAt(int index) {
+        if (this.branchPalette == null || this.branchPalette.Count == 0) {
+            return this.lineColor;
+        }
+        int idx = index;
+        if (idx < 0) { idx = 0 - idx; }
+        return this.branchPalette[idx % this.branchPalette.Count];
+    }
+
+    public static List<MindTheme> BuiltinThemes() {
+        List<MindTheme> list = new List<MindTheme>();
+        list.Add(MindTheme.ClassicLight());
+        list.Add(MindTheme.BusinessBlue());
+        list.Add(MindTheme.RainbowFresh());
+        list.Add(MindTheme.MidnightDark());
+        list.Add(MindTheme.MinimalInk());
+        list.Add(MindTheme.ForestMint());
+        return list;
+    }
+
+    public static MindTheme ById(string themeId) {
+        if (themeId == null || themeId.Length == 0) {
+            return MindTheme.ClassicLight();
+        }
+        string k = themeId.ToLower();
+        List<MindTheme> all = MindTheme.BuiltinThemes();
+        for (int i = 0; i < all.Count; i = i + 1) {
+            if (all[i].id == k) { return all[i]; }
+        }
+        return MindTheme.ClassicLight();
+    }
+
+    public static MindTheme ClassicLight() {
+        MindTheme t = new MindTheme();
+        t.id = "classic-light";
+        t.name = "经典彩虹白";
+        t.isDark = false;
+        t.canvasBg = "#F8FAFC";
+        t.gridDotColor = "#E2E8F0";
+        t.rootFill = "#0F172A";
+        t.rootText = "#FFFFFF";
+        t.rootBorder = "#0F172A";
+        t.mainFill = "#FFFFFF";
+        t.mainText = "#0F172A";
+        t.mainBorder = "#CBD5E1";
+        t.subFill = "#FFFFFF";
+        t.subText = "#334155";
+        t.subBorder = "#E2E8F0";
+        t.lineColor = "#64748B";
+        t.selectionColor = "#2563EB";
+        t.rainbowBranches = true;
+        t.branchPalette.Add("#2563EB");
+        t.branchPalette.Add("#0D9488");
+        t.branchPalette.Add("#EA580C");
+        t.branchPalette.Add("#7C3AED");
+        t.branchPalette.Add("#DB2777");
+        t.branchPalette.Add("#059669");
+        t.branchPalette.Add("#D97706");
+        t.branchPalette.Add("#4F46E5");
+        return t;
+    }
+
+    public static MindTheme BusinessBlue() {
+        MindTheme t = new MindTheme();
+        t.id = "business-blue";
+        t.name = "商务深蓝";
+        t.isDark = false;
+        t.canvasBg = "#F4F7FB";
+        t.gridDotColor = "#DBE4F0";
+        t.rootFill = "#1D4ED8";
+        t.rootText = "#FFFFFF";
+        t.rootBorder = "#1E40AF";
+        t.mainFill = "#EFF6FF";
+        t.mainText = "#1E3A8A";
+        t.mainBorder = "#93C5FD";
+        t.subFill = "#FFFFFF";
+        t.subText = "#1E293B";
+        t.subBorder = "#CBD5E1";
+        t.lineColor = "#3B82F6";
+        t.selectionColor = "#1D4ED8";
+        t.rainbowBranches = false;
+        t.branchPalette.Add("#2563EB");
+        t.branchPalette.Add("#3B82F6");
+        t.branchPalette.Add("#0284C7");
+        t.branchPalette.Add("#1D4ED8");
+        return t;
+    }
+
+    public static MindTheme RainbowFresh() {
+        MindTheme t = new MindTheme();
+        t.id = "rainbow-fresh";
+        t.name = "活力彩翼";
+        t.isDark = false;
+        t.canvasBg = "#FFFDF9";
+        t.gridDotColor = "#EFE9DF";
+        t.rootFill = "#FF6B4A";
+        t.rootText = "#FFFFFF";
+        t.rootBorder = "#E85535";
+        t.rootRadius = 18;
+        t.mainFill = "#FFFFFF";
+        t.mainText = "#1F2937";
+        t.mainBorder = "#E5E7EB";
+        t.mainRadius = 14;
+        t.subFill = "#FFFFFF";
+        t.subText = "#374151";
+        t.subBorder = "#F3F4F6";
+        t.subRadius = 10;
+        t.lineColor = "#9CA3AF";
+        t.selectionColor = "#EC4899";
+        t.rainbowBranches = true;
+        t.defaultLineStyle = MindLineStyle.CurvedTapered;
+        t.branchPalette.Add("#F43F5E");
+        t.branchPalette.Add("#F59E0B");
+        t.branchPalette.Add("#10B981");
+        t.branchPalette.Add("#06B6D4");
+        t.branchPalette.Add("#6366F1");
+        t.branchPalette.Add("#EC4899");
+        return t;
+    }
+
+    public static MindTheme MidnightDark() {
+        MindTheme t = new MindTheme();
+        t.id = "midnight-dark";
+        t.name = "暗夜极客";
+        t.isDark = true;
+        t.canvasBg = "#0F172A";
+        t.gridDotColor = "#1E293B";
+        t.rootFill = "#38BDF8";
+        t.rootText = "#0F172A";
+        t.rootBorder = "#7DD3FC";
+        t.mainFill = "#1E293B";
+        t.mainText = "#F1F5F9";
+        t.mainBorder = "#334155";
+        t.subFill = "#162033";
+        t.subText = "#CBD5E1";
+        t.subBorder = "#273549";
+        t.lineColor = "#475569";
+        t.selectionColor = "#38BDF8";
+        t.hoverColor = "#7DD3FC";
+        t.relationshipColor = "#FB923C";
+        t.boundaryFill = "#1E293B";
+        t.boundaryBorder = "#38BDF8";
+        t.summaryFill = "#422006";
+        t.summaryText = "#FDE68A";
+        t.summaryBorder = "#F59E0B";
+        t.rainbowBranches = true;
+        t.branchPalette.Add("#38BDF8");
+        t.branchPalette.Add("#34D399");
+        t.branchPalette.Add("#FB923C");
+        t.branchPalette.Add("#A78BFA");
+        t.branchPalette.Add("#F472B6");
+        t.branchPalette.Add("#FBBF24");
+        return t;
+    }
+
+    public static MindTheme MinimalInk() {
+        MindTheme t = new MindTheme();
+        t.id = "minimal-ink";
+        t.name = "极简水墨";
+        t.isDark = false;
+        t.canvasBg = "#FFFFFF";
+        t.gridDotColor = "#F1F5F9";
+        t.rootFill = "#111827";
+        t.rootText = "#FFFFFF";
+        t.rootBorder = "#111827";
+        t.rootRadius = 4;
+        t.mainFill = "#F9FAFB";
+        t.mainText = "#111827";
+        t.mainBorder = "#374151";
+        t.mainRadius = 4;
+        t.subFill = "#FFFFFF";
+        t.subText = "#374151";
+        t.subBorder = "#D1D5DB";
+        t.subRadius = 3;
+        t.lineColor = "#4B5563";
+        t.selectionColor = "#111827";
+        t.rainbowBranches = false;
+        t.defaultLineStyle = MindLineStyle.RoundedElbow;
+        t.branchPalette.Add("#374151");
+        return t;
+    }
+
+    public static MindTheme ForestMint() {
+        MindTheme t = new MindTheme();
+        t.id = "forest-mint";
+        t.name = "森系薄荷";
+        t.isDark = false;
+        t.canvasBg = "#F2FBF7";
+        t.gridDotColor = "#D1FAE5";
+        t.rootFill = "#065F46";
+        t.rootText = "#FFFFFF";
+        t.rootBorder = "#064E3B";
+        t.mainFill = "#ECFDF5";
+        t.mainText = "#065F46";
+        t.mainBorder = "#6EE7B7";
+        t.subFill = "#FFFFFF";
+        t.subText = "#1F2937";
+        t.subBorder = "#A7F3D0";
+        t.lineColor = "#10B981";
+        t.selectionColor = "#059669";
+        t.rainbowBranches = true;
+        t.branchPalette.Add("#059669");
+        t.branchPalette.Add("#0D9488");
+        t.branchPalette.Add("#65A30D");
+        t.branchPalette.Add("#0284C7");
+        t.branchPalette.Add("#D97706");
+        return t;
+    }
+
+    // 16 进制颜色串（#RRGGBB / #AARRGGBB）转 ARGB 整数，供 GUI/图像层复用
+    public static int ParseHexArgb(string hex, int fallback) {
+        if (hex == null || hex.Length == 0) { return fallback; }
+        int start = 0;
+        if ((hex[0] & 255) == 35) { start = 1; } // '#'
+        int len = hex.Length - start;
+        if (len != 6 && len != 8) { return fallback; }
+        int val = 0;
+        for (int i = 0; i < len; i = i + 1) {
+            int c = hex[start + i] & 255;
+            int d = 0;
+            if (c >= 48 && c <= 57) { d = c - 48; }
+            else if (c >= 65 && c <= 70) { d = c - 55; }
+            else if (c >= 97 && c <= 102) { d = c - 87; }
+            else { return fallback; }
+            val = (val << 4) | d;
+        }
+        if (len == 6) {
+            return (255 << 24) | val;
+        }
+        return val;
+    }
+}
