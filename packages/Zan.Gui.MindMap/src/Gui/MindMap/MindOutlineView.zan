@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Gui;
 using Gui.Widget;
+using MindMap;
 using MindMap.Models;
 
 namespace Gui.MindMap;
@@ -19,6 +20,8 @@ public class OutlineRow {
     public bool hasNote;
     public bool hasHref;
     public int labelCount;
+    public int taskPercent;
+    public string rollupBadge;
 
     public OutlineRow() {
         this.topicId = "";
@@ -32,6 +35,8 @@ public class OutlineRow {
         this.hasNote = false;
         this.hasHref = false;
         this.labelCount = 0;
+        this.taskPercent = -1;
+        this.rollupBadge = "";
     }
 }
 
@@ -70,6 +75,7 @@ public class MindOutlineView : Control {
     private bool hoverOnChevron;
     private bool syncingFilter;
     private int totalTopicCount;
+    private Dict<string, MindTaskRollup> taskRollups;
     private Action docChangedHandler;
     private Action selChangedHandler;
 
@@ -86,12 +92,19 @@ public class MindOutlineView : Control {
         this.docChangedHandler = null;
         this.selChangedHandler = null;
 
-        this.filterInput = new Input("搜索主题...");
+        this.filterInput = new Input(MindI18n.T("outline.search_ph"));
         this.filterInput.Size = "small";
         this.filterInput.Clearable = true;
         MindOutlineRelay relay = new MindOutlineRelay(this);
         this.filterInput.Change.Add(() => { relay.OnFilterChanged(); });
         this.Add(this.filterInput);
+    }
+
+    public void RefreshLanguage() {
+        if (this.filterInput != null) {
+            this.filterInput.SetProp("placeholder", MindI18n.T("outline.search_ph"));
+        }
+        this.Refresh();
     }
 
     public override Control CreateCloneShell() {
@@ -104,6 +117,10 @@ public class MindOutlineView : Control {
             MindOutlineView copy = (MindOutlineView)target;
             copy.SetFilter(this.filterQuery);
         }
+    }
+
+    public override int InputFocusCapabilities() {
+        return 1;
     }
 
     public override int PointerCursor() {
@@ -198,6 +215,7 @@ public class MindOutlineView : Control {
 
         string qTrim = this.filterQuery != null ? this.filterQuery.Trim() : "";
         string qLower = qTrim.Length > 0 ? qTrim.ToLower() : "";
+        this.taskRollups = MindAnalytics.ComputeTaskRollups(sheet);
 
         this.CollectTopic(sheet.rootTopic, 0, false, rootArgb, fallbackLineArgb, theme, qLower);
 
@@ -222,11 +240,21 @@ public class MindOutlineView : Control {
         this.RequestRedraw();
     }
 
+    private static bool SearchTextMatches(string text, string qLower) {
+        return text != null && text.ToLower().IndexOf(qLower, 0) >= 0;
+    }
+
     private bool SubtreeMatchesQuery(MindTopic topic, string qLower) {
         if (topic == null) { return false; }
         if (qLower == null || qLower.Length == 0) { return true; }
-        string title = topic.title != null ? topic.title : "";
-        if (title.ToLower().IndexOf(qLower, 0) >= 0) { return true; }
+        if (MindOutlineView.SearchTextMatches(topic.title, qLower)
+            || MindOutlineView.SearchTextMatches(topic.note, qLower)
+            || MindOutlineView.SearchTextMatches(topic.href, qLower)) { return true; }
+        if (topic.labels != null) {
+            for (int i = 0; i < topic.labels.Count; i = i + 1) {
+                if (MindOutlineView.SearchTextMatches(topic.labels[i], qLower)) { return true; }
+            }
+        }
         if (topic.children != null) {
             for (int i = 0; i < topic.children.Count; i = i + 1) {
                 if (this.SubtreeMatchesQuery(topic.children[i], qLower)) { return true; }
@@ -251,7 +279,7 @@ public class MindOutlineView : Control {
         int childCount = topic.children != null ? topic.children.Count : 0;
         OutlineRow row = new OutlineRow();
         row.topicId = topic.id != null ? topic.id : "";
-        row.title = (topic.title != null && topic.title.Length > 0) ? topic.title : "未命名主题";
+        row.title = (topic.title != null && topic.title.Length > 0) ? topic.title : MindI18n.T("outline.unnamed");
         row.depth = depth;
         row.hasChildren = childCount > 0;
         row.folded = topic.folded;
@@ -261,6 +289,11 @@ public class MindOutlineView : Control {
         row.hasNote = topic.note != null && topic.note.Length > 0;
         row.hasHref = topic.href != null && topic.href.Length > 0;
         row.labelCount = topic.labels != null ? topic.labels.Count : 0;
+        row.taskPercent = MindAnalytics.TopicTaskPercent(topic);
+        MindTaskRollup tr = null;
+        if (this.taskRollups != null && this.taskRollups.TryGetValue(row.topicId, out tr) && tr != null && tr.totalCount > 0) {
+            row.rollupBadge = tr.BadgeText();
+        }
         this.rows.Add(row);
 
         if (childCount == 0) { return; }
@@ -434,7 +467,81 @@ public class MindOutlineView : Control {
         } else {
             cv.SelectTopic(row.topicId, true);
         }
+        this.Focus();
         e.Handle();
+    }
+
+    public override void OnKeyDown(RoutedEventArgs e) {
+        if (e == null || e.handled || this.IsDisabled()) { return; }
+        MindCanvas cv = this.canvas;
+        if (cv == null || cv.IsEditing() || this.rows.Count == 0) { return; }
+        string selId = cv.SelectedTopicId();
+        int selIdx = -1;
+        for (int i = 0; i < this.rows.Count; i = i + 1) {
+            if (this.rows[i].topicId == selId) { selIdx = i; break; }
+        }
+        if (e.keyCode == 38) { // Up
+            int next = selIdx > 0 ? (selIdx - 1) : 0;
+            cv.SelectTopic(this.rows[next].topicId, true);
+            e.Handle();
+            return;
+        }
+        if (e.keyCode == 40) { // Down
+            int next = (selIdx >= 0 && selIdx + 1 < this.rows.Count) ? (selIdx + 1) : (this.rows.Count - 1);
+            cv.SelectTopic(this.rows[next].topicId, true);
+            e.Handle();
+            return;
+        }
+        if (e.keyCode == 37 && selIdx >= 0) { // Left: collapse or jump parent
+            OutlineRow r = this.rows[selIdx];
+            if (r.hasChildren && !r.folded) {
+                cv.ToggleFoldTopic(r.topicId);
+            } else if (selIdx > 0) {
+                for (int p = selIdx - 1; p >= 0; p = p - 1) {
+                    if (this.rows[p].depth < r.depth) {
+                        cv.SelectTopic(this.rows[p].topicId, true);
+                        break;
+                    }
+                }
+            }
+            e.Handle();
+            return;
+        }
+        if (e.keyCode == 39 && selIdx >= 0) { // Right: expand or jump first child
+            OutlineRow r = this.rows[selIdx];
+            if (r.hasChildren && r.folded) {
+                cv.ToggleFoldTopic(r.topicId);
+            } else if (selIdx + 1 < this.rows.Count && this.rows[selIdx + 1].depth > r.depth) {
+                cv.SelectTopic(this.rows[selIdx + 1].topicId, true);
+            }
+            e.Handle();
+            return;
+        }
+        if (e.keyCode == 9) { // Tab: add child
+            cv.AddChildToSelected();
+            e.Handle();
+            return;
+        }
+        if (e.keyCode == 13) { // Enter: add sibling
+            cv.AddSiblingToSelected();
+            e.Handle();
+            return;
+        }
+        if (e.keyCode == 113 && selIdx >= 0) { // F2: edit inline
+            cv.BeginInlineEdit(this.rows[selIdx].topicId);
+            e.Handle();
+            return;
+        }
+        if (e.keyCode == 32 && selIdx >= 0) { // Space: cycle task status
+            cv.CycleSelectedTaskStatus();
+            e.Handle();
+            return;
+        }
+        if (e.keyCode == 46 || e.keyCode == 8) { // Delete/Backspace
+            cv.DeleteSelected();
+            e.Handle();
+            return;
+        }
     }
 
     public override void OnClick(RoutedEventArgs e) {
@@ -511,7 +618,7 @@ public class MindOutlineView : Control {
         // 2. 顶部标题条 + 主题数徽章
         int titleFs = app.Scale(12);
         int titleY = Canvas.CenterTextY(this.by, headerH, titleFs);
-        c.DrawTextBold(this.bx + padX, titleY, "大纲视图", textPrimary, titleFs);
+        c.DrawTextBold(this.bx + padX, titleY, MindI18n.T("outline.title"), textPrimary, titleFs);
 
         string countStr = Convert.ToString(this.totalTopicCount);
         int badgeFs = app.Scale(10);
@@ -539,7 +646,7 @@ public class MindOutlineView : Control {
         try {
             if (this.rows.Count == 0) {
                 string emptyMsg = (this.filterQuery != null && this.filterQuery.Trim().Length > 0)
-                    ? "无匹配主题" : "暂无主题";
+                    ? MindI18n.T("outline.no_match") : MindI18n.T("outline.empty");
                 int emptyFs = app.Scale(12);
                 c.DrawTextCentered(this.bx, listY, this.bw - 1, Math.Min(listH, app.Scale(96)),
                     emptyMsg, textSecondary, emptyFs);
@@ -611,8 +718,29 @@ public class MindOutlineView : Control {
                     int dy = ry + (rowH - dh) / 2;
                     if (dx > curX + app.Scale(24)) {
                         c.FillRoundRect(dx, dy, dw, dh, app.Scale(4), badgeBg);
-                        c.DrawTextCentered(dx, dy, dw, dh, "自由", textSecondary, pillFs);
+                        c.DrawTextCentered(dx, dy, dw, dh, MindI18n.T("outline.floating_tag"), textSecondary, pillFs);
                         rightCursor = dx - app.Scale(3);
+                    }
+                }
+                if (row.rollupBadge != null && row.rollupBadge.Length > 0) {
+                    int rtw = Canvas.MeasureText(row.rollupBadge, pillFs);
+                    int rw = rtw + app.Scale(8);
+                    int rh = app.Scale(15);
+                    int rx = rightCursor - rw;
+                    int ryBadge = ry + (rowH - rh) / 2;
+                    if (rx > curX + app.Scale(28)) {
+                        c.FillRoundRect(rx, ryBadge, rw, rh, app.Scale(4),
+                            MindCanvasRenderer.WithAlpha((int)0xFF0284C7, isDark ? 64 : 28));
+                        c.DrawTextCentered(rx, ryBadge, rw, rh, row.rollupBadge, (int)0xFF0284C7, pillFs);
+                        rightCursor = rx - app.Scale(3);
+                    }
+                } else if (row.taskPercent >= 0) {
+                    int tr = Math.Max(3, app.Scale(4));
+                    int tx = rightCursor - tr - app.Scale(2);
+                    if (tx > curX + app.Scale(24)) {
+                        int tCol = row.taskPercent >= 100 ? (int)0xFF10B981 : (row.taskPercent > 0 ? (int)0xFF2563EB : (int)0xFF94A3B8);
+                        c.FillCircle(tx, dotCy, tr, tCol);
+                        rightCursor = tx - tr - app.Scale(4);
                     }
                 }
                 if (row.markerCount > 0) {

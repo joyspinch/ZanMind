@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Gui;
 using Gui.Widget;
+using MindMap;
 using MindMap.Models;
 
 namespace Gui.MindMap;
@@ -89,6 +90,22 @@ public class MindInspector : Control {
     private const int HIT_DELETE_TOPIC = 15;
     private const int HIT_TOGGLE_GRID = 16;
     private const int HIT_TOGGLE_MINIMAP = 17;
+    private const int HIT_BRANCH_STRUCT = 18;
+    private const int HIT_FONT_DEC = 19;
+    private const int HIT_FONT_INC = 20;
+    private const int HIT_STRIKE = 21;
+    private const int HIT_LINE_STYLE = 22;
+    private const int HIT_COPY_STYLE = 23;
+    private const int HIT_PASTE_STYLE = 24;
+    private const int HIT_CALLOUT = 25;
+    private const int HIT_FLOATING = 26;
+    private const int HIT_INSERT_IMAGE = 27;
+    private const int HIT_REMOVE_IMAGE = 28;
+    private const int HIT_EDIT_NOTE_FULL = 29;
+    private const int HIT_OPEN_HREF = 30;
+    private const int HIT_LINK_TOPIC = 31;
+    private const int HIT_TOGGLE_ROLLUP = 32;
+    private const int HIT_TOGGLE_SKETCH = 33;
 
     private weak MindCanvas canvas;
     private int scrollY;
@@ -121,12 +138,12 @@ public class MindInspector : Control {
 
         MindInspectorRelay relay = new MindInspectorRelay(this);
 
-        this.labelInput = new Input("添加标签后回车...");
+        this.labelInput = new Input(MindI18n.T("insp.add_label_ph"));
         this.labelInput.Size = "small";
         this.labelInput.Clearable = true;
         this.labelInput.Submit.Add(() => { relay.OnLabelSubmit(); });
 
-        this.noteInput = new Input("输入备注回车保存...");
+        this.noteInput = new Input(MindI18n.T("insp.note_ph"));
         this.noteInput.Size = "small";
         this.noteInput.Clearable = true;
         this.noteInput.Submit.Add(() => { relay.OnNoteCommit(); });
@@ -143,6 +160,12 @@ public class MindInspector : Control {
         this.Add(this.labelInput);
         this.Add(this.noteInput);
         this.Add(this.hrefInput);
+    }
+
+    public void RefreshLanguage() {
+        if (this.labelInput != null) { this.labelInput.SetProp("placeholder", MindI18n.T("insp.add_label_ph")); }
+        if (this.noteInput != null) { this.noteInput.SetProp("placeholder", MindI18n.T("insp.note_ph")); }
+        this.Refresh();
     }
 
     public override Control CreateCloneShell() {
@@ -414,6 +437,38 @@ public class MindInspector : Control {
             cv.ToggleGrid();
         } else if (hit.kind == MindInspector.HIT_TOGGLE_MINIMAP) {
             cv.ToggleMinimap();
+        } else if (hit.kind == MindInspector.HIT_BRANCH_STRUCT) {
+            cv.SetSelectedBranchStructure(hit.intVal);
+        } else if (hit.kind == MindInspector.HIT_FONT_DEC) {
+            cv.AdjustSelectedFontSize(-2);
+        } else if (hit.kind == MindInspector.HIT_FONT_INC) {
+            cv.AdjustSelectedFontSize(2);
+        } else if (hit.kind == MindInspector.HIT_STRIKE) {
+            cv.ToggleSelectedStrikeThrough();
+        } else if (hit.kind == MindInspector.HIT_LINE_STYLE) {
+            cv.SetSelectedLineStyle(hit.intVal);
+        } else if (hit.kind == MindInspector.HIT_COPY_STYLE) {
+            cv.CopySelectedStyle();
+        } else if (hit.kind == MindInspector.HIT_PASTE_STYLE) {
+            cv.PasteStyleToSelected();
+        } else if (hit.kind == MindInspector.HIT_CALLOUT) {
+            cv.AddOrEditCalloutForSelected();
+        } else if (hit.kind == MindInspector.HIT_FLOATING) {
+            cv.AddFloatingTopic();
+        } else if (hit.kind == MindInspector.HIT_INSERT_IMAGE) {
+            cv.ImageRequested.Raise(cv);
+        } else if (hit.kind == MindInspector.HIT_REMOVE_IMAGE) {
+            cv.RemoveSelectedImage();
+        } else if (hit.kind == MindInspector.HIT_EDIT_NOTE_FULL) {
+            cv.NoteRequested.Raise(cv);
+        } else if (hit.kind == MindInspector.HIT_OPEN_HREF) {
+            cv.OpenSelectedHref();
+        } else if (hit.kind == MindInspector.HIT_LINK_TOPIC) {
+            cv.TopicLinkRequested.Raise(cv);
+        } else if (hit.kind == MindInspector.HIT_TOGGLE_ROLLUP) {
+            cv.ToggleRollupBadges();
+        } else if (hit.kind == MindInspector.HIT_TOGGLE_SKETCH) {
+            cv.ToggleSketchyMode();
         }
         this.Invalidate();
         this.RequestRedraw();
@@ -546,7 +601,7 @@ public class MindInspector : Control {
             // Section 1: 导图结构 (2 列 x 3 行)
             // =========================================================================
             if (paint && c != null) {
-                c.DrawTextBold(innerX, curY, "导图结构", textSecondary, secTitleFs);
+                c.DrawTextBold(innerX, curY, MindI18n.T("insp.structure"), textSecondary, secTitleFs);
             }
             curY = curY + this.Sc(app, 20);
 
@@ -556,12 +611,12 @@ public class MindInspector : Control {
 
             for (int si = 0; si < 6; si = si + 1) {
                 int stCode = si + 1;
-                string stName = "思维导图";
-                if (stCode == 2) { stName = "右侧逻辑"; }
-                else if (stCode == 3) { stName = "左侧逻辑"; }
-                else if (stCode == 4) { stName = "组织架构"; }
-                else if (stCode == 5) { stName = "时间轴"; }
-                else if (stCode == 6) { stName = "鱼骨图"; }
+                string stName = MindI18n.T("struct.short.mindmap");
+                if (stCode == 2) { stName = MindI18n.T("struct.short.logic_right"); }
+                else if (stCode == 3) { stName = MindI18n.T("struct.short.logic_left"); }
+                else if (stCode == 4) { stName = MindI18n.T("struct.short.org_down"); }
+                else if (stCode == 5) { stName = MindI18n.T("struct.short.timeline"); }
+                else if (stCode == 6) { stName = MindI18n.T("struct.short.fishbone"); }
 
                 int col = si % 2;
                 int row = si / 2;
@@ -601,7 +656,7 @@ public class MindInspector : Control {
             // Section 2: 商业主题 (2 列 x 3 行)
             // =========================================================================
             if (paint && c != null) {
-                c.DrawTextBold(innerX, curY, "商业主题", textSecondary, secTitleFs);
+                c.DrawTextBold(innerX, curY, MindI18n.T("insp.themes"), textSecondary, secTitleFs);
             }
             curY = curY + this.Sc(app, 20);
 
@@ -647,7 +702,7 @@ public class MindInspector : Control {
 
                     int tx = pvX + pvW + this.Sc(app, 7);
                     int maxTw = rx + themeColW - tx - gap4;
-                    string fit = Ellipsis.Fit(th.name, maxTw, smallFs);
+                    string fit = Ellipsis.Fit(th.DisplayName(), maxTw, smallFs);
                     int ty = Canvas.CenterTextY(ry, themeCardH, smallFs);
                     c.DrawText(tx, ty, fit, active ? accentArgb : textPrimary, smallFs);
                 }
@@ -664,9 +719,9 @@ public class MindInspector : Control {
             // Section 3: 节点样式
             // =========================================================================
             if (paint && c != null) {
-                c.DrawTextBold(innerX, curY, "节点样式", textSecondary, secTitleFs);
+                c.DrawTextBold(innerX, curY, MindI18n.T("insp.node_style"), textSecondary, secTitleFs);
                 if (topic != null) {
-                    string selName = (topic.title != null && topic.title.Length > 0) ? topic.title : "未命名";
+                    string selName = (topic.title != null && topic.title.Length > 0) ? topic.title : MindI18n.T("outline.unnamed");
                     string tag = Ellipsis.Fit(selName, innerW / 2, smallFs);
                     int tagW = Canvas.MeasureText(tag, smallFs);
                     c.DrawText(innerX + innerW - tagW, curY, tag, accentArgb, smallFs);
@@ -678,11 +733,37 @@ public class MindInspector : Control {
                 int emptyH = this.Sc(app, 44);
                 if (paint && c != null && c.IsRectInClip(innerX, curY, innerW, emptyH)) {
                     c.SurfaceRoundRect(innerX, curY, innerW, emptyH, radius6, cardBg, cardBorder, 1);
-                    c.DrawTextCentered(innerX, curY, innerW, emptyH, "在画布或大纲中选中主题以编辑样式", textSecondary, smallFs);
+                    c.DrawTextCentered(innerX, curY, innerW, emptyH, MindI18n.T("insp.select_hint"), textSecondary, smallFs);
                 }
                 curY = curY + emptyH + gap12;
             } else {
                 MindStyle st = topic.style != null ? topic.style : new MindStyle();
+
+                // 子分支混合结构覆盖（仅对非根节点显示）
+                if (sheet != null && sheet.rootTopic != null && topic.id != sheet.rootTopic.id) {
+                    int bColW = (innerW - gap4 * 3) / 4;
+                    int bRowH = this.Sc(app, 24);
+                    for (int bi = 0; bi < 4; bi = bi + 1) {
+                        int bCode = 0;
+                        string bLabel = MindI18n.T("shape.auto");
+                        if (bi == 1) { bCode = (int)MindStructure.LogicRight; bLabel = MindI18n.T("struct.short.logic_right"); }
+                        else if (bi == 2) { bCode = (int)MindStructure.LogicLeft; bLabel = MindI18n.T("struct.short.logic_left"); }
+                        else if (bi == 3) { bCode = (int)MindStructure.OrgChartDown; bLabel = MindI18n.T("struct.short.org_down"); }
+                        int bx = innerX + bi * (bColW + gap4);
+                        int hitIdx = this.hits.Count;
+                        this.hits.Add(new InspectorHit(bx, curY, bColW, bRowH, MindInspector.HIT_BRANCH_STRUCT, bCode, ""));
+                        if (paint && c != null && c.IsRectInClip(bx, curY, bColW, bRowH)) {
+                            bool active = (int)topic.structure == bCode;
+                            bool hovered = hitIdx == this.hoverHitIndex;
+                            c.SurfaceRoundRect(bx, curY, bColW, bRowH, radius6,
+                                active ? activeFill : (hovered ? hoverFill : pillBg),
+                                active ? accentArgb : cardBorder, 1);
+                            string fitLbl = Ellipsis.Fit(bLabel, bColW - 4, smallFs);
+                            c.DrawTextCentered(bx, curY, bColW, bRowH, fitLbl, active ? accentArgb : textPrimary, smallFs);
+                        }
+                    }
+                    curY = curY + bRowH + gap8;
+                }
 
                 // 5 种形状胶囊
                 int shapeGap = gap4;
@@ -692,11 +773,11 @@ public class MindInspector : Control {
 
                 for (int shi = 0; shi < 5; shi = shi + 1) {
                     int shapeCode = 0;
-                    string shapeName = "自动";
-                    if (shi == 1) { shapeCode = (int)MindNodeShape.RoundedRect; shapeName = "圆角"; }
-                    else if (shi == 2) { shapeCode = (int)MindNodeShape.Capsule; shapeName = "胶囊"; }
-                    else if (shi == 3) { shapeCode = (int)MindNodeShape.Underline; shapeName = "下划线"; }
-                    else if (shi == 4) { shapeCode = (int)MindNodeShape.Diamond; shapeName = "菱形"; }
+                    string shapeName = MindI18n.T("shape.auto");
+                    if (shi == 1) { shapeCode = (int)MindNodeShape.RoundedRect; shapeName = MindI18n.T("shape.rounded"); }
+                    else if (shi == 2) { shapeCode = (int)MindNodeShape.Capsule; shapeName = MindI18n.T("shape.capsule"); }
+                    else if (shi == 3) { shapeCode = (int)MindNodeShape.Underline; shapeName = MindI18n.T("shape.underline"); }
+                    else if (shi == 4) { shapeCode = (int)MindNodeShape.Diamond; shapeName = MindI18n.T("shape.diamond"); }
 
                     int sx = innerX + shi * (shapeW + shapeGap);
                     int hitIdx = this.hits.Count;
@@ -708,25 +789,45 @@ public class MindInspector : Control {
                         int fill = active ? activeFill : (hovered ? hoverFill : pillBg);
                         int bdr = active ? accentArgb : cardBorder;
                         c.SurfaceRoundRect(sx, curY, shapeW, shapeH, radius6, fill, bdr, 1);
-                        c.DrawTextCentered(sx, curY, shapeW, shapeH, shapeName, active ? accentArgb : textPrimary, smallFs);
+                        c.DrawTextCentered(sx, curY, shapeW, shapeH, Ellipsis.Fit(shapeName, shapeW - 4, smallFs), active ? accentArgb : textPrimary, smallFs);
+                    }
+                }
+                curY = curY + shapeH + gap4;
+
+                // 5 种连线样式胶囊
+                for (int lsi = 0; lsi < 5; lsi = lsi + 1) {
+                    int lsCode = 0;
+                    string lsName = MindI18n.T("line.auto");
+                    if (lsi == 1) { lsCode = (int)MindLineStyle.Bezier; lsName = MindI18n.T("line.bezier"); }
+                    else if (lsi == 2) { lsCode = (int)MindLineStyle.CurvedTapered; lsName = MindI18n.T("line.tapered"); }
+                    else if (lsi == 3) { lsCode = (int)MindLineStyle.RoundedElbow; lsName = MindI18n.T("line.elbow"); }
+                    else if (lsi == 4) { lsCode = (int)MindLineStyle.Straight; lsName = MindI18n.T("line.straight"); }
+                    int lx = innerX + lsi * (shapeW + shapeGap);
+                    int hitIdx = this.hits.Count;
+                    this.hits.Add(new InspectorHit(lx, curY, shapeW, shapeH, MindInspector.HIT_LINE_STYLE, lsCode, ""));
+                    if (paint && c != null && c.IsRectInClip(lx, curY, shapeW, shapeH)) {
+                        bool active = (int)st.lineStyle == lsCode;
+                        bool hovered = hitIdx == this.hoverHitIndex;
+                        c.SurfaceRoundRect(lx, curY, shapeW, shapeH, radius6,
+                            active ? activeFill : (hovered ? hoverFill : pillBg),
+                            active ? accentArgb : cardBorder, 1);
+                        c.DrawTextCentered(lx, curY, shapeW, shapeH, Ellipsis.Fit(lsName, shapeW - 4, smallFs), active ? accentArgb : textPrimary, smallFs);
                     }
                 }
                 curY = curY + shapeH + gap8;
 
-                // 粗体 / 斜体 / 文字黑白 / 重置背景
+                // B / I / S / A- / A+ / 黑字 / 白字 / 重置
                 int btnH = this.Sc(app, 26);
-                int bW = this.Sc(app, 30);
+                int bW = this.Sc(app, 26);
                 int bx0 = innerX;
                 int boldIdx = this.hits.Count;
                 this.hits.Add(new InspectorHit(bx0, curY, bW, btnH, MindInspector.HIT_BOLD, 0, ""));
                 if (paint && c != null && c.IsRectInClip(bx0, curY, bW, btnH)) {
                     bool active = st.fontBold;
                     bool hovered = boldIdx == this.hoverHitIndex;
-                    int fill = active ? activeFill : (hovered ? hoverFill : pillBg);
-                    c.SurfaceRoundRect(bx0, curY, bW, btnH, radius6, fill, active ? accentArgb : cardBorder, 1);
+                    c.SurfaceRoundRect(bx0, curY, bW, btnH, radius6, active ? activeFill : (hovered ? hoverFill : pillBg), active ? accentArgb : cardBorder, 1);
                     int tw = Canvas.MeasureText("B", itemFs);
-                    c.DrawTextBold(bx0 + (bW - tw) / 2, Canvas.CenterTextY(curY, btnH, itemFs),
-                        "B", active ? accentArgb : textPrimary, itemFs);
+                    c.DrawTextBold(bx0 + (bW - tw) / 2, Canvas.CenterTextY(curY, btnH, itemFs), "B", active ? accentArgb : textPrimary, itemFs);
                 }
 
                 int ix0 = bx0 + bW + gap4;
@@ -735,62 +836,105 @@ public class MindInspector : Control {
                 if (paint && c != null && c.IsRectInClip(ix0, curY, bW, btnH)) {
                     bool active = st.fontItalic;
                     bool hovered = italicIdx == this.hoverHitIndex;
-                    int fill = active ? activeFill : (hovered ? hoverFill : pillBg);
-                    c.SurfaceRoundRect(ix0, curY, bW, btnH, radius6, fill, active ? accentArgb : cardBorder, 1);
+                    c.SurfaceRoundRect(ix0, curY, bW, btnH, radius6, active ? activeFill : (hovered ? hoverFill : pillBg), active ? accentArgb : cardBorder, 1);
                     c.DrawTextCentered(ix0, curY, bW, btnH, "I", active ? accentArgb : textPrimary, itemFs);
                 }
 
-                int tcW = this.Sc(app, 38);
-                int tc1X = ix0 + bW + gap8;
-                int tc1Idx = this.hits.Count;
-                this.hits.Add(new InspectorHit(tc1X, curY, tcW, btnH, MindInspector.HIT_TEXT_COLOR, 0, "#0F172A"));
-                if (paint && c != null && c.IsRectInClip(tc1X, curY, tcW, btnH)) {
-                    bool active = MindInspector.EqualsIgnoreCase(st.textColor, "#0F172A");
-                    bool hovered = tc1Idx == this.hoverHitIndex;
-                    c.SurfaceRoundRect(tc1X, curY, tcW, btnH, radius6,
-                        active ? activeFill : (hovered ? hoverFill : pillBg),
-                        active ? accentArgb : cardBorder, 1);
-                    c.DrawTextCentered(tc1X, curY, tcW, btnH, "黑字", active ? accentArgb : textPrimary, smallFs);
+                int stx0 = ix0 + bW + gap4;
+                int strikeIdx = this.hits.Count;
+                this.hits.Add(new InspectorHit(stx0, curY, bW, btnH, MindInspector.HIT_STRIKE, 0, ""));
+                if (paint && c != null && c.IsRectInClip(stx0, curY, bW, btnH)) {
+                    bool active = st.strikeThrough;
+                    bool hovered = strikeIdx == this.hoverHitIndex;
+                    c.SurfaceRoundRect(stx0, curY, bW, btnH, radius6, active ? activeFill : (hovered ? hoverFill : pillBg), active ? accentArgb : cardBorder, 1);
+                    c.DrawTextCentered(stx0, curY, bW, btnH, "S", active ? accentArgb : textPrimary, itemFs);
                 }
 
-                int tc2X = tc1X + tcW + gap4;
-                int tc2Idx = this.hits.Count;
-                this.hits.Add(new InspectorHit(tc2X, curY, tcW, btnH, MindInspector.HIT_TEXT_COLOR, 0, "#FFFFFF"));
-                if (paint && c != null && c.IsRectInClip(tc2X, curY, tcW, btnH)) {
-                    bool active = MindInspector.EqualsIgnoreCase(st.textColor, "#FFFFFF");
-                    bool hovered = tc2Idx == this.hoverHitIndex;
-                    c.SurfaceRoundRect(tc2X, curY, tcW, btnH, radius6,
-                        active ? activeFill : (hovered ? hoverFill : pillBg),
-                        active ? accentArgb : cardBorder, 1);
-                    c.DrawTextCentered(tc2X, curY, tcW, btnH, "白字", active ? accentArgb : textPrimary, smallFs);
+                int fdX = stx0 + bW + gap4;
+                int fdW = this.Sc(app, 28);
+                int fdIdx = this.hits.Count;
+                this.hits.Add(new InspectorHit(fdX, curY, fdW, btnH, MindInspector.HIT_FONT_DEC, 0, ""));
+                if (paint && c != null && c.IsRectInClip(fdX, curY, fdW, btnH)) {
+                    bool hovered = fdIdx == this.hoverHitIndex;
+                    c.SurfaceRoundRect(fdX, curY, fdW, btnH, radius6, hovered ? hoverFill : pillBg, cardBorder, 1);
+                    c.DrawTextCentered(fdX, curY, fdW, btnH, "A-", textPrimary, smallFs);
                 }
 
-                int resetW = this.Sc(app, 44);
+                int fiX = fdX + fdW + gap4;
+                int fiIdx = this.hits.Count;
+                this.hits.Add(new InspectorHit(fiX, curY, fdW, btnH, MindInspector.HIT_FONT_INC, 0, ""));
+                if (paint && c != null && c.IsRectInClip(fiX, curY, fdW, btnH)) {
+                    bool hovered = fiIdx == this.hoverHitIndex;
+                    c.SurfaceRoundRect(fiX, curY, fdW, btnH, radius6, hovered ? hoverFill : pillBg, cardBorder, 1);
+                    c.DrawTextCentered(fiX, curY, fdW, btnH, "A+", textPrimary, smallFs);
+                }
+
+                int resetW = this.Sc(app, 42);
                 int resetX = innerX + innerW - resetW;
                 int resetIdx = this.hits.Count;
                 this.hits.Add(new InspectorHit(resetX, curY, resetW, btnH, MindInspector.HIT_FILL, 0, ""));
                 if (paint && c != null && c.IsRectInClip(resetX, curY, resetW, btnH)) {
                     bool hovered = resetIdx == this.hoverHitIndex;
-                    c.SurfaceRoundRect(resetX, curY, resetW, btnH, radius6,
-                        hovered ? hoverFill : pillBg, cardBorder, 1);
-                    c.DrawTextCentered(resetX, curY, resetW, btnH, "重置", textSecondary, smallFs);
+                    c.SurfaceRoundRect(resetX, curY, resetW, btnH, radius6, hovered ? hoverFill : pillBg, cardBorder, 1);
+                    c.DrawTextCentered(resetX, curY, resetW, btnH, Ellipsis.Fit(MindI18n.T("insp.reset"), resetW - 4, smallFs), textSecondary, smallFs);
+                }
+                curY = curY + btnH + gap4;
+
+                // 第二行：黑字 / 白字 / 格式刷（复制样式 / 粘贴样式）
+                int row2W = (innerW - gap4 * 3) / 4;
+                int tc1Idx = this.hits.Count;
+                this.hits.Add(new InspectorHit(innerX, curY, row2W, btnH, MindInspector.HIT_TEXT_COLOR, 0, "#0F172A"));
+                if (paint && c != null && c.IsRectInClip(innerX, curY, row2W, btnH)) {
+                    bool active = MindInspector.EqualsIgnoreCase(st.textColor, "#0F172A");
+                    bool hovered = tc1Idx == this.hoverHitIndex;
+                    c.SurfaceRoundRect(innerX, curY, row2W, btnH, radius6, active ? activeFill : (hovered ? hoverFill : pillBg), active ? accentArgb : cardBorder, 1);
+                    c.DrawTextCentered(innerX, curY, row2W, btnH, Ellipsis.Fit(MindI18n.T("insp.black_text"), row2W - 4, smallFs), active ? accentArgb : textPrimary, smallFs);
+                }
+                int tc2X = innerX + row2W + gap4;
+                int tc2Idx = this.hits.Count;
+                this.hits.Add(new InspectorHit(tc2X, curY, row2W, btnH, MindInspector.HIT_TEXT_COLOR, 0, "#FFFFFF"));
+                if (paint && c != null && c.IsRectInClip(tc2X, curY, row2W, btnH)) {
+                    bool active = MindInspector.EqualsIgnoreCase(st.textColor, "#FFFFFF");
+                    bool hovered = tc2Idx == this.hoverHitIndex;
+                    c.SurfaceRoundRect(tc2X, curY, row2W, btnH, radius6, active ? activeFill : (hovered ? hoverFill : pillBg), active ? accentArgb : cardBorder, 1);
+                    c.DrawTextCentered(tc2X, curY, row2W, btnH, Ellipsis.Fit(MindI18n.T("insp.white_text"), row2W - 4, smallFs), active ? accentArgb : textPrimary, smallFs);
+                }
+                int cpX = tc2X + row2W + gap4;
+                int cpIdx = this.hits.Count;
+                this.hits.Add(new InspectorHit(cpX, curY, row2W, btnH, MindInspector.HIT_COPY_STYLE, 0, ""));
+                if (paint && c != null && c.IsRectInClip(cpX, curY, row2W, btnH)) {
+                    bool hovered = cpIdx == this.hoverHitIndex;
+                    c.SurfaceRoundRect(cpX, curY, row2W, btnH, radius6, hovered ? hoverFill : pillBg, cardBorder, 1);
+                    c.DrawTextCentered(cpX, curY, row2W, btnH, Ellipsis.Fit(MindI18n.T("insp.copy_style"), row2W - 4, smallFs), textPrimary, smallFs);
+                }
+                int psX = cpX + row2W + gap4;
+                int psIdx = this.hits.Count;
+                this.hits.Add(new InspectorHit(psX, curY, row2W, btnH, MindInspector.HIT_PASTE_STYLE, 0, ""));
+                if (paint && c != null && c.IsRectInClip(psX, curY, row2W, btnH)) {
+                    bool hasCopy = cv != null && cv.HasCopiedStyle();
+                    bool hovered = psIdx == this.hoverHitIndex;
+                    c.SurfaceRoundRect(psX, curY, row2W, btnH, radius6, hasCopy ? (hovered ? activeFill : cardBg) : pillBg, hasCopy ? accentArgb : cardBorder, 1);
+                    c.DrawTextCentered(psX, curY, row2W, btnH, Ellipsis.Fit(MindI18n.T("insp.paste_style"), row2W - 4, smallFs), hasCopy ? accentArgb : textSecondary, smallFs);
                 }
                 curY = curY + btnH + gap8;
 
-                // 8 个精选填充色板
+                // 12 个精选商业填充色板（两行 6 列）
                 List<string> swatches = new List<string>{
-                    "#2563EB", "#059669", "#EA580C", "#7C3AED",
-                    "#DC2626", "#0891B2", "#F59E0B", "#334155"
+                    "#2563EB", "#059669", "#EA580C", "#7C3AED", "#DC2626", "#0891B2",
+                    "#F59E0B", "#DB2777", "#4F46E5", "#15803D", "#334155", "#FEF3C7"
                 };
                 int swSize = this.Sc(app, 22);
-                int swStep = swatches.Count > 1 ? (innerW - swSize) / (swatches.Count - 1) : swSize;
+                int swCols = 6;
+                int swStep = (innerW - swSize) / (swCols - 1);
                 if (swStep < swSize + 2) { swStep = swSize + 2; }
                 int swR = swSize / 2;
 
                 for (int wi = 0; wi < swatches.Count; wi = wi + 1) {
                     string hex = swatches[wi];
-                    int sx = innerX + wi * swStep;
-                    int sy = curY;
+                    int col = wi % swCols;
+                    int row = wi / swCols;
+                    int sx = innerX + col * swStep;
+                    int sy = curY + row * (swSize + gap4);
                     int hitIdx = this.hits.Count;
                     this.hits.Add(new InspectorHit(sx, sy, swSize, swSize, MindInspector.HIT_FILL, 0, hex));
 
@@ -808,7 +952,7 @@ public class MindInspector : Control {
                         }
                     }
                 }
-                curY = curY + swSize + gap12;
+                curY = curY + 2 * swSize + gap4 + gap12;
 
                 if (paint && c != null) {
                     c.FillRect(innerX, curY, innerW, 1, borderArgb);
@@ -816,16 +960,17 @@ public class MindInspector : Control {
                 curY = curY + gap12;
 
                 // =========================================================================
-                // Section 4: 标记与标签
+                // Section 4: 标记与标签（含任务进度与优先级 14 种标记）
                 // =========================================================================
                 if (paint && c != null) {
-                    c.DrawTextBold(innerX, curY, "标记与标签", textSecondary, secTitleFs);
+                    c.DrawTextBold(innerX, curY, MindI18n.T("insp.markers_labels"), textSecondary, secTitleFs);
                 }
                 curY = curY + this.Sc(app, 20);
 
                 List<string> markers = new List<string>{
                     "priority-1", "priority-2", "priority-3", "priority-4", "priority-5",
-                    "task-done", "star-yellow", "flag-red", "symbol-warn"
+                    "task-0", "task-25", "task-50", "task-75", "task-done",
+                    "star-yellow", "flag-red", "symbol-warn", "symbol-question"
                 };
                 int mkSize = this.Sc(app, 22);
                 int mkGap = this.Sc(app, 5);
@@ -904,10 +1049,10 @@ public class MindInspector : Control {
                 curY = curY + gap12;
 
                 // =========================================================================
-                // Section 5: 结构与批注
+                // Section 5: 结构与媒体
                 // =========================================================================
                 if (paint && c != null) {
-                    c.DrawTextBold(innerX, curY, "结构与批注", textSecondary, secTitleFs);
+                    c.DrawTextBold(innerX, curY, MindI18n.T("insp.structure_notes"), textSecondary, secTitleFs);
                 }
                 curY = curY + this.Sc(app, 20);
 
@@ -918,10 +1063,10 @@ public class MindInspector : Control {
 
                 for (int ai = 0; ai < 3; ai = ai + 1) {
                     int kind = MindInspector.HIT_BOUNDARY;
-                    string actName = "外框";
+                    string actName = MindI18n.T("tb.boundary");
                     bool active = false;
-                    if (ai == 1) { kind = MindInspector.HIT_SUMMARY; actName = "概要"; }
-                    else if (ai == 2) { kind = MindInspector.HIT_LINK; actName = linkOn ? "连线中..." : "联系"; active = linkOn; }
+                    if (ai == 1) { kind = MindInspector.HIT_SUMMARY; actName = MindI18n.T("tb.summary"); }
+                    else if (ai == 2) { kind = MindInspector.HIT_LINK; actName = linkOn ? MindI18n.T("insp.linking") : MindI18n.T("tb.relationship"); active = linkOn; }
 
                     int ax = innerX + ai * (actW + gap4);
                     int hitIdx = this.hits.Count;
@@ -932,7 +1077,29 @@ public class MindInspector : Control {
                         int fill = active ? activeFill : (hovered ? hoverFill : cardBg);
                         int bdr = active ? accentArgb : cardBorder;
                         c.SurfaceRoundRect(ax, curY, actW, actH, radius6, fill, bdr, 1);
-                        c.DrawTextCentered(ax, curY, actW, actH, actName, active ? accentArgb : textPrimary, smallFs);
+                        c.DrawTextCentered(ax, curY, actW, actH, Ellipsis.Fit(actName, actW - 4, smallFs), active ? accentArgb : textPrimary, smallFs);
+                    }
+                }
+                curY = curY + actH + gap4;
+
+                // 标注气泡 / 自由主题 / 图片（有图时支持移除）
+                bool hasImg = topic.image != null && topic.image.src != null && topic.image.src.Length > 0;
+                for (int mi2 = 0; mi2 < 3; mi2 = mi2 + 1) {
+                    int kind = MindInspector.HIT_CALLOUT;
+                    string mName = MindI18n.T("insp.callout_btn");
+                    if (mi2 == 1) { kind = MindInspector.HIT_FLOATING; mName = MindI18n.T("insp.floating_btn"); }
+                    else if (mi2 == 2) {
+                        kind = hasImg ? MindInspector.HIT_REMOVE_IMAGE : MindInspector.HIT_INSERT_IMAGE;
+                        mName = hasImg ? MindI18n.T("insp.remove_image") : MindI18n.T("insp.insert_image");
+                    }
+                    int mx = innerX + mi2 * (actW + gap4);
+                    int hitIdx = this.hits.Count;
+                    this.hits.Add(new InspectorHit(mx, curY, actW, actH, kind, 0, ""));
+                    if (paint && c != null && c.IsRectInClip(mx, curY, actW, actH)) {
+                        bool hovered = hitIdx == this.hoverHitIndex;
+                        c.SurfaceRoundRect(mx, curY, actW, actH, radius6, hovered ? hoverFill : cardBg, cardBorder, 1);
+                        int tCol = (mi2 == 2 && hasImg) ? (int)0xFFEF4444 : textPrimary;
+                        c.DrawTextCentered(mx, curY, actW, actH, Ellipsis.Fit(mName, actW - 4, smallFs), tCol, smallFs);
                     }
                 }
                 curY = curY + actH + gap4;
@@ -940,9 +1107,9 @@ public class MindInspector : Control {
                 // +子主题 / +同级 / 删除
                 for (int qi = 0; qi < 3; qi = qi + 1) {
                     int kind = MindInspector.HIT_ADD_CHILD;
-                    string qName = "+ 子主题";
-                    if (qi == 1) { kind = MindInspector.HIT_ADD_SIBLING; qName = "+ 同级"; }
-                    else if (qi == 2) { kind = MindInspector.HIT_DELETE_TOPIC; qName = "删除"; }
+                    string qName = MindI18n.T("insp.add_child_btn");
+                    if (qi == 1) { kind = MindInspector.HIT_ADD_SIBLING; qName = MindI18n.T("insp.add_sibling_btn"); }
+                    else if (qi == 2) { kind = MindInspector.HIT_DELETE_TOPIC; qName = MindI18n.T("insp.delete_btn"); }
 
                     int qx = innerX + qi * (actW + gap4);
                     int hitIdx = this.hits.Count;
@@ -953,27 +1120,48 @@ public class MindInspector : Control {
                         int fill = hovered ? hoverFill : pillBg;
                         int tCol = qi == 2 ? (int)0xFFEF4444 : textPrimary;
                         c.SurfaceRoundRect(qx, curY, actW, actH, radius6, fill, cardBorder, 1);
-                        c.DrawTextCentered(qx, curY, actW, actH, qName, tCol, smallFs);
+                        c.DrawTextCentered(qx, curY, actW, actH, Ellipsis.Fit(qName, actW - 4, smallFs), tCol, smallFs);
                     }
                 }
                 curY = curY + actH + gap12;
 
-                // 备注输入框
+                // 备注输入框 + 多行编辑按钮
+                int linkBtnW = this.Sc(app, 58);
+                int linkBtnH = this.Sc(app, 18);
+                int noteFullIdx = this.hits.Count;
+                this.hits.Add(new InspectorHit(innerX + innerW - linkBtnW, curY - 2, linkBtnW, linkBtnH, MindInspector.HIT_EDIT_NOTE_FULL, 0, ""));
                 if (paint && c != null && curY >= bodyY - this.Sc(app, 16) && curY < this.by + this.bh) {
-                    c.DrawText(innerX, curY, "备注", textSecondary, smallFs);
+                    c.DrawText(innerX, curY, MindI18n.T("insp.note"), textSecondary, smallFs);
+                    bool hovered = noteFullIdx == this.hoverHitIndex;
+                    c.DrawTextCentered(innerX + innerW - linkBtnW, curY - 2, linkBtnW, linkBtnH,
+                        Ellipsis.Fit(MindI18n.T("insp.edit_note_full"), linkBtnW, smallFs), hovered ? textPrimary : accentArgb, smallFs);
                 }
-                curY = curY + this.Sc(app, 16);
+                curY = curY + this.Sc(app, 18);
                 noteInX = innerX;
                 noteInY = curY;
                 noteInW = innerW;
                 noteInH = this.Sc(app, 26);
                 curY = curY + noteInH + gap8;
 
-                // 超链接输入框
+                // 超链接输入框 + 内部双链 / 打开按钮
+                int openHrefIdx = this.hits.Count;
+                this.hits.Add(new InspectorHit(innerX + innerW - linkBtnW, curY - 2, linkBtnW, linkBtnH, MindInspector.HIT_OPEN_HREF, 0, ""));
+                int linkTopicIdx = this.hits.Count;
+                int topicLinkX = innerX + innerW - linkBtnW * 2 - gap4;
+                this.hits.Add(new InspectorHit(topicLinkX, curY - 2, linkBtnW, linkBtnH, MindInspector.HIT_LINK_TOPIC, 0, ""));
                 if (paint && c != null && curY >= bodyY - this.Sc(app, 16) && curY < this.by + this.bh) {
-                    c.DrawText(innerX, curY, "超链接", textSecondary, smallFs);
+                    c.DrawText(innerX, curY, MindI18n.T("insp.href"), textSecondary, smallFs);
+                    bool hoveredLink = linkTopicIdx == this.hoverHitIndex;
+                    c.DrawTextCentered(topicLinkX, curY - 2, linkBtnW, linkBtnH,
+                        Ellipsis.Fit(MindI18n.T("insp.link_topic"), linkBtnW, smallFs), hoveredLink ? textPrimary : accentArgb, smallFs);
+                    bool hasHref = topic.href != null && topic.href.Length > 0;
+                    if (hasHref) {
+                        bool hovered = openHrefIdx == this.hoverHitIndex;
+                        c.DrawTextCentered(innerX + innerW - linkBtnW, curY - 2, linkBtnW, linkBtnH,
+                            Ellipsis.Fit(MindI18n.T("insp.open_href"), linkBtnW, smallFs), hovered ? textPrimary : accentArgb, smallFs);
+                    }
                 }
-                curY = curY + this.Sc(app, 16);
+                curY = curY + this.Sc(app, 18);
                 hrefInX = innerX;
                 hrefInY = curY;
                 hrefInW = innerW;
@@ -995,7 +1183,7 @@ public class MindInspector : Control {
                     gridOn ? activeFill : (hovered ? hoverFill : pillBg),
                     gridOn ? accentArgb : cardBorder, 1);
                 c.DrawTextCentered(innerX, curY, viewBtnW, viewBtnH,
-                    gridOn ? "网格：开" : "网格：关", gridOn ? accentArgb : textSecondary, smallFs);
+                    gridOn ? MindI18n.T("insp.grid_on") : MindI18n.T("insp.grid_off"), gridOn ? accentArgb : textSecondary, smallFs);
             }
 
             int mX = innerX + viewBtnW + gap8;
@@ -1007,7 +1195,35 @@ public class MindInspector : Control {
                     miniOn ? activeFill : (hovered ? hoverFill : pillBg),
                     miniOn ? accentArgb : cardBorder, 1);
                 c.DrawTextCentered(mX, curY, viewBtnW, viewBtnH,
-                    miniOn ? "小地图：开" : "小地图：关", miniOn ? accentArgb : textSecondary, smallFs);
+                    miniOn ? MindI18n.T("insp.minimap_on") : MindI18n.T("insp.minimap_off"), miniOn ? accentArgb : textSecondary, smallFs);
+            }
+            curY = curY + viewBtnH + gap8;
+
+            // 画布视觉增强开关（任务/数值汇总徽标 / 手绘风）
+            bool rollupOn = cv != null && cv.ShowRollupBadges();
+            bool sketchOn = cv != null && cv.SketchyMode();
+            int rIdx = this.hits.Count;
+            this.hits.Add(new InspectorHit(innerX, curY, viewBtnW, viewBtnH, MindInspector.HIT_TOGGLE_ROLLUP, 0, ""));
+            if (paint && c != null && c.IsRectInClip(innerX, curY, viewBtnW, viewBtnH)) {
+                bool hovered = rIdx == this.hoverHitIndex;
+                c.SurfaceRoundRect(innerX, curY, viewBtnW, viewBtnH, radius6,
+                    rollupOn ? activeFill : (hovered ? hoverFill : pillBg),
+                    rollupOn ? accentArgb : cardBorder, 1);
+                c.DrawTextCentered(innerX, curY, viewBtnW, viewBtnH,
+                    Ellipsis.Fit(rollupOn ? MindI18n.T("insp.rollup_on") : MindI18n.T("insp.rollup_off"), viewBtnW - 6, smallFs),
+                    rollupOn ? accentArgb : textSecondary, smallFs);
+            }
+
+            int skIdx = this.hits.Count;
+            this.hits.Add(new InspectorHit(mX, curY, viewBtnW, viewBtnH, MindInspector.HIT_TOGGLE_SKETCH, 0, ""));
+            if (paint && c != null && c.IsRectInClip(mX, curY, viewBtnW, viewBtnH)) {
+                bool hovered = skIdx == this.hoverHitIndex;
+                c.SurfaceRoundRect(mX, curY, viewBtnW, viewBtnH, radius6,
+                    sketchOn ? activeFill : (hovered ? hoverFill : pillBg),
+                    sketchOn ? accentArgb : cardBorder, 1);
+                c.DrawTextCentered(mX, curY, viewBtnW, viewBtnH,
+                    Ellipsis.Fit(sketchOn ? MindI18n.T("insp.sketch_on") : MindI18n.T("insp.sketch_off"), viewBtnW - 6, smallFs),
+                    sketchOn ? accentArgb : textSecondary, smallFs);
             }
             curY = curY + viewBtnH + this.Sc(app, 16);
 
@@ -1059,9 +1275,9 @@ public class MindInspector : Control {
 
             int titleFs = this.Sc(app, 12);
             int titleY = Canvas.CenterTextY(this.by, headerH, titleFs);
-            c.DrawTextBold(this.bx + padX, titleY, "检查器", textPrimary, titleFs);
+            c.DrawTextBold(this.bx + padX, titleY, MindI18n.T("insp.title"), textPrimary, titleFs);
 
-            string modeBadge = topic != null ? "节点属性" : "画布设置";
+            string modeBadge = topic != null ? MindI18n.T("insp.mode_topic") : MindI18n.T("insp.mode_sheet");
             int mbW = Canvas.MeasureText(modeBadge, smallFs) + this.Sc(app, 12);
             int mbH = this.Sc(app, 18);
             int mbX = this.bx + this.bw - padX - mbW;

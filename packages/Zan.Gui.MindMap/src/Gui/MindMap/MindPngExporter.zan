@@ -16,6 +16,37 @@ public class MindPngExporter {
         string path,
         double scale
     ) {
+        return MindPngExporter.ExportSheetImage(sheet, layout, null, path, scale, false, "A4", false);
+    }
+
+    public static bool ExportSheetToPngWithWorkbook(
+        MindSheet sheet,
+        MindLayoutResult layout,
+        MindWorkbook wb,
+        string path,
+        double scale
+    ) {
+        return MindPngExporter.ExportSheetImage(sheet, layout, wb, path, scale, false, "A4", false);
+    }
+
+    public static bool ExportSheetToPdf(MindSheet sheet, MindLayoutResult layout, string path, double scale) {
+        return MindPngExporter.ExportSheetImage(sheet, layout, null, path, scale, true, "A4", false);
+    }
+
+    public static bool ExportSheetToPdfWithOptions(
+        MindSheet sheet,
+        MindLayoutResult layout,
+        MindWorkbook wb,
+        string path,
+        double scale,
+        string paper,
+        bool tiledPoster
+    ) {
+        return MindPngExporter.ExportSheetImage(sheet, layout, wb, path, scale, true, paper, tiledPoster);
+    }
+
+    private static bool ExportSheetImage(MindSheet sheet, MindLayoutResult layout, MindWorkbook wb,
+        string path, double scale, bool pdf, string paper, bool tiledPoster) {
         if (sheet == null || path == null || path.Length == 0) {
             return false;
         }
@@ -86,6 +117,7 @@ public class MindPngExporter {
             double extraWorldY = (((double)imgH / useScale) - worldH) * 0.5;
 
             MindRenderState st = new MindRenderState();
+            st.workbook = wb;
             st.zoom = useScale;
             st.panX = pad - minX + extraWorldX;
             st.panY = pad - minY + extraWorldY;
@@ -108,6 +140,10 @@ public class MindPngExporter {
             // 校验 ZPX1 魔数
             if ((zpx[0] & 255) != 90 || (zpx[1] & 255) != 80 || (zpx[2] & 255) != 88 || (zpx[3] & 255) != 49) {
                 return false;
+            }
+
+            if (pdf) {
+                return MindImagePdf.SaveWithOptions(path, imgW, imgH, zpx, paper, tiledPoster);
             }
 
             byte[] rgba = new byte[pixelCount * 4];

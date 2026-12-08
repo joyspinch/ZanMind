@@ -1,0 +1,168 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Text;
+
+namespace Gui.MindMap;
+
+// 支持单页自适应与多页海报分页（A4 / A3 / Letter）的高清 PDF 写出器
+internal class MindImagePdf {
+    internal static bool Save(string path, int width, int height, byte[] pixels) {
+        return MindImagePdf.SaveWithOptions(path, width, height, pixels, "A4", false);
+    }
+
+    internal static bool SaveWithOptions(string path, int width, int height, byte[] pixels, string paper, bool tiledPoster) {
+        if (width <= 0 || height <= 0 || pixels == null || pixels.Length < 24 + width * height * 4) {
+            return false;
+        }
+        int baseShort = 595;
+        int baseLong = 842;
+        string p = paper != null ? paper.ToUpper() : "A4";
+        if (p == "A3") { baseShort = 842; baseLong = 1191; }
+        else if (p == "LETTER") { baseShort = 612; baseLong = 792; }
+
+        int pageWidth = width >= height ? baseLong : baseShort;
+        int pageHeight = width >= height ? baseShort : baseLong;
+        int margin = 20;
+        double availW = (double)(pageWidth - margin * 2);
+        double availH = (double)(pageHeight - margin * 2);
+
+        if (!tiledPoster) {
+            byte[] rgb = MindImagePdf.ExtractRgbSubrect(pixels, width, 0, 0, width, height);
+            byte[] image = Deflate.ZlibCompress(rgb, 3);
+            if (image == null || image.Length == 0) { return false; }
+            List<byte[]> imgs = new List<byte[]>();
+            List<int> ws = new List<int>();
+            List<int> hs = new List<int>();
+            imgs.Add(image);
+            ws.Add(width);
+            hs.Add(height);
+            return MindImagePdf.WriteMultiPagePdf(path, pageWidth, pageHeight, margin, imgs, ws, hs, false);
+        }
+
+        // 多页海报分页：每页按 ~150 DPI（1 pt = 2 px）切片，避免大图缩放发虚
+        int tilePxW = Math.Max(400, (int)(availW * 2.0));
+        int tilePxH = Math.Max(300, (int)(availH * 2.0));
+        int cols = (width + tilePxW - 1) / tilePxW;
+        int rows = (height + tilePxH - 1) / tilePxH;
+        if (cols < 1) { cols = 1; }
+        if (rows < 1) { rows = 1; }
+        if (cols > 6) { cols = 6; tilePxW = (width + cols - 1) / cols; }
+        if (rows > 6) { rows = 6; tilePxH = (height + rows - 1) / rows; }
+
+        List<byte[]> tiles = new List<byte[]>();
+        List<int> tileWs = new List<int>();
+        List<int> tileHs = new List<int>();
+
+        for (int r = 0; r < rows; r = r + 1) {
+            int sy = r * tilePxH;
+            int sh = Math.Min(tilePxH, height - sy);
+            if (sh <= 0) { continue; }
+            for (int c = 0; c < cols; c = c + 1) {
+                int sx = c * tilePxW;
+                int sw = Math.Min(tilePxW, width - sx);
+                if (sw <= 0) { continue; }
+                byte[] rgb = MindImagePdf.ExtractRgbSubrect(pixels, width, sx, sy, sw, sh);
+                byte[] compressed = Deflate.ZlibCompress(rgb, 3);
+                if (compressed == null || compressed.Length == 0) { return false; }
+                tiles.Add(compressed);
+                tileWs.Add(sw);
+                tileHs.Add(sh);
+            }
+        }
+        return MindImagePdf.WriteMultiPagePdf(path, pageWidth, pageHeight, margin, tiles, tileWs, tileHs, true);
+    }
+
+    private static byte[] ExtractRgbSubrect(byte[] zpxPixels, int fullWidth, int sx, int sy, int sw, int sh) {
+        byte[] rgb = new byte[sw * sh * 3];
+        int dst = 0;
+        for (int y = 0; y < sh; y = y + 1) {
+            int rowStart = 24 + ((sy + y) * fullWidth + sx) * 4;
+            for (int x = 0; x < sw; x = x + 1) {
+                int src = rowStart + x * 4;
+                rgb[dst] = zpxPixels[src + 2];
+                rgb[dst + 1] = zpxPixels[src + 1];
+                rgb[dst + 2] = zpxPixels[src];
+                dst = dst + 3;
+            }
+        }
+        return rgb;
+    }
+
+    private static bool WriteMultiPagePdf(string path, int pageWidth, int pageHeight, int margin,
+        List<byte[]> images, List<int> imgWs, List<int> imgHs, bool topLeftAlign) {
+        int n = images.Count;
+        if (n <= 0) { return false; }
+
+        // 对象编号：1=Catalog, 2=Pages, 每页占 3 个对象 (Page=3+3i, Image=4+3i, Content=5+3i)
+        int totalObjs = 2 + n * 3;
+        long[] offsets = new long[totalObjs + 1];
+
+        using (MemoryStream pdf = new MemoryStream()) {
+            pdf.Write("%PDF-1.4\n");
+            offsets[1] = pdf.Position();
+            pdf.Write("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+
+            StringBuilder kids = new StringBuilder();
+            for (int i = 0; i < n; i = i + 1) {
+                if (i > 0) { kids.Append(" "); }
+                kids.Append(Convert.ToString(3 + i * 3));
+                kids.Append(" 0 R");
+            }
+            offsets[2] = pdf.Position();
+            pdf.Write("2 0 obj\n<< /Type /Pages /Kids [" + kids.ToString() + "] /Count " + Convert.ToString(n) + " >>\nendobj\n");
+
+            double availW = (double)(pageWidth - margin * 2);
+            double availH = (double)(pageHeight - margin * 2);
+
+            for (int i = 0; i < n; i = i + 1) {
+                int pageObj = 3 + i * 3;
+                int imgObj = 4 + i * 3;
+                int contentObj = 5 + i * 3;
+                int w = imgWs[i];
+                int h = imgHs[i];
+                byte[] img = images[i];
+
+                double scale = Math.Min(availW / (double)w, availH / (double)h);
+                if (topLeftAlign && scale > 0.5) { scale = 0.5; }
+                int drawW = Math.Max(1, (int)((double)w * scale));
+                int drawH = Math.Max(1, (int)((double)h * scale));
+                int drawX = topLeftAlign ? margin : (pageWidth - drawW) / 2;
+                int drawY = topLeftAlign ? (pageHeight - margin - drawH) : (pageHeight - drawH) / 2;
+
+                string stream = "q\n" + Convert.ToString(drawW) + " 0 0 " + Convert.ToString(drawH)
+                    + " " + Convert.ToString(drawX) + " " + Convert.ToString(drawY) + " cm\n/Map Do\nQ\n";
+
+                offsets[pageObj] = pdf.Position();
+                pdf.Write(Convert.ToString(pageObj) + " 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 "
+                    + Convert.ToString(pageWidth) + " " + Convert.ToString(pageHeight)
+                    + "] /Resources << /XObject << /Map " + Convert.ToString(imgObj)
+                    + " 0 R >> >> /Contents " + Convert.ToString(contentObj) + " 0 R >>\nendobj\n");
+
+                offsets[imgObj] = pdf.Position();
+                pdf.Write(Convert.ToString(imgObj) + " 0 obj\n<< /Type /XObject /Subtype /Image /Width "
+                    + Convert.ToString(w) + " /Height " + Convert.ToString(h)
+                    + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length "
+                    + Convert.ToString(img.Length) + " >>\nstream\n");
+                pdf.WriteBytes(img);
+                pdf.Write("\nendstream\nendobj\n");
+
+                offsets[contentObj] = pdf.Position();
+                pdf.Write(Convert.ToString(contentObj) + " 0 obj\n<< /Length "
+                    + Convert.ToString(stream.Length) + " >>\nstream\n" + stream + "endstream\nendobj\n");
+            }
+
+            long xref = pdf.Position();
+            pdf.Write("xref\n0 " + Convert.ToString(totalObjs + 1) + "\n0000000000 65535 f \n");
+            for (int i = 1; i <= totalObjs; i = i + 1) {
+                string off = Convert.ToString(offsets[i]);
+                pdf.Write("0000000000".Substring(off.Length) + off + " 00000 n \n");
+            }
+            pdf.Write("trailer\n<< /Size " + Convert.ToString(totalObjs + 1)
+                + " /Root 1 0 R >>\nstartxref\n" + Convert.ToString(xref) + "\n%%EOF\n");
+            File.WriteAllBytes(path, pdf.ToArray());
+        }
+        return true;
+    }
+}

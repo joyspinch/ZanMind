@@ -1,0 +1,98 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing.Imaging.Codecs;
+using Gui;
+using Gui.Graphics.Vector;
+using MindMap.Models;
+
+namespace Gui.MindMap;
+
+internal class MindCachedImage {
+    public uint[] pixels;
+    public int width;
+    public int height;
+    public int byteLen;
+
+    public MindCachedImage(uint[] pixels, int width, int height, int byteLen) {
+        this.pixels = pixels;
+        this.width = width;
+        this.height = height;
+        this.byteLen = byteLen;
+    }
+}
+
+// 节点内嵌图片解码缓存与抗锯齿圆角渲染器（基于 Zan.Drawing 纯 Zan 解码器 + Paint2D.Image）
+public class MindImageCache {
+    private static Dict<string, MindCachedImage> s_cache = new Dict<string, MindCachedImage>();
+
+    public static void Clear() {
+        MindImageCache.s_cache = new Dict<string, MindCachedImage>();
+    }
+
+    public static bool ProbeImageSize(byte[] data, out int outW, out int outH) {
+        outW = 0;
+        outH = 0;
+        if (data == null || data.Length == 0) { return false; }
+        try {
+            DecodedImage img = ImageDecoder.Decode(data);
+            if (img != null && img.IsValid()) {
+                outW = img.Width;
+                outH = img.Height;
+                return true;
+            }
+        } catch (Exception) { }
+        return false;
+    }
+
+    private static MindCachedImage Resolve(MindWorkbook wb, string src) {
+        if (wb == null || src == null || src.Length == 0) { return null; }
+        string key = src;
+        if (key.StartsWith("xap:")) { key = key.Substring(4); }
+        byte[] raw = wb.GetResource(key);
+        if (raw == null || raw.Length == 0) { return null; }
+
+        MindCachedImage cached = null;
+        if (MindImageCache.s_cache.TryGetValue(key, out cached) && cached != null && cached.byteLen == raw.Length) {
+            return cached;
+        }
+
+        try {
+            DecodedImage decoded = ImageDecoder.Decode(raw);
+            if (decoded == null || !decoded.IsValid()) { return null; }
+            uint[] argb = decoded.ToArgb32();
+            if (argb == null || argb.Length == 0) { return null; }
+            MindCachedImage entry = new MindCachedImage(argb, decoded.Width, decoded.Height, raw.Length);
+            // 简单容量保护：超过 64 张图片时重置缓存避免内存无限增长
+            if (MindImageCache.s_cache.Count >= 64) {
+                MindImageCache.s_cache = new Dict<string, MindCachedImage>();
+            }
+            MindImageCache.s_cache[key] = entry;
+            return entry;
+        } catch (Exception) {
+            return null;
+        }
+    }
+
+    public static bool DrawTopicImage(Canvas c, MindWorkbook wb, string src,
+        double dx, double dy, double dw, double dh, double radius) {
+        if (c == null || dw < 2.0 || dh < 2.0) { return false; }
+        MindCachedImage img = MindImageCache.Resolve(wb, src);
+        if (img == null || img.pixels == null || img.width <= 0 || img.height <= 0) { return false; }
+
+        double r = radius > 0.0 ? radius : 4.0;
+        if (r > dw * 0.5) { r = dw * 0.5; }
+        if (r > dh * 0.5) { r = dh * 0.5; }
+
+        Paint2D paint = Paint2D.Image(
+            img.pixels, img.width, img.height,
+            0.0, 0.0, (double)img.width, (double)img.height,
+            dx, dy, dw, dh, true);
+        c.PushClipRoundRect(dx, dy, dw, dh, r);
+        try {
+            c.FillPath(new Path2D().AddRect(dx, dy, dw, dh), paint);
+        } finally {
+            c.PopClipPath();
+        }
+        return true;
+    }
+}
