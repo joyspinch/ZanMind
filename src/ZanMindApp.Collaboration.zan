@@ -25,7 +25,7 @@ partial class ZanMindApp {
 
         Modal dialog = new Modal("协作演示 · 本机模拟客户端");
         dialog.Width(840);
-        dialog.Content(clients);
+        SetModalBody(dialog, clients);
         dialog.Actions(new List<Control>());
         dialog.Show(ui.GetApp());
     }

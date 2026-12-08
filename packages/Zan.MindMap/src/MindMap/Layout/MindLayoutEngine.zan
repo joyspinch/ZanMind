@@ -1433,7 +1433,7 @@ public class MindLayoutEngine {
             lr.y1 = y1;
             lr.color = rel.lineColor.Length > 0 ? rel.lineColor : theme.relationshipColor;
             lr.dashed = rel.dashed;
-            MindLayoutEngine.SampleCubicBezier(x0, y0, cx1, cy1, cx2, cy2, x1, y1, 16, lr.sampleX, lr.sampleY);
+            MindLayoutEngine.SampleCubicBezier(x0, y0, cx1, cy1, cx2, cy2, x1, y1, 28, lr.sampleX, lr.sampleY);
             result.relationships.Add(lr);
         }
     }
@@ -1519,7 +1519,7 @@ public class MindLayoutEngine {
                 MindLayoutEngine.SampleVerticalRoundedElbow(e.x0, e.y0, e.x1, e.y1, e.sampleX, e.sampleY);
             } else {
                 MindLayoutEngine.SampleCubicBezier(
-                    e.x0, e.y0, e.cx1, e.cy1, e.cx2, e.cy2, e.x1, e.y1, 16, e.sampleX, e.sampleY);
+                    e.x0, e.y0, e.cx1, e.cy1, e.cx2, e.cy2, e.x1, e.y1, 28, e.sampleX, e.sampleY);
             }
         } else {
             e.x0 = side >= 0 ? (parent.x + parent.w) : parent.x;
@@ -1554,7 +1554,7 @@ public class MindLayoutEngine {
                 MindLayoutEngine.SampleHorizontalRoundedElbow(e.x0, e.y0, e.x1, e.y1, e.sampleX, e.sampleY);
             } else {
                 MindLayoutEngine.SampleCubicBezier(
-                    e.x0, e.y0, e.cx1, e.cy1, e.cx2, e.cy2, e.x1, e.y1, 16, e.sampleX, e.sampleY);
+                    e.x0, e.y0, e.cx1, e.cy1, e.cx2, e.cy2, e.x1, e.y1, 28, e.sampleX, e.sampleY);
             }
         }
 

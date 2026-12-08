@@ -88,7 +88,7 @@ partial class ZanMindApp {
 
         Modal dialog = new Modal(MindI18n.T("flt.title"));
         dialog.Width(620);
-        dialog.Content(root);
+        SetModalBody(dialog, root);
 
         Action syncChipStyles = null;
         syncChipStyles = () => {
@@ -265,7 +265,7 @@ partial class ZanMindApp {
 
         Modal dialog = new Modal(MindI18n.T("kanban.title"));
         dialog.Width(860);
-        dialog.Content(root);
+        SetModalBody(dialog, root);
 
         Action rebuildBoard = null;
         rebuildBoard = () => {
@@ -427,7 +427,7 @@ partial class ZanMindApp {
 
         Modal dialog = new Modal(MindI18n.T("link.title"));
         dialog.Width(520);
-        dialog.Content(root);
+        SetModalBody(dialog, root);
 
         Action rebuild = () => {
             for (int i = 0; i < rowBtns.Count; i = i + 1) { rowBtns[i].Click.Clear(); }

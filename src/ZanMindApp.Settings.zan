@@ -263,7 +263,7 @@ partial class ZanMindApp {
 
         Modal dialog = new Modal(MindI18n.T("dlg.settings_title"));
         dialog.Width(540);
-        dialog.Content(root);
+        SetModalBody(dialog, root);
 
         btnZh.Click.Add(() => { SwitchLanguageLive(MindI18n.LangZh); dialog.Hide(); OnOpenSettings(); });
         btnZhTw.Click.Add(() => { SwitchLanguageLive(MindI18n.LangZhTw); dialog.Hide(); OnOpenSettings(); });
@@ -353,7 +353,7 @@ partial class ZanMindApp {
             list.Add(row);
         }
 
-        dialog.Content(list);
+        SetModalBody(dialog, list);
         Button cancel = new Button(MindI18n.T("dlg.cancel"));
         cancel.ClassName = "secondary small";
         cancel.Click.Add(() => { dialog.Hide(); });
@@ -421,7 +421,7 @@ partial class ZanMindApp {
         btns.Add(clearBtn);
         btns.Add(closeBtn);
 
-        dialog.Content(list);
+        SetModalBody(dialog, list);
         dialog.Close.Add(() => {
             app.Post(() => {
                 for (int i = 0; i < btns.Count; i = i + 1) { btns[i].Click.Clear(); }

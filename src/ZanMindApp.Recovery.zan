@@ -131,7 +131,7 @@ partial class ZanMindApp {
         bool accepted = false;
         Modal dialog = new Modal("恢复未保存的导图");
         dialog.Width(440);
-        dialog.Content(new Label("找到一份恢复草稿。恢复后可另存为新的导图文件。"));
+        SetModalBody(dialog, new Label("找到一份恢复草稿。恢复后可另存为新的导图文件。"));
         Button restore = new Button("恢复");
         Button keep = new Button("稍后");
         restore.ClassName = "primary small";

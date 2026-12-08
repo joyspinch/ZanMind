@@ -34,7 +34,7 @@ partial class ZanMindApp {
         }
         App app = ui.GetApp();
         dialog.Width(560);
-        dialog.Content(list);
+        SetModalBody(dialog, list);
         dialog.Actions(new List<Control>());
         dialog.Close.Add(() => {
             app.Post(() => {

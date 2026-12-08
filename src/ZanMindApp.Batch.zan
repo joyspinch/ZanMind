@@ -83,7 +83,7 @@ partial class ZanMindApp {
 
         Modal dialog = new Modal(MindI18n.TFmt("dlg.batch_title", Convert.ToString(topics.Count)));
         dialog.Width(560);
-        dialog.Content(body);
+        SetModalBody(dialog, body);
 
         Action<int, int, int, int, int, string, string, string, string> runBatch = (
             int boldMode, int italicMode, int strikeMode, int fsDelta, int shapeOv,

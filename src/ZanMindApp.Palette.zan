@@ -196,7 +196,7 @@ partial class ZanMindApp {
 
         Modal dialog = new Modal(MindI18n.T("cmd.title"));
         dialog.Width(540);
-        dialog.Content(root);
+        SetModalBody(dialog, root);
 
         Action rebuildList = null;
         rebuildList = () => {
@@ -306,7 +306,7 @@ partial class ZanMindApp {
 
         Modal dialog = new Modal(MindI18n.T("keys.title"));
         dialog.Width(580);
-        dialog.Content(col);
+        SetModalBody(dialog, col);
         Button ok = new Button(MindI18n.T("dlg.close"));
         ok.ClassName = "primary small";
         ok.Click.Add(() => { dialog.Hide(); });

@@ -163,7 +163,7 @@ partial class ZanMindApp {
 
         Modal dialog = new Modal(MindI18n.T("snap.title"));
         dialog.Width(600);
-        dialog.Content(root);
+        SetModalBody(dialog, root);
 
         Action rebuild = null;
         rebuild = () => {

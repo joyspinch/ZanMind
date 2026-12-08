@@ -218,7 +218,7 @@ partial class ZanMindApp {
 
         Modal dialog = new Modal(MindI18n.TFmt("dlg.present_title", sheet.title != null ? sheet.title : ""));
         dialog.Width(860);
-        dialog.Content(body);
+        SetModalBody(dialog, body);
         close.Click.Add(() => { dialog.Hide(); });
         dialog.Actions(new List<Control> { close, previous, next });
         dialog.Close.Add(() => {

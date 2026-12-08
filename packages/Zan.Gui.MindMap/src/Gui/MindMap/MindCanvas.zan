@@ -253,8 +253,17 @@ public partial class MindCanvas : Control {
         return this.selectedTopicId;
     }
 
+    private double DpiScaleFactor() {
+        App app = this.FindApp();
+        if (app != null && app.dpiScale > 0) {
+            return (double)app.dpiScale / 100.0;
+        }
+        return 1.0;
+    }
+
     public double Zoom() {
-        return this.renderState.zoom;
+        double dpi = this.DpiScaleFactor();
+        return this.renderState.zoom / (dpi > 0.05 ? dpi : 1.0);
     }
 
     public bool IsDirty() {
@@ -309,12 +318,7 @@ public partial class MindCanvas : Control {
         this.pendingFit = true;
         this.RecomputeLayoutInternal();
 
-        if (this.bw > 20 && this.bh > 20) {
-            this.pendingFit = false;
-            this.ApplyFitToView();
-        }
-
-        this.SetStatus("已加载思维导图");
+        this.SetStatus(MindI18n.T("app.ready"));
         this.DocumentChanged.Raise(this);
         this.SelectionChanged.Raise(this);
         this.ViewportChanged.Raise(this);
@@ -431,6 +435,10 @@ public partial class MindCanvas : Control {
     }
 
     public void FitToView() {
+        if (this.bw <= 20 || this.bh <= 20) {
+            this.pendingFit = true;
+            return;
+        }
         this.pendingFit = false;
         this.ApplyFitToView();
         if (this.IsEditing()) {
@@ -442,20 +450,24 @@ public partial class MindCanvas : Control {
     }
 
     public void ResetZoom() {
-        double oldZ = this.renderState.zoom > 0.05 ? this.renderState.zoom : 1.0;
-        if (this.bw > 0 && this.bh > 0) {
-            double cxW = ((double)this.bw * 0.5) / oldZ - this.renderState.panX;
-            double cyW = ((double)this.bh * 0.5) / oldZ - this.renderState.panY;
-            this.renderState.zoom = 1.0;
-            this.renderState.panX = ((double)this.bw * 0.5) - cxW;
-            this.renderState.panY = ((double)this.bh * 0.5) - cyW;
-        } else {
-            this.renderState.zoom = 1.0;
+        double dpi = this.DpiScaleFactor();
+        this.renderState.zoom = dpi;
+        MindLayoutNode focus = this.layout != null ? this.layout.FindNode(this.selectedTopicId) : null;
+        if (focus != null && this.bw > 0 && this.bh > 0) {
+            double cx = focus.x + focus.w * 0.5;
+            double cy = focus.y + focus.h * 0.5;
+            this.renderState.panX = ((double)this.bw * 0.5) / dpi - cx;
+            this.renderState.panY = ((double)this.bh * 0.5) / dpi - cy;
+        } else if (this.layout != null && this.bw > 0 && this.bh > 0) {
+            double worldCx = (this.layout.minX + this.layout.maxX) * 0.5;
+            double worldCy = (this.layout.minY + this.layout.maxY) * 0.5;
+            this.renderState.panX = ((double)this.bw * 0.5) / dpi - worldCx;
+            this.renderState.panY = ((double)this.bh * 0.5) / dpi - worldCy;
         }
         if (this.IsEditing()) {
             this.ArrangeInlineEdit();
         }
-        this.SetStatus("缩放 100%");
+        this.SetStatus(MindI18n.TFmt("app.zoom_status", "100"));
         this.ViewportChanged.Raise(this);
         this.RequestRedraw();
     }
@@ -1225,12 +1237,6 @@ public partial class MindCanvas : Control {
         this.bw = pw > 0 ? pw : 0;
         this.bh = ph > 0 ? ph : 0;
 
-        if (this.pendingFit && this.bw > 20 && this.bh > 20) {
-            this.pendingFit = false;
-            this.ApplyFitToView();
-            this.ViewportChanged.Post(this);
-        }
-
         if (this.editingTopicId.Length > 0) {
             this.ArrangeInlineEdit();
         }
@@ -1258,6 +1264,7 @@ public partial class MindCanvas : Control {
             }
         }
 
+        this.renderState.dpiScale = this.DpiScaleFactor();
         this.renderState.workbook = this.workbook;
         this.renderState.selectedTopicId = this.selectedTopicId;
         this.renderState.hoverTopicId = this.hoverTopicId;
@@ -1939,13 +1946,14 @@ public partial class MindCanvas : Control {
     }
 
     private void ApplyFitToView() {
-        double viewW = this.bw > 0 ? (double)this.bw : 960.0;
-        double viewH = this.bh > 0 ? (double)this.bh : 640.0;
+        double dpi = this.DpiScaleFactor();
+        double viewW = this.bw > 0 ? (double)this.bw : (960.0 * dpi);
+        double viewH = this.bh > 0 ? (double)this.bh : (640.0 * dpi);
 
         if (this.layout == null || this.layout.nodes == null || this.layout.nodes.Count == 0) {
-            this.renderState.zoom = 1.0;
-            this.renderState.panX = (viewW * 0.5);
-            this.renderState.panY = (viewH * 0.5);
+            this.renderState.zoom = dpi;
+            this.renderState.panX = (viewW * 0.5) / dpi;
+            this.renderState.panY = (viewH * 0.5) / dpi;
             return;
         }
 
@@ -1958,8 +1966,8 @@ public partial class MindCanvas : Control {
         if (cw < 40.0) { cw = 40.0; }
         if (ch < 40.0) { ch = 40.0; }
 
-        double padX = viewW > 180.0 ? 56.0 : 16.0;
-        double padY = viewH > 180.0 ? 56.0 : 16.0;
+        double padX = viewW > (180.0 * dpi) ? (56.0 * dpi) : (16.0 * dpi);
+        double padY = viewH > (180.0 * dpi) ? (56.0 * dpi) : (16.0 * dpi);
         double availW = viewW - padX * 2.0;
         double availH = viewH - padY * 2.0;
         if (availW < 24.0) { availW = viewW; }
@@ -1968,8 +1976,10 @@ public partial class MindCanvas : Control {
         double zx = availW / cw;
         double zy = availH / ch;
         double z = zx < zy ? zx : zy;
-        if (z > 1.15) { z = 1.15; }
-        if (z < 0.2) { z = 0.2; }
+        double maxZ = 1.15 * dpi;
+        double minZ = 0.2 * dpi;
+        if (z > maxZ) { z = maxZ; }
+        if (z < minZ) { z = minZ; }
 
         this.renderState.zoom = z;
         double worldCx = (minX + maxX) * 0.5;
@@ -1979,10 +1989,13 @@ public partial class MindCanvas : Control {
     }
 
     private void ZoomAtScreenPoint(int sx, int sy, double factor) {
-        double oldZ = this.renderState.zoom > 0.05 ? this.renderState.zoom : 1.0;
+        double dpi = this.DpiScaleFactor();
+        double oldZ = this.renderState.zoom > 0.05 ? this.renderState.zoom : dpi;
         double newZ = oldZ * factor;
-        if (newZ < 0.2) { newZ = 0.2; }
-        if (newZ > 3.0) { newZ = 3.0; }
+        double minZ = 0.2 * dpi;
+        double maxZ = 3.5 * dpi;
+        if (newZ < minZ) { newZ = minZ; }
+        if (newZ > maxZ) { newZ = maxZ; }
         if (newZ == oldZ) { return; }
 
         double wx = MindCanvasRenderer.ScreenToWorldX(sx, this.bx, this.renderState.panX, oldZ);
@@ -1994,8 +2007,8 @@ public partial class MindCanvas : Control {
         if (this.IsEditing()) {
             this.ArrangeInlineEdit();
         }
-        int pct = (int)(newZ * 100.0 + 0.5);
-        this.SetStatus("缩放 " + pct.ToString() + "%");
+        int pct = (int)((newZ / dpi) * 100.0 + 0.5);
+        this.SetStatus(MindI18n.TFmt("app.zoom_status", pct.ToString()));
         this.ViewportChanged.Raise(this);
         this.RequestRedraw();
     }

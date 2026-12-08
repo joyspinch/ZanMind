@@ -836,7 +836,7 @@ partial class ZanMindApp : Form {
         Modal modal = new Modal(MindI18n.T("dlg.unsaved_title"));
         modal.Width(440);
         modal.MaskClosable(false);
-        modal.Content(new Label(MindI18n.TFmt2("dlg.unsaved_msg", DocumentDisplayName(), actionName)));
+        SetModalBody(modal, new Label(MindI18n.TFmt2("dlg.unsaved_msg", DocumentDisplayName(), actionName)));
         Button save = new Button(MindI18n.TFmt("dlg.save_and", actionName));
         save.ClassName = "primary small";
         Button discard = new Button(MindI18n.T("dlg.dont_save"));
@@ -1056,6 +1056,15 @@ partial class ZanMindApp : Form {
             }
         }
         return copy;
+    }
+
+    static void SetModalBody(Modal dialog, Control body) {
+        if (dialog == null || body == null) { return; }
+        Flex wrap = Flex.Column();
+        wrap.ClassName = "column flex-1";
+        wrap.InlineStyle("padding:4px 0 14px 0;min-height:0");
+        wrap.Add(body);
+        dialog.Content(wrap);
     }
 
     static void WriteTextFileAtomic(string path, string content) {

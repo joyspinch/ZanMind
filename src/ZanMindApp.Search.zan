@@ -108,7 +108,7 @@ partial class ZanMindApp {
 
         Modal dialog = new Modal(MindI18n.T("dlg.search_title"));
         dialog.Width(520);
-        dialog.Content(body);
+        SetModalBody(dialog, body);
         dialog.Actions(new List<Control> { prevBtn, nextBtn, repOneBtn, repAllBtn });
         dialog.Close.Add(() => {
             app.Post(() => {
@@ -143,7 +143,7 @@ partial class ZanMindApp {
 
         Modal dialog = new Modal(MindI18n.TFmt("dlg.note_title", topic.title != null ? topic.title : ""));
         dialog.Width(580);
-        dialog.Content(body);
+        SetModalBody(dialog, body);
 
         Button cancel = new Button(MindI18n.T("dlg.cancel"));
         cancel.ClassName = "secondary small";
@@ -182,7 +182,7 @@ partial class ZanMindApp {
 
         Modal dialog = new Modal(MindI18n.T("dlg.sheet_title"));
         dialog.Width(440);
-        dialog.Content(body);
+        SetModalBody(dialog, body);
 
         Button dupBtn = new Button(MindI18n.T("dlg.sheet_duplicate"));
         dupBtn.ClassName = "secondary small";
@@ -245,7 +245,7 @@ partial class ZanMindApp {
 
         Modal dialog = new Modal(MindI18n.T("ctx.edit_annotation"));
         dialog.Width(420);
-        dialog.Content(titleIn);
+        SetModalBody(dialog, titleIn);
 
         Button delBtn = new Button(MindI18n.T("dlg.delete"));
         delBtn.ClassName = "secondary small";
@@ -301,7 +301,7 @@ partial class ZanMindApp {
         close.Click.Add(() => { dialog.Hide(); });
         btns.Add(close);
 
-        dialog.Content(col);
+        SetModalBody(dialog, col);
         dialog.Actions(new List<Control> { close });
         dialog.Close.Add(() => {
             app.Post(() => {

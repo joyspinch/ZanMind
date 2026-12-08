@@ -126,7 +126,7 @@ partial class ZanMindApp {
 
         Modal dialog = new Modal(MindI18n.TFmt("dlg.ai_title", parentTitle));
         dialog.Width(640);
-        dialog.Content(body);
+        SetModalBody(dialog, body);
 
         Button cfgBtn = new Button(MindI18n.T("tb.settings"));
         cfgBtn.ClassName = "secondary small";
@@ -235,8 +235,9 @@ partial class ZanMindApp {
         dialog.Width(580);
         dialog.Height(420);
         TextArea preview = new TextArea();
+        preview.InlineStyle("flex:1;min-height:0");
         preview.SetText(result);
-        dialog.Content(preview);
+        SetModalBody(dialog, preview);
 
         Button cancel = new Button(MindI18n.T("dlg.cancel"));
         cancel.ClassName = "secondary small";
