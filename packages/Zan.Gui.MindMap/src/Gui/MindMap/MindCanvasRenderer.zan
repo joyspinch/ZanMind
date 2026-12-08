@@ -648,7 +648,11 @@ public class MindCanvasRenderer {
         if (fxs.Count < 2) { return; }
         if (maxX < vx - 20 || minX > vx + vw + 20 || maxY < vy - 20 || minY > vy + vh + 20) { return; }
 
-        c.DrawPolylineFx(fxs, fys, strokeArgb, thick);
+        // 统一单次平滑折线绘制（消除多段粗细叠画产生的台阶与端点接缝，同时保持主分支视觉份量）
+        int drawThick = (edge.lineStyle == MindLineStyle.CurvedTapered || edge.tapered)
+            ? (thick + MindCanvasRenderer.MaxI(1, MindCanvasRenderer.RoundInt(0.8 * zoom)))
+            : thick;
+        c.DrawPolylineFx(fxs, fys, strokeArgb, drawThick);
 
         // 手绘风模式：叠加轻微有机偏移双笔触，呈现出白板手绘质感
         if (sketchy && !dimmed && fxs.Count >= 2) {
@@ -662,34 +666,6 @@ public class MindCanvasRenderer {
                 sys.Add(fys[i] + jy);
             }
             c.DrawPolylineFx(sxs, sys, MindCanvasRenderer.WithAlpha(strokeArgb, 130), MindCanvasRenderer.MaxI(1, thick - 1));
-        }
-
-        // XMind 经典根级有机渐细分支（起端更饱满，自然过渡至末梢）
-        if ((edge.lineStyle == MindLineStyle.CurvedTapered || edge.tapered) && fxs.Count >= 3) {
-            int seg1End = MindCanvasRenderer.MaxI(2, (fxs.Count * 2) / 5);
-            if (seg1End > fxs.Count) { seg1End = fxs.Count; }
-            List<int> bx1 = new List<int>();
-            List<int> by1 = new List<int>();
-            for (int i = 0; i < seg1End; i = i + 1) {
-                bx1.Add(fxs[i]);
-                by1.Add(fys[i]);
-            }
-            if (bx1.Count >= 2) {
-                int extraThick = thick + MindCanvasRenderer.MaxI(2, MindCanvasRenderer.RoundInt(2.4 * zoom));
-                c.DrawPolylineFx(bx1, by1, strokeArgb, extraThick);
-            }
-
-            int seg2End = MindCanvasRenderer.MaxI(seg1End, (fxs.Count * 2) / 3);
-            if (seg2End > fxs.Count) { seg2End = fxs.Count; }
-            List<int> bx2 = new List<int>();
-            List<int> by2 = new List<int>();
-            for (int i = 0; i < seg2End; i = i + 1) {
-                bx2.Add(fxs[i]);
-                by2.Add(fys[i]);
-            }
-            if (bx2.Count >= 2) {
-                c.DrawPolylineFx(bx2, by2, strokeArgb, thick + 1);
-            }
         }
     }
 
