@@ -1,0 +1,494 @@
+using System;
+using System.Collections.Generic;
+using Gui;
+using Gui.Widget;
+using MindMap;
+using MindMap.Models;
+
+partial class ZanMindApp {
+    // ==================== 1. 聚光灯筛选与待办清单（Ctrl+Shift+F） ====================
+
+    public void OnOpenSpotlightFilter() {
+        OpenSpotlightFilterModal();
+    }
+
+    static void OpenSpotlightFilterModal() {
+        if (ui == null || canvas == null || canvas.IsEditing() || documentPrompt != null) { return; }
+        App app = ui.GetApp();
+        MindSheet sheet = canvas.ActiveSheet();
+        if (app == null || sheet == null) { return; }
+
+        MindFilterCriteria cur = canvas.ActiveSpotlightCriteria();
+        MindFilterCriteria draft = new MindFilterCriteria();
+        if (cur != null) {
+            draft.query = cur.query;
+            draft.label = cur.label;
+            draft.marker = cur.marker;
+            draft.taskMode = cur.taskMode;
+        }
+
+        Flex root = Flex.Column();
+        root.ClassName = "column gap-small";
+
+        Input queryIn = new Input(MindI18n.T("flt.query_ph"));
+        queryIn.SetText(draft.query != null ? draft.query : "");
+        root.Add(queryIn);
+
+        // 任务状态快筛按钮行
+        Flex taskRow = Flex.Row();
+        taskRow.ClassName = "row gap-small";
+        Button tm0 = new Button(MindI18n.T("flt.all_nodes"));
+        Button tm1 = new Button(MindI18n.T("flt.all_tasks"));
+        Button tm2 = new Button(MindI18n.T("flt.open_tasks"));
+        Button tm3 = new Button(MindI18n.T("flt.done_tasks"));
+        taskRow.Add(tm0); taskRow.Add(tm1); taskRow.Add(tm2); taskRow.Add(tm3);
+        root.Add(taskRow);
+
+        // 优先级快筛按钮行
+        Flex prioRow = Flex.Row();
+        prioRow.ClassName = "row gap-small";
+        Button pmAll = new Button("All P");
+        Button pm1 = new Button("P1");
+        Button pm2 = new Button("P2");
+        Button pm3 = new Button("P3");
+        Button pmStar = new Button("★");
+        Button pmFlag = new Button("⚑");
+        prioRow.Add(pmAll); prioRow.Add(pm1); prioRow.Add(pm2); prioRow.Add(pm3); prioRow.Add(pmStar); prioRow.Add(pmFlag);
+        root.Add(prioRow);
+
+        // 已有标签快速筛选行（最多展示前 8 个标签）
+        List<string> allLabels = MindAnalytics.CollectAllLabels(sheet);
+        List<Button> labelBtns = new List<Button>();
+        if (allLabels.Count > 0) {
+            Flex lblRow = Flex.Row();
+            lblRow.ClassName = "row gap-small";
+            Button lAll = new Button("#All");
+            lAll.ClassName = draft.label == "" ? "primary small" : "secondary small";
+            labelBtns.Add(lAll);
+            lblRow.Add(lAll);
+            int maxLbl = allLabels.Count < 7 ? allLabels.Count : 7;
+            for (int i = 0; i < maxLbl; i = i + 1) {
+                Button lb = new Button("#" + allLabels[i]);
+                lb.ClassName = draft.label == allLabels[i] ? "primary small" : "secondary small";
+                labelBtns.Add(lb);
+                lblRow.Add(lb);
+            }
+            root.Add(lblRow);
+        }
+
+        Label countLbl = new Label("");
+        countLbl.ClassName = "text-secondary";
+        root.Add(countLbl);
+
+        Flex resultList = Flex.Column();
+        resultList.ClassName = "column gap-small";
+        root.Add(resultList);
+
+        List<Button> resultBtns = new List<Button>();
+
+        Modal dialog = new Modal(MindI18n.T("flt.title"));
+        dialog.Width(620);
+        dialog.Content(root);
+
+        Action syncChipStyles = null;
+        syncChipStyles = () => {
+            tm0.ClassName = draft.taskMode == 0 ? "primary small" : "secondary small";
+            tm1.ClassName = draft.taskMode == 1 ? "primary small" : "secondary small";
+            tm2.ClassName = draft.taskMode == 2 ? "primary small" : "secondary small";
+            tm3.ClassName = draft.taskMode == 3 ? "primary small" : "secondary small";
+            pmAll.ClassName = draft.marker == "" ? "primary small" : "secondary small";
+            pm1.ClassName = draft.marker == "priority-1" ? "primary small" : "secondary small";
+            pm2.ClassName = draft.marker == "priority-2" ? "primary small" : "secondary small";
+            pm3.ClassName = draft.marker == "priority-3" ? "primary small" : "secondary small";
+            pmStar.ClassName = draft.marker == "star-yellow" ? "primary small" : "secondary small";
+            pmFlag.ClassName = draft.marker == "flag-red" ? "primary small" : "secondary small";
+            if (labelBtns.Count > 0) {
+                labelBtns[0].ClassName = draft.label == "" ? "primary small" : "secondary small";
+                for (int i = 1; i < labelBtns.Count && (i - 1) < allLabels.Count; i = i + 1) {
+                    labelBtns[i].ClassName = draft.label == allLabels[i - 1] ? "primary small" : "secondary small";
+                }
+            }
+        };
+
+        Action rebuild = null;
+        rebuild = () => {
+            draft.query = queryIn.GetText().Trim();
+            syncChipStyles();
+            for (int i = 0; i < resultBtns.Count; i = i + 1) { resultBtns[i].Click.Clear(); }
+            resultBtns.Clear();
+            resultList.RemoveAll();
+
+            MindSheet activeSheet = canvas.ActiveSheet();
+            List<string> hits = new List<string>();
+            if (draft.IsActive()) {
+                MindSpotlightResult sp = MindAnalytics.ComputeSpotlight(activeSheet, draft);
+                hits = sp.orderedMatchIds;
+            } else {
+                List<MindTaskItem> tasks = MindAnalytics.CollectBoardItems(activeSheet, true);
+                for (int i = 0; i < tasks.Count; i = i + 1) { hits.Add(tasks[i].topicId); }
+            }
+
+            string cntText = MindI18n.TFmt("flt.count", Convert.ToString(hits.Count));
+            countLbl.Text = cntText;
+
+            int shown = hits.Count < 8 ? hits.Count : 8;
+            for (int i = 0; i < shown; i = i + 1) {
+                MindTopic t = activeSheet.FindTopic(hits[i]);
+                if (t == null) { continue; }
+                int pct = MindAnalytics.TopicTaskPercent(t);
+                int prio = MindAnalytics.TopicPriority(t);
+                string prefix = "";
+                if (prio > 0) { prefix = prefix + "[P" + Convert.ToString(prio) + "] "; }
+                if (pct >= 0) { prefix = prefix + (pct >= 100 ? "[✓] " : "[" + Convert.ToString(pct) + "%] "); }
+                string tTitle = t.title != null ? t.title : "";
+                string tid = t.id;
+
+                Flex row = Flex.Row();
+                row.ClassName = "row gap-small";
+                Button jumpBtn = new Button(prefix + tTitle);
+                jumpBtn.ClassName = "secondary small";
+                jumpBtn.InlineStyle("flex:1");
+                jumpBtn.Click.Add(() => {
+                    canvas.SelectTopic(tid, true);
+                    dialog.Hide();
+                });
+
+                Button toggleBtn = new Button(pct >= 100 ? "↺" : "✓");
+                toggleBtn.ClassName = pct >= 100 ? "secondary small" : "primary small";
+                toggleBtn.Click.Add(() => {
+                    canvas.SetTopicTaskStatus(tid, pct >= 100 ? 1 : 3);
+                    rebuild();
+                });
+
+                resultBtns.Add(jumpBtn);
+                resultBtns.Add(toggleBtn);
+                row.Add(jumpBtn);
+                row.Add(toggleBtn);
+                resultList.Add(row);
+            }
+            app.RequestRedraw();
+        };
+
+        queryIn.Change.Add(rebuild);
+        tm0.Click.Add(() => { draft.taskMode = 0; rebuild(); });
+        tm1.Click.Add(() => { draft.taskMode = 1; rebuild(); });
+        tm2.Click.Add(() => { draft.taskMode = 2; rebuild(); });
+        tm3.Click.Add(() => { draft.taskMode = 3; rebuild(); });
+        pmAll.Click.Add(() => { draft.marker = ""; rebuild(); });
+        pm1.Click.Add(() => { draft.marker = "priority-1"; rebuild(); });
+        pm2.Click.Add(() => { draft.marker = "priority-2"; rebuild(); });
+        pm3.Click.Add(() => { draft.marker = "priority-3"; rebuild(); });
+        pmStar.Click.Add(() => { draft.marker = "star-yellow"; rebuild(); });
+        pmFlag.Click.Add(() => { draft.marker = "flag-red"; rebuild(); });
+
+        if (labelBtns.Count > 0) {
+            labelBtns[0].Click.Add(() => { draft.label = ""; rebuild(); });
+            for (int i = 1; i < labelBtns.Count && (i - 1) < allLabels.Count; i = i + 1) {
+                string lblVal = allLabels[i - 1];
+                labelBtns[i].Click.Add(() => { draft.label = lblVal; rebuild(); });
+            }
+        }
+
+        Button clearBtn = new Button(MindI18n.T("flt.clear_spotlight"));
+        clearBtn.ClassName = "secondary small";
+        clearBtn.Click.Add(() => {
+            canvas.ClearSpotlightFilter();
+            RefreshStatusBar();
+            dialog.Hide();
+        });
+
+        Button applyBtn = new Button(MindI18n.T("flt.apply_spotlight"));
+        applyBtn.ClassName = "primary small";
+        applyBtn.Click.Add(() => {
+            draft.query = queryIn.GetText().Trim();
+            if (!draft.IsActive()) { draft.taskMode = 1; }
+            canvas.SetSpotlightFilter(draft);
+            RefreshStatusBar();
+            dialog.Hide();
+        });
+
+        dialog.Actions(new List<Control> { clearBtn, applyBtn });
+        dialog.Close.Add(() => {
+            app.Post(() => {
+                queryIn.Change.Clear();
+                tm0.Click.Clear(); tm1.Click.Clear(); tm2.Click.Clear(); tm3.Click.Clear();
+                pmAll.Click.Clear(); pm1.Click.Clear(); pm2.Click.Clear(); pm3.Click.Clear();
+                pmStar.Click.Clear(); pmFlag.Click.Clear();
+                clearBtn.Click.Clear(); applyBtn.Click.Clear();
+                for (int i = 0; i < labelBtns.Count; i = i + 1) { labelBtns[i].Click.Clear(); }
+                for (int i = 0; i < resultBtns.Count; i = i + 1) { resultBtns[i].Click.Clear(); }
+                labelBtns.Clear();
+                resultBtns.Clear();
+                resultList.RemoveAll();
+                syncChipStyles = null;
+                rebuild = null;
+                dialog.Close.Clear();
+            });
+        });
+
+        rebuild();
+        dialog.Show(app);
+        queryIn.Focus();
+    }
+
+    // ==================== 2. 实时双向任务看板视图（Kanban Board） ====================
+
+    public void OnOpenKanbanBoard() {
+        OpenKanbanBoardModal();
+    }
+
+    static void OpenKanbanBoardModal() {
+        if (ui == null || canvas == null || canvas.IsEditing() || documentPrompt != null) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
+
+        bool tasksOnly = false;
+        List<Button> cardBtns = new List<Button>();
+
+        Flex root = Flex.Column();
+        root.ClassName = "column gap-small";
+
+        Flex topRow = Flex.Row();
+        topRow.ClassName = "row gap-small";
+        Button modeAllBtn = new Button(MindI18n.T("kanban.show_all"));
+        Button modeTaskBtn = new Button(MindI18n.T("kanban.only_tasks"));
+        Label statsLbl = new Label("");
+        statsLbl.ClassName = "text-secondary";
+        topRow.Add(modeAllBtn);
+        topRow.Add(modeTaskBtn);
+        topRow.Add(statsLbl);
+        root.Add(topRow);
+
+        Flex columnsRow = Flex.Row();
+        columnsRow.ClassName = "row gap-small";
+        root.Add(columnsRow);
+
+        Modal dialog = new Modal(MindI18n.T("kanban.title"));
+        dialog.Width(860);
+        dialog.Content(root);
+
+        Action rebuildBoard = null;
+        rebuildBoard = () => {
+            for (int i = 0; i < cardBtns.Count; i = i + 1) { cardBtns[i].Click.Clear(); }
+            cardBtns.Clear();
+            columnsRow.RemoveAll();
+
+            modeAllBtn.ClassName = !tasksOnly ? "primary small" : "secondary small";
+            modeTaskBtn.ClassName = tasksOnly ? "primary small" : "secondary small";
+
+            MindSheet sheet = canvas.ActiveSheet();
+            List<MindTaskItem> items = MindAnalytics.CollectBoardItems(sheet, tasksOnly);
+            List<MindTaskItem> colBacklog = new List<MindTaskItem>();
+            List<MindTaskItem> colTodo = new List<MindTaskItem>();
+            List<MindTaskItem> colDoing = new List<MindTaskItem>();
+            List<MindTaskItem> colDone = new List<MindTaskItem>();
+
+            for (int i = 0; i < items.Count; i = i + 1) {
+                MindTaskItem it = items[i];
+                if (it.status == 1) { colTodo.Add(it); }
+                else if (it.status == 2) { colDoing.Add(it); }
+                else if (it.status == 3) { colDone.Add(it); }
+                else { colBacklog.Add(it); }
+            }
+
+            int totalTasks = colTodo.Count + colDoing.Count + colDone.Count;
+            string statsTxt = MindI18n.T("kanban.col_done") + ": " + Convert.ToString(colDone.Count)
+                + " / " + Convert.ToString(totalTasks);
+            statsLbl.Text = statsTxt;
+
+            AddKanbanColumn(columnsRow, cardBtns, dialog, MindI18n.T("kanban.col_backlog"), colBacklog, 0, rebuildBoard);
+            AddKanbanColumn(columnsRow, cardBtns, dialog, MindI18n.T("kanban.col_todo"), colTodo, 1, rebuildBoard);
+            AddKanbanColumn(columnsRow, cardBtns, dialog, MindI18n.T("kanban.col_doing"), colDoing, 2, rebuildBoard);
+            AddKanbanColumn(columnsRow, cardBtns, dialog, MindI18n.T("kanban.col_done"), colDone, 3, rebuildBoard);
+            app.RequestRedraw();
+        };
+
+        modeAllBtn.Click.Add(() => { tasksOnly = false; rebuildBoard(); });
+        modeTaskBtn.Click.Add(() => { tasksOnly = true; rebuildBoard(); });
+
+        Button closeBtn = new Button(MindI18n.T("dlg.close"));
+        closeBtn.ClassName = "primary small";
+        closeBtn.Click.Add(() => { dialog.Hide(); });
+        dialog.Actions(new List<Control> { closeBtn });
+        dialog.Close.Add(() => {
+            app.Post(() => {
+                modeAllBtn.Click.Clear();
+                modeTaskBtn.Click.Clear();
+                closeBtn.Click.Clear();
+                for (int i = 0; i < cardBtns.Count; i = i + 1) { cardBtns[i].Click.Clear(); }
+                cardBtns.Clear();
+                columnsRow.RemoveAll();
+                rebuildBoard = null;
+                dialog.Close.Clear();
+            });
+        });
+
+        rebuildBoard();
+        dialog.Show(app);
+    }
+
+    static void AddKanbanColumn(
+        Flex columnsRow,
+        List<Button> cardBtns,
+        Modal dialog,
+        string colTitle,
+        List<MindTaskItem> items,
+        int statusCode,
+        Action rebuildBoard
+    ) {
+        Flex col = Flex.Column();
+        col.ClassName = "column gap-small";
+        col.InlineStyle("flex:1;min-width:0;padding:8px;border:1px solid var(--divider);border-radius:8px");
+
+        Label hdr = new Label(colTitle + " (" + Convert.ToString(items.Count) + ")");
+        col.Add(hdr);
+
+        int limit = items.Count < 7 ? items.Count : 7;
+        for (int i = 0; i < limit; i = i + 1) {
+            MindTaskItem item = items[i];
+            string tid = item.topicId;
+            string caption = (item.priority > 0 ? ("[P" + Convert.ToString(item.priority) + "] ") : "") + item.title;
+            caption = TruncateUtf8Safe(caption, 28);
+
+            Flex card = Flex.Column();
+            card.ClassName = "column gap-small";
+            card.InlineStyle("padding:6px;border:1px solid var(--divider);border-radius:6px");
+            Label cardTitle = new Label(caption);
+            card.Add(cardTitle);
+
+            Flex actRow = Flex.Row();
+            actRow.ClassName = "row gap-small";
+
+            if (statusCode > 0) {
+                Button leftBtn = new Button("←");
+                leftBtn.ClassName = "secondary tiny";
+                int prevSt = statusCode - 1;
+                leftBtn.Click.Add(() => {
+                    canvas.SetTopicTaskStatus(tid, prevSt);
+                    rebuildBoard();
+                });
+                cardBtns.Add(leftBtn);
+                actRow.Add(leftBtn);
+            }
+            if (statusCode < 3) {
+                Button rightBtn = new Button("→");
+                rightBtn.ClassName = "primary tiny";
+                int nextSt = statusCode + 1;
+                rightBtn.Click.Add(() => {
+                    canvas.SetTopicTaskStatus(tid, nextSt);
+                    rebuildBoard();
+                });
+                cardBtns.Add(rightBtn);
+                actRow.Add(rightBtn);
+            }
+
+            Button goBtn = new Button(MindI18n.T("kanban.locate"));
+            goBtn.ClassName = "text tiny";
+            goBtn.Click.Add(() => {
+                canvas.SelectTopic(tid, true);
+                dialog.Hide();
+            });
+            cardBtns.Add(goBtn);
+            actRow.Add(goBtn);
+
+            card.Add(actRow);
+            col.Add(card);
+        }
+
+        if (items.Count > limit) {
+            Label more = new Label("+" + Convert.ToString(items.Count - limit) + " ...");
+            more.ClassName = "text-secondary";
+            col.Add(more);
+        }
+        columnsRow.Add(col);
+    }
+
+    // ==================== 3. 内部主题双链选择器（xmind:#topicId） ====================
+
+    static void OpenInternalLinkPickerModal() {
+        if (ui == null || canvas == null || canvas.IsEditing() || documentPrompt != null) { return; }
+        App app = ui.GetApp();
+        MindTopic sel = canvas.SelectedTopic();
+        if (app == null || sel == null) { return; }
+
+        string sourceId = sel.id;
+        List<MindInternalLinkTarget> allTargets = MindAnalytics.ListAllLinkTargets(canvas.Workbook());
+        List<Button> rowBtns = new List<Button>();
+
+        Flex root = Flex.Column();
+        root.ClassName = "column gap-small";
+
+        Input filterIn = new Input(MindI18n.T("link.search_ph"));
+        root.Add(filterIn);
+
+        Flex listBox = Flex.Column();
+        listBox.ClassName = "column gap-small";
+        root.Add(listBox);
+
+        Modal dialog = new Modal(MindI18n.T("link.title"));
+        dialog.Width(520);
+        dialog.Content(root);
+
+        Action rebuild = () => {
+            for (int i = 0; i < rowBtns.Count; i = i + 1) { rowBtns[i].Click.Clear(); }
+            rowBtns.Clear();
+            listBox.RemoveAll();
+
+            string q = filterIn.GetText().Trim().ToLower();
+            int shown = 0;
+            for (int i = 0; i < allTargets.Count && shown < 10; i = i + 1) {
+                MindInternalLinkTarget t = allTargets[i];
+                if (t.topicId == sourceId) { continue; }
+                string display = "[" + t.sheetTitle + "] " + t.topicTitle;
+                if (q.Length > 0 && display.ToLower().IndexOf(q, 0) < 0) { continue; }
+                string targetId = t.topicId;
+                string targetTitle = t.topicTitle;
+                Button b = new Button(display);
+                b.ClassName = "secondary small";
+                b.InlineStyle("width:100%");
+                b.Click.Add(() => {
+                    dialog.Hide();
+                    canvas.SelectTopic(sourceId, false);
+                    canvas.SetSelectedHref(MindAnalytics.MakeInternalTopicLink(targetId));
+                    SetStatusMessage(MindI18n.TFmt("link.bound", targetTitle));
+                    RefreshStatusBar();
+                });
+                rowBtns.Add(b);
+                listBox.Add(b);
+                shown = shown + 1;
+            }
+            app.RequestRedraw();
+        };
+
+        filterIn.Change.Add(rebuild);
+        Button cancelBtn = new Button(MindI18n.T("dlg.cancel"));
+        cancelBtn.ClassName = "secondary small";
+        cancelBtn.Click.Add(() => { dialog.Hide(); });
+        dialog.Actions(new List<Control> { cancelBtn });
+        dialog.Close.Add(() => {
+            app.Post(() => {
+                filterIn.Change.Clear();
+                cancelBtn.Click.Clear();
+                for (int i = 0; i < rowBtns.Count; i = i + 1) { rowBtns[i].Click.Clear(); }
+                rowBtns.Clear();
+                listBox.RemoveAll();
+                rebuild = null;
+                dialog.Close.Clear();
+            });
+        });
+
+        rebuild();
+        dialog.Show(app);
+        filterIn.Focus();
+    }
+
+    static string TruncateUtf8Safe(string s, int maxBytes) {
+        if (s == null || s.Length <= maxBytes) { return s != null ? s : ""; }
+        int cut = maxBytes;
+        while (cut > 0 && (((int)s[cut] & 0xC0) == 0x80)) {
+            cut = cut - 1;
+        }
+        if (cut <= 0) { return s; }
+        return s.Substring(0, cut) + "…";
+    }
+}

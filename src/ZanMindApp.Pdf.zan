@@ -1,0 +1,45 @@
+using System.Diagnostics;
+using Gui.MindMap;
+using MindMap;
+
+partial class ZanMindApp {
+    private const int PickerExportPdf = 7;
+    private const int PickerPrintPdf = 8;
+    private const int PickerExportTiledPdf = 9;
+
+    static void OnExportPdf() {
+        if (pickerMode != PickerNone || documentPrompt != null) { return; }
+        pickerMode = PickerExportPdf;
+        picker.ApplySkin(ui.GetApp().ThemeMenuIndex());
+        picker.BeginSaveFile(InitialDirectory(), ".pdf", DefaultFileStem(), MindI18n.T("dlg.export_pdf_single"));
+    }
+
+    static void OnExportTiledPdf() {
+        if (pickerMode != PickerNone || documentPrompt != null) { return; }
+        pickerMode = PickerExportTiledPdf;
+        picker.ApplySkin(ui.GetApp().ThemeMenuIndex());
+        picker.BeginSaveFile(InitialDirectory(), ".pdf", DefaultFileStem() + "-poster", MindI18n.T("dlg.export_pdf_tiled"));
+    }
+
+    public void OnPrintPdf() {
+        if (pickerMode != PickerNone || documentPrompt != null) { return; }
+        pickerMode = PickerPrintPdf;
+        picker.ApplySkin(ui.GetApp().ThemeMenuIndex());
+        picker.BeginSaveFile(InitialDirectory(), ".pdf", DefaultFileStem(), MindI18n.T("bar.print"));
+    }
+
+    static void ExportPdf(string path, bool openPreview, bool tiledPoster) {
+        double scale = tiledPoster ? 2.5 : 2.0;
+        bool ok = MindPngExporter.ExportSheetToPdfWithOptions(
+            canvas.ActiveSheet(), canvas.Layout(), canvas.Workbook(), path, scale, "A4", tiledPoster);
+        if (!ok) {
+            SetStatusMessage("PDF export failed");
+        } else if (openPreview) {
+            bool opened = Process.OpenPath(path);
+            SetStatusMessage(opened ? path : path);
+        } else {
+            SetStatusMessage("PDF: " + path);
+        }
+        RefreshStatusBar();
+    }
+}

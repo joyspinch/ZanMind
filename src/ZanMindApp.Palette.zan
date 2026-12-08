@@ -1,0 +1,317 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using Gui;
+using Gui.Widget;
+using MindMap;
+using MindMap.Models;
+
+class PaletteActionItem {
+    public string title;
+    public string category;
+    public string shortcut;
+    public Action run;
+
+    public PaletteActionItem(string category, string title, string shortcut, Action run) {
+        this.category = category;
+        this.title = title;
+        this.shortcut = shortcut;
+        this.run = run;
+    }
+}
+
+partial class ZanMindApp {
+    static bool zenMode = false;
+    static bool zenSavedOutline = true;
+    static bool zenSavedInspector = true;
+    static Timer pomodoroTimer;
+    static int pomodoroRemainSec = 0;
+
+    // ==================== 禅模式（Zen Mode，F11） + 专注番茄钟 ====================
+
+    public void OnToggleZenMode() {
+        ToggleZenMode();
+    }
+
+    static void ToggleZenMode() {
+        if (ui == null || canvas == null) { return; }
+        zenMode = !zenMode;
+        if (zenMode) {
+            zenSavedOutline = showOutline;
+            zenSavedInspector = showInspector;
+            showOutline = false;
+            showInspector = false;
+            SetStatusMessage(MindI18n.T("zen.entered"));
+        } else {
+            showOutline = zenSavedOutline;
+            showInspector = zenSavedInspector;
+            SetStatusMessage(MindI18n.T("zen.exited"));
+        }
+        ApplyPanelLayout();
+        App app = ui.GetApp();
+        if (app != null) {
+            app.Post(() => {
+                if (canvas != null) { canvas.FitToView(); }
+                SetStatusMessage(zenMode ? MindI18n.T("zen.entered") : MindI18n.T("zen.exited"));
+                RefreshStatusBar();
+            });
+        }
+        SyncToolbarStates();
+        RefreshStatusBar();
+    }
+
+    static void TogglePomodoroFocus() {
+        if (ui == null) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
+        if (pomodoroRemainSec > 0) {
+            StopPomodoroTimer();
+            SetStatusMessage(MindI18n.T("zen.pomo_stop"));
+            RefreshStatusBar();
+            return;
+        }
+        pomodoroRemainSec = 25 * 60;
+        if (pomodoroTimer != null) {
+            pomodoroTimer.Stop();
+            pomodoroTimer = null;
+        }
+        pomodoroTimer = new Timer(1000, () => {
+            app.Post(() => {
+                if (pomodoroRemainSec <= 0) { return; }
+                pomodoroRemainSec = pomodoroRemainSec - 1;
+                if (pomodoroRemainSec <= 0) {
+                    StopPomodoroTimer();
+                    SetStatusMessage(MindI18n.T("zen.pomo_done"));
+                }
+                RefreshStatusBar();
+            });
+        });
+        pomodoroTimer.Start();
+        SetStatusMessage(MindI18n.T("zen.pomo_start"));
+        RefreshStatusBar();
+    }
+
+    static void StopPomodoroTimer() {
+        pomodoroRemainSec = 0;
+        if (pomodoroTimer != null) {
+            pomodoroTimer.Stop();
+            pomodoroTimer = null;
+        }
+    }
+
+    static string FormatPomodoroBadge() {
+        if (pomodoroRemainSec <= 0) { return ""; }
+        int mins = pomodoroRemainSec / 60;
+        int secs = pomodoroRemainSec % 60;
+        string ms = mins < 10 ? ("0" + Convert.ToString(mins)) : Convert.ToString(mins);
+        string ss = secs < 10 ? ("0" + Convert.ToString(secs)) : Convert.ToString(secs);
+        return "⏱ " + ms + ":" + ss;
+    }
+
+    // ==================== 全局命令面板（Ctrl+K） ====================
+
+    public void OnOpenCommandPalette() {
+        OpenCommandPalette();
+    }
+
+    static List<PaletteActionItem> BuildCommandCatalog() {
+        List<PaletteActionItem> list = new List<PaletteActionItem>();
+        list.Add(new PaletteActionItem("View", MindI18n.T("bar.zen") + " / Zen Mode", "F11", () => { ToggleZenMode(); }));
+        list.Add(new PaletteActionItem("View", "Pomodoro 25m Focus Timer / 番茄专注计时", "", () => { TogglePomodoroFocus(); }));
+        list.Add(new PaletteActionItem("View", MindI18n.T("flt.title"), "", () => { OpenSpotlightFilterModal(); }));
+        list.Add(new PaletteActionItem("View", MindI18n.T("kanban.title"), "", () => { OpenKanbanBoardModal(); }));
+        list.Add(new PaletteActionItem("View", MindI18n.T("snap.title"), "", () => { OpenSnapshotsModal(); }));
+        list.Add(new PaletteActionItem("View", MindI18n.T("tb.focus_branch") + " / Focus Branch", "F6", () => { canvas.ToggleFocusBranch(); SyncToolbarStates(); }));
+        list.Add(new PaletteActionItem("View", MindI18n.T("bar.present") + " / Pitch Deck", "F5", () => { PresentActiveSheet(); }));
+        list.Add(new PaletteActionItem("View", MindI18n.T("bar.collab"), "", () => { OpenCollaborationDemoDialog(); }));
+        list.Add(new PaletteActionItem("View", MindI18n.T("insp.sketch_on") + " / Sketchy Style", "", () => { canvas.ToggleSketchyMode(); inspector.Refresh(); }));
+        list.Add(new PaletteActionItem("View", MindI18n.T("insp.rollup_on") + " / Rollup Badges", "", () => { canvas.ToggleRollupBadges(); inspector.Refresh(); }));
+        list.Add(new PaletteActionItem("View", MindI18n.T("tb.fit"), "", () => { canvas.FitToView(); }));
+        list.Add(new PaletteActionItem("View", MindI18n.T("tb.outline"), "", () => { ToggleOutline(); }));
+        list.Add(new PaletteActionItem("View", MindI18n.T("tb.inspector"), "", () => { ToggleInspector(); }));
+
+        list.Add(new PaletteActionItem("Edit", MindI18n.T("link.title"), "", () => { OpenInternalLinkPickerModal(); }));
+        list.Add(new PaletteActionItem("Edit", MindI18n.T("dlg.search_title"), "Ctrl+F", () => { OnOpenFindReplace(); }));
+        list.Add(new PaletteActionItem("Edit", MindI18n.T("status.task_updated") + " (Cycle Task)", "Ctrl+Shift+Space", () => { canvas.CycleSelectedTaskStatus(); }));
+        list.Add(new PaletteActionItem("Edit", MindI18n.T("tb.floating"), "", () => { canvas.AddFloatingTopic(); }));
+        list.Add(new PaletteActionItem("Edit", MindI18n.T("tb.callout"), "", () => { canvas.AddOrEditCalloutForSelected(); }));
+        list.Add(new PaletteActionItem("Edit", MindI18n.T("tb.image"), "", () => { BeginInsertImage(); }));
+        list.Add(new PaletteActionItem("Edit", MindI18n.T("insp.copy_style"), "Ctrl+Shift+C", () => { canvas.CopySelectedStyle(); }));
+        list.Add(new PaletteActionItem("Edit", MindI18n.T("insp.paste_style"), "Ctrl+Shift+V", () => { canvas.PasteStyleToSelected(); }));
+        list.Add(new PaletteActionItem("Edit", MindI18n.T("dlg.note_hint"), "", () => { OnEditNoteFull(); }));
+
+        list.Add(new PaletteActionItem("AI", MindI18n.T("bar.ai") + " (Brainstorm / Critique / SWOT)", "", () => { TriggerAiFromCommand(); }));
+
+        list.Add(new PaletteActionItem("Structure", MindI18n.T("struct.mindmap"), "", () => { canvas.SetSheetStructure(MindStructure.MindMapBalanced); }));
+        list.Add(new PaletteActionItem("Structure", MindI18n.T("struct.logic_right"), "", () => { canvas.SetSheetStructure(MindStructure.LogicRight); }));
+        list.Add(new PaletteActionItem("Structure", MindI18n.T("struct.logic_left"), "", () => { canvas.SetSheetStructure(MindStructure.LogicLeft); }));
+        list.Add(new PaletteActionItem("Structure", MindI18n.T("struct.org_down"), "", () => { canvas.SetSheetStructure(MindStructure.OrgChartDown); }));
+        list.Add(new PaletteActionItem("Structure", MindI18n.T("struct.timeline"), "", () => { canvas.SetSheetStructure(MindStructure.TimelineHorizontal); }));
+        list.Add(new PaletteActionItem("Structure", MindI18n.T("struct.fishbone"), "", () => { canvas.SetSheetStructure(MindStructure.FishboneLeftHeaded); }));
+
+        List<MindTheme> themes = MindTheme.BuiltinThemes();
+        for (int i = 0; i < themes.Count; i = i + 1) {
+            string tid = themes[i].id;
+            string tname = themes[i].DisplayName();
+            list.Add(new PaletteActionItem("Theme", MindI18n.T("insp.themes") + ": " + tname, "", () => { canvas.SetSheetTheme(tid); }));
+        }
+
+        list.Add(new PaletteActionItem("Export", MindI18n.T("dlg.export_title"), "", () => { OnOpenExportCenter(); }));
+        list.Add(new PaletteActionItem("Export", MindI18n.T("dlg.export_mermaid"), "", () => { BeginExportMermaid(); }));
+        list.Add(new PaletteActionItem("Export", MindI18n.T("dlg.export_csv"), "", () => { BeginExportCsv(); }));
+        list.Add(new PaletteActionItem("Export", MindI18n.T("dlg.export_html"), "", () => { BeginExportHtml(); }));
+        list.Add(new PaletteActionItem("Export", MindI18n.T("dlg.export_svg"), "", () => { BeginExportSvg(); }));
+        list.Add(new PaletteActionItem("Export", MindI18n.T("dlg.export_png"), "", () => { BeginExportPng(); }));
+
+        list.Add(new PaletteActionItem("File", MindI18n.T("tb.templates"), "Ctrl+T", () => { OnNewFromTemplate(); }));
+        list.Add(new PaletteActionItem("File", MindI18n.T("tb.recent"), "", () => { OnOpenRecentFiles(); }));
+        list.Add(new PaletteActionItem("File", MindI18n.T("tb.settings"), "Ctrl+,", () => { OnOpenSettings(); }));
+        list.Add(new PaletteActionItem("Help", MindI18n.T("keys.title"), "F1", () => { OpenShortcutsModal(); }));
+        return list;
+    }
+
+    static void TriggerAiFromCommand() {
+        // 统一委托给实例化 AI 面板入口
+        OpenAiStudioDialog();
+    }
+
+    static void OpenCommandPalette() {
+        if (ui == null || canvas == null || canvas.IsEditing() || documentPrompt != null) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
+
+        List<PaletteActionItem> catalog = BuildCommandCatalog();
+        List<PaletteActionItem> filtered = new List<PaletteActionItem>();
+        List<Button> rowBtns = new List<Button>();
+
+        Flex root = Flex.Column();
+        root.ClassName = "column gap-small";
+
+        Input queryIn = new Input(MindI18n.T("cmd.search_ph"));
+        root.Add(queryIn);
+
+        Flex listBox = Flex.Column();
+        listBox.ClassName = "column gap-small";
+        root.Add(listBox);
+
+        Modal dialog = new Modal(MindI18n.T("cmd.title"));
+        dialog.Width(540);
+        dialog.Content(root);
+
+        Action rebuildList = null;
+        rebuildList = () => {
+            for (int i = 0; i < rowBtns.Count; i = i + 1) {
+                rowBtns[i].Click.Clear();
+            }
+            rowBtns.Clear();
+            listBox.RemoveAll();
+            filtered.Clear();
+
+            string q = queryIn.GetText().Trim().ToLower();
+            for (int i = 0; i < catalog.Count; i = i + 1) {
+                PaletteActionItem item = catalog[i];
+                if (q.Length == 0
+                    || item.title.ToLower().IndexOf(q, 0) >= 0
+                    || item.category.ToLower().IndexOf(q, 0) >= 0
+                    || item.shortcut.ToLower().IndexOf(q, 0) >= 0) {
+                    filtered.Add(item);
+                    if (filtered.Count >= 10) { break; }
+                }
+            }
+
+            if (filtered.Count == 0) {
+                Label emptyLbl = new Label(MindI18n.T("cmd.empty"));
+                emptyLbl.ClassName = "text-secondary";
+                listBox.Add(emptyLbl);
+            } else {
+                for (int i = 0; i < filtered.Count; i = i + 1) {
+                    PaletteActionItem act = filtered[i];
+                    string text = "[" + act.category + "] " + act.title;
+                    if (act.shortcut.Length > 0) { text = text + "   (" + act.shortcut + ")"; }
+                    Button b = new Button(text);
+                    b.ClassName = i == 0 ? "primary small" : "secondary small";
+                    b.InlineStyle("width:100%");
+                    Action targetRun = act.run;
+                    b.Click.Add(() => {
+                        dialog.Hide();
+                        if (targetRun != null) { targetRun(); }
+                    });
+                    rowBtns.Add(b);
+                    listBox.Add(b);
+                }
+            }
+            app.RequestRedraw();
+        };
+
+        queryIn.Change.Add(rebuildList);
+        queryIn.Submit.Add(() => {
+            if (filtered.Count > 0 && filtered[0].run != null) {
+                Action targetRun = filtered[0].run;
+                dialog.Hide();
+                targetRun();
+            }
+        });
+
+        Button closeBtn = new Button(MindI18n.T("dlg.close"));
+        closeBtn.ClassName = "secondary small";
+        closeBtn.Click.Add(() => { dialog.Hide(); });
+        dialog.Actions(new List<Control> { closeBtn });
+
+        dialog.Close.Add(() => {
+            app.Post(() => {
+                queryIn.Change.Clear();
+                queryIn.Submit.Clear();
+                closeBtn.Click.Clear();
+                for (int i = 0; i < rowBtns.Count; i = i + 1) { rowBtns[i].Click.Clear(); }
+                rowBtns.Clear();
+                listBox.RemoveAll();
+                rebuildList = null;
+                dialog.Close.Clear();
+            });
+        });
+
+        rebuildList();
+        dialog.Show(app);
+        queryIn.Focus();
+    }
+
+    // ==================== 快捷键速查表（F1） ====================
+
+    static void OpenShortcutsModal() {
+        if (ui == null || documentPrompt != null) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
+
+        Flex col = Flex.Column();
+        col.ClassName = "column gap-small";
+        List<string> lines = new List<string> {
+            "Tab / Enter / Shift+Enter — Subtopic / Sibling / Insert Parent",
+            "F2 / Double-Click / Space — Inline Edit / Cycle Task Status (Outline)",
+            "Ctrl+Shift+Space — Cycle Task Status (Todo → Doing → Done)",
+            "Ctrl+K — Command Palette / 全局命令面板",
+            "Ctrl+F / Ctrl+H — Find & Replace / 查找与替换",
+            "Ctrl+Shift+F — Spotlight Filter & Action Checklist / 聚光灯筛选",
+            "F5 / F6 / F11 — Pitch Presentation / Focus Branch / Zen Mode",
+            "Ctrl+Shift+C / Ctrl+Shift+V — Copy Style / Paste Style (Format Painter)",
+            "Shift + Left Drag — Marquee Multi-Select / 框选多个主题",
+            "Ctrl+N / Ctrl+O / Ctrl+S / Ctrl+T / Ctrl+, — New / Open / Save / Templates / Settings",
+            "Ctrl+Z / Ctrl+Y / Ctrl+C / Ctrl+X / Ctrl+V / Ctrl+D — Undo / Redo / Clipboard / Duplicate",
+            "Esc — Exit Edit / Cancel Link / Exit Focus / Clear Spotlight"
+        };
+        for (int i = 0; i < lines.Count; i = i + 1) {
+            Label l = new Label(lines[i]);
+            l.ClassName = i % 2 == 0 ? "" : "text-secondary";
+            col.Add(l);
+        }
+
+        Modal dialog = new Modal(MindI18n.T("keys.title"));
+        dialog.Width(580);
+        dialog.Content(col);
+        Button ok = new Button(MindI18n.T("dlg.close"));
+        ok.ClassName = "primary small";
+        ok.Click.Add(() => { dialog.Hide(); });
+        dialog.Actions(new List<Control> { ok });
+        dialog.Close.Add(() => { app.Post(() => { ok.Click.Clear(); dialog.Close.Clear(); }); });
+        dialog.Show(app);
+    }
+}

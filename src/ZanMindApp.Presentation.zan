@@ -1,0 +1,243 @@
+using System;
+using System.Collections.Generic;
+using Gui;
+using Gui.MindMap;
+using Gui.Widget;
+using MindMap;
+using MindMap.Models;
+
+// 商业演说模式可视化幻灯片舞台控件（主题配色 + 进度条 + 嵌入式图片 + 子分支卡片网格 + 演讲者备注）
+internal class MindSlideStage : Control {
+    public MindWorkbook workbook;
+    public MindTheme theme;
+    public List<MindTopic> slides;
+    public int index;
+
+    public MindSlideStage(MindWorkbook wb, MindTheme theme, List<MindTopic> slides, int initialIndex) {
+        this.InitControl("mindslidestage");
+        this.workbook = wb;
+        this.theme = theme != null ? theme : MindTheme.ClassicLight();
+        this.slides = slides != null ? slides : new List<MindTopic>();
+        this.index = initialIndex;
+    }
+
+    public override Control CreateCloneShell() {
+        return new MindSlideStage(this.workbook, this.theme, this.slides, this.index);
+    }
+
+    public override void OnMeasure(App app) {
+        this.prefW = app != null ? app.Scale(820) : 820;
+        this.prefH = app != null ? app.Scale(460) : 460;
+    }
+
+    public override void OnPaint(App app) {
+        app = this.ResolveApp(app);
+        if (app == null || app.canvas == null || this.bw <= 0 || this.bh <= 0) { return; }
+        if (this.slides.Count == 0 || this.index < 0 || this.index >= this.slides.Count) { return; }
+
+        Canvas c = app.canvas;
+        MindTopic topic = this.slides[this.index];
+        MindTheme th = this.theme;
+        int bg = MindTheme.ParseHexArgb(th.canvasBg, 0xFFF8FAFC);
+        int accent = MindTheme.ParseHexArgb(th.selectionColor, 0xFF2563EB);
+        int textPrimary = th.isDark ? (int)0xFFF8FAFC : (int)0xFF0F172A;
+        int textSecondary = th.isDark ? (int)0xFF94A3B8 : (int)0xFF475569;
+        int cardBg = th.isDark ? (int)0xFF1E293B : (int)0xFFFFFFFF;
+        int cardBorder = th.isDark ? (int)0xFF334155 : (int)0xFFE2E8F0;
+
+        int pad = app.Scale(28);
+        int rad = app.Scale(12);
+        c.PushClipRect(this.bx, this.by, this.bw, this.bh);
+        try {
+            c.SurfaceRoundRect(this.bx, this.by, this.bw, this.bh, rad, bg, cardBorder, 1);
+
+            // 顶部进度条
+            int barH = Math.Max(3, app.Scale(4));
+            c.FillRect(this.bx, this.by, this.bw, barH, MindCanvasRenderer.WithAlpha(accent, 40));
+            int progW = (this.bw * (this.index + 1)) / Math.Max(1, this.slides.Count);
+            c.FillRect(this.bx, this.by, progW, barH, accent);
+
+            // 页码角标
+            string counter = Convert.ToString(this.index + 1) + " / " + Convert.ToString(this.slides.Count);
+            int cntFs = app.Scale(11);
+            int cntW = Canvas.MeasureText(counter, cntFs) + app.Scale(16);
+            int cntH = app.Scale(22);
+            int cntX = this.bx + this.bw - pad - cntW;
+            int cntY = this.by + app.Scale(18);
+            c.FillRoundRect(cntX, cntY, cntW, cntH, cntH / 2, MindCanvasRenderer.WithAlpha(accent, th.isDark ? 64 : 26));
+            c.DrawTextCentered(cntX, cntY, cntW, cntH, counter, accent, cntFs);
+
+            int curY = this.by + app.Scale(24);
+            int innerX = this.bx + pad;
+            int innerW = this.bw - pad * 2;
+
+            // 标记徽章行
+            if (topic.markers != null && topic.markers.Count > 0) {
+                int mr = app.Scale(8);
+                for (int m = 0; m < topic.markers.Count && m < 8; m = m + 1) {
+                    MindCanvasRenderer.DrawMarkerBadge(c, innerX + mr + m * (mr * 2 + 6), curY + mr, mr, topic.markers[m], app.Scale(10));
+                }
+                curY = curY + mr * 2 + app.Scale(10);
+            }
+
+            // 幻灯片主标题
+            int heroFs = app.Scale(24);
+            string heroTitle = (topic.title != null && topic.title.Length > 0) ? topic.title : MindI18n.T("outline.unnamed");
+            string fitHero = Ellipsis.Fit(heroTitle, innerW - cntW - app.Scale(12), heroFs);
+            c.DrawTextBold(innerX, curY, fitHero, textPrimary, heroFs);
+            curY = curY + Canvas.FontHeight(heroFs) + app.Scale(10);
+
+            // 装饰分隔条
+            c.FillRoundRect(innerX, curY, app.Scale(52), Math.Max(3, app.Scale(4)), 2, accent);
+            curY = curY + app.Scale(18);
+
+            // 内嵌图片展示（若有）
+            if (topic.image != null && topic.image.src != null && topic.image.src.Length > 0) {
+                double maxImgW = (double)Math.Min(innerW, app.Scale(320));
+                double maxImgH = (double)app.Scale(140);
+                double rw = topic.image.width > 0 ? (double)topic.image.width : 240.0;
+                double rh = topic.image.height > 0 ? (double)topic.image.height : 140.0;
+                double sc = Math.Min(maxImgW / rw, maxImgH / rh);
+                if (sc > 1.5) { sc = 1.5; }
+                double dw = rw * sc;
+                double dh = rh * sc;
+                MindImageCache.DrawTopicImage(c, this.workbook, topic.image.src, (double)innerX, (double)curY, dw, dh, 8.0);
+                curY = curY + (int)dh + app.Scale(14);
+            }
+
+            // 底部演讲者备注预留高度
+            bool hasNote = topic.note != null && topic.note.Trim().Length > 0;
+            int noteH = hasNote ? app.Scale(74) : 0;
+            int cardsBottom = this.by + this.bh - pad - (hasNote ? (noteH + app.Scale(12)) : 0);
+
+            // 子主题卡片网格（2 列自适应）
+            if (topic.children != null && topic.children.Count > 0 && curY < cardsBottom - app.Scale(36)) {
+                int cols = topic.children.Count <= 3 ? 1 : 2;
+                int gap = app.Scale(10);
+                int colW = (innerW - gap * (cols - 1)) / cols;
+                int cardH = app.Scale(42);
+                int itemFs = app.Scale(13);
+                int subFs = app.Scale(11);
+                int maxCards = cols == 1 ? 5 : 8;
+
+                for (int i = 0; i < topic.children.Count && i < maxCards; i = i + 1) {
+                    int col = i % cols;
+                    int row = i / cols;
+                    int cx = innerX + col * (colW + gap);
+                    int cy = curY + row * (cardH + gap);
+                    if (cy + cardH > cardsBottom) { break; }
+
+                    int bCol = MindTheme.ParseHexArgb(th.BranchColorAt(i), accent);
+                    c.ShadowRoundRect(cx, cy + 2, colW, cardH, app.Scale(8), 4, th.isDark ? 0x44000000 : 0x160F172A);
+                    c.SurfaceRoundRect(cx, cy, colW, cardH, app.Scale(8), cardBg, cardBorder, 1);
+                    c.FillRoundRect(cx + app.Scale(10), cy + (cardH - app.Scale(10)) / 2, app.Scale(6), app.Scale(10), 3, bCol);
+
+                    MindTopic ch = topic.children[i];
+                    string chTitle = ch.title != null ? ch.title : "";
+                    string subBadge = ch.children.Count > 0 ? (" +" + Convert.ToString(ch.children.Count)) : "";
+                    int badgeW = subBadge.Length > 0 ? (Canvas.MeasureText(subBadge, subFs) + app.Scale(8)) : 0;
+                    string fitCh = Ellipsis.Fit(chTitle, colW - app.Scale(30) - badgeW, itemFs);
+                    c.DrawText(cx + app.Scale(22), Canvas.CenterTextY(cy, cardH, itemFs), fitCh, textPrimary, itemFs);
+                    if (subBadge.Length > 0) {
+                        c.DrawText(cx + colW - badgeW - app.Scale(6), Canvas.CenterTextY(cy, cardH, subFs), subBadge, textSecondary, subFs);
+                    }
+                }
+            }
+
+            // 演讲者备注卡片
+            if (hasNote) {
+                int ny = this.by + this.bh - pad - noteH;
+                c.SurfaceRoundRect(innerX, ny, innerW, noteH, app.Scale(8),
+                    MindCanvasRenderer.WithAlpha(cardBg, 220), cardBorder, 1);
+                int nFs = app.Scale(12);
+                string cleanNote = topic.note.Replace("\r\n", " · ").Replace("\n", " · ").Trim();
+                string fitNote = Ellipsis.Fit(cleanNote, innerW - app.Scale(24), nFs);
+                c.DrawText(innerX + app.Scale(12), Canvas.CenterTextY(ny, noteH, nFs), fitNote, textSecondary, nFs);
+            }
+        } finally {
+            c.PopClipRect();
+        }
+    }
+}
+
+partial class ZanMindApp {
+    public void OnPresentSheet() {
+        PresentActiveSheet();
+    }
+
+    static void PresentActiveSheet() {
+        MindSheet sheet = canvas.ActiveSheet();
+        if (sheet == null || sheet.rootTopic == null) { return; }
+        List<MindTopic> slides = new List<MindTopic>();
+        CollectSlides(sheet.rootTopic, slides);
+        if (slides.Count == 0) { return; }
+
+        int index = 0;
+        MindTopic selection = canvas.SelectedTopic();
+        if (selection != null) {
+            for (int i = 0; i < slides.Count; i = i + 1) {
+                if (slides[i].id == selection.id) { index = i; break; }
+            }
+        }
+
+        App app = ui.GetApp();
+        MindSlideStage stage = new MindSlideStage(canvas.Workbook(), sheet.ResolveTheme(), slides, index);
+        Checkbox syncCanvas = new Checkbox(MindI18n.T("dlg.present_sync"));
+        syncCanvas.SetChecked(true);
+
+        Flex body = Flex.Column();
+        body.ClassName = "column gap-small";
+        body.Add(stage);
+        body.Add(syncCanvas);
+
+        Action updateSlide = () => {
+            stage.index = index;
+            stage.Invalidate();
+            if (syncCanvas.IsChecked()) {
+                canvas.SelectTopic(slides[index].id, true);
+            }
+            app.RequestRedraw();
+        };
+
+        Button previous = new Button(MindI18n.T("dlg.present_prev"));
+        previous.ClassName = "secondary small";
+        previous.Click.Add(() => {
+            index = Math.Max(0, index - 1);
+            updateSlide();
+        });
+
+        Button next = new Button(MindI18n.T("dlg.present_next"));
+        next.ClassName = "primary small";
+        next.Click.Add(() => {
+            index = Math.Min(slides.Count - 1, index + 1);
+            updateSlide();
+        });
+
+        Button close = new Button(MindI18n.T("dlg.close"));
+        close.ClassName = "secondary small";
+
+        Modal dialog = new Modal(MindI18n.TFmt("dlg.present_title", sheet.title != null ? sheet.title : ""));
+        dialog.Width(860);
+        dialog.Content(body);
+        close.Click.Add(() => { dialog.Hide(); });
+        dialog.Actions(new List<Control> { close, previous, next });
+        dialog.Close.Add(() => {
+            app.Post(() => {
+                previous.Click.Clear();
+                next.Click.Clear();
+                close.Click.Clear();
+            });
+        });
+        dialog.Show(app);
+    }
+
+    static void CollectSlides(MindTopic topic, List<MindTopic> slides) {
+        slides.Add(topic);
+        for (int i = 0; i < topic.children.Count; i = i + 1) {
+            CollectSlides(topic.children[i], slides);
+        }
+        for (int i = 0; i < topic.detachedChildren.Count; i = i + 1) {
+            CollectSlides(topic.detachedChildren[i], slides);
+        }
+    }
+}

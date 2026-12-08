@@ -1,0 +1,433 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Json;
+using Gui;
+using Gui.Widget;
+using MindMap;
+using MindMap.Models;
+
+// 本机用户偏好模型（语言 / 皮肤 / AI 配置 / 最近打开文件）
+internal class ZanMindPrefs {
+    public string language;
+    public int skinIndex;
+    public string aiBaseUrl;
+    public string aiModel;
+    public string aiApiKey;
+    public List<string> recentFiles;
+
+    public ZanMindPrefs() {
+        this.language = "auto";
+        this.skinIndex = 0;
+        this.aiBaseUrl = "";
+        this.aiModel = "";
+        this.aiApiKey = "";
+        this.recentFiles = new List<string>();
+    }
+}
+
+partial class ZanMindApp {
+    static ZanMindPrefs prefs = new ZanMindPrefs();
+
+    static string SettingsFilePath() {
+        string baseDir = "";
+#if WINDOWS
+        baseDir = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+#elif MACOS
+        string home = Environment.GetEnvironmentVariable("HOME");
+        if (home != null && home != "") { baseDir = Path.Combine(home, "Library/Application Support"); }
+#else
+        baseDir = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+        if (baseDir == null || !Path.IsPathRooted(baseDir)) {
+            string home = Environment.GetEnvironmentVariable("HOME");
+            if (home != null && home != "") { baseDir = Path.Combine(home, ".config"); }
+        }
+#endif
+        if (baseDir == null || baseDir == "" || !Path.IsPathRooted(baseDir)) { return ""; }
+        return Path.Combine(baseDir, "ZanMind/settings.json");
+    }
+
+    static void LoadUserPreferences(App app) {
+        prefs = new ZanMindPrefs();
+        string path = SettingsFilePath();
+        if (path != "" && File.Exists(path)) {
+            try {
+                string raw = File.ReadAllText(path);
+                JsonValue root = raw != null ? JsonValue.Parse(raw) : null;
+                if (root != null && root.IsObject()) {
+                    JsonValue vLang = root.Get("language");
+                    if (vLang != null && vLang.IsString()) { prefs.language = vLang.AsString("auto"); }
+                    JsonValue vSkin = root.Get("skinIndex");
+                    if (vSkin != null && vSkin.IsNumber()) { prefs.skinIndex = (int)vSkin.AsInt(0); }
+                    JsonValue vUrl = root.Get("aiBaseUrl");
+                    if (vUrl != null && vUrl.IsString()) { prefs.aiBaseUrl = vUrl.AsString(""); }
+                    JsonValue vModel = root.Get("aiModel");
+                    if (vModel != null && vModel.IsString()) { prefs.aiModel = vModel.AsString(""); }
+                    JsonValue vKey = root.Get("aiApiKey");
+                    if (vKey != null && vKey.IsString()) { prefs.aiApiKey = vKey.AsString(""); }
+                    JsonValue vRecent = root.Get("recentFiles");
+                    if (vRecent != null && vRecent.IsArray()) {
+                        for (int i = 0; i < vRecent.Count() && i < 10; i = i + 1) {
+                            JsonValue item = vRecent.At(i);
+                            if (item != null && item.IsString()) {
+                                string rp = item.AsString("").Trim();
+                                if (rp != "" && !prefs.recentFiles.Contains(rp)) {
+                                    prefs.recentFiles.Add(rp);
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (Exception) { }
+        }
+
+        string resolvedLang = prefs.language;
+        if (resolvedLang == null || resolvedLang == "" || resolvedLang == "auto") {
+            string envLang = Environment.GetEnvironmentVariable("ZANMIND_LANG");
+            if (envLang != null && envLang.Trim() != "") {
+                resolvedLang = MindI18n.NormalizeLanguage(envLang);
+            } else {
+                resolvedLang = MindI18n.NormalizeLanguage(Lang.DetectSystemLocale());
+            }
+        } else {
+            resolvedLang = MindI18n.NormalizeLanguage(resolvedLang);
+        }
+        MindI18n.SetLanguage(resolvedLang);
+        Lang.Set(resolvedLang);
+
+        if (app != null && prefs.skinIndex >= 0) {
+            app.EnableSkins(prefs.skinIndex);
+        }
+    }
+
+    static void SaveUserPreferences() {
+        string path = SettingsFilePath();
+        if (path == "") { return; }
+        try {
+            string dir = Path.GetDirectoryName(path);
+            if (dir != null && dir != "" && !Directory.Exists(dir)) {
+                Directory.CreateDirectoryRecursive(dir);
+            }
+            JsonValue root = JsonValue.NewObject();
+            root.PutStr("language", prefs.language != null ? prefs.language : "auto");
+            root.PutInt("skinIndex", prefs.skinIndex);
+            root.PutStr("aiBaseUrl", prefs.aiBaseUrl != null ? prefs.aiBaseUrl : "");
+            root.PutStr("aiModel", prefs.aiModel != null ? prefs.aiModel : "");
+            root.PutStr("aiApiKey", prefs.aiApiKey != null ? prefs.aiApiKey : "");
+            JsonValue arr = JsonValue.NewArray();
+            for (int i = 0; i < prefs.recentFiles.Count && i < 10; i = i + 1) {
+                arr.Append(JsonValue.NewStr(prefs.recentFiles[i]));
+            }
+            root.Put("recentFiles", arr);
+            WriteTextFileAtomic(path, root.ToJson());
+        } catch (Exception) { }
+    }
+
+    static void RecordRecentFile(string path) {
+        if (path == null || path.Trim() == "") { return; }
+        string clean = path.Trim();
+        int existing = prefs.recentFiles.IndexOf(clean);
+        if (existing >= 0) { prefs.recentFiles.RemoveAt(existing); }
+        prefs.recentFiles.Insert(0, clean);
+        while (prefs.recentFiles.Count > 10) {
+            prefs.recentFiles.RemoveAt(prefs.recentFiles.Count - 1);
+        }
+        SaveUserPreferences();
+    }
+
+    static void SwitchLanguageLive(string langCode) {
+        string norm = MindI18n.NormalizeLanguage(langCode);
+        prefs.language = norm;
+        MindI18n.SetLanguage(norm);
+        Lang.Set(norm);
+        SaveUserPreferences();
+        ApplyLanguageToUi();
+    }
+
+    public void OnCycleLanguage() {
+        string cur = MindI18n.Language();
+        if (cur == MindI18n.LangZh) { SwitchLanguageLive(MindI18n.LangZhTw); }
+        else if (cur == MindI18n.LangZhTw) { SwitchLanguageLive(MindI18n.LangEn); }
+        else if (cur == MindI18n.LangEn) { SwitchLanguageLive(MindI18n.LangEs); }
+        else { SwitchLanguageLive(MindI18n.LangZh); }
+    }
+
+    static void ApplyLanguageToUi() {
+        if (ui == null) { return; }
+        ToolStrip tb = (ToolStrip)ui.Ctl("MainToolbar");
+        if (tb != null) {
+            string spec = MindI18n.T("tb.new") + ":file-plus|"
+                + MindI18n.T("tb.templates") + ":layout-grid|"
+                + MindI18n.T("tb.open") + ":folder|"
+                + MindI18n.T("tb.recent") + ":history|"
+                + MindI18n.T("tb.save") + ":device-floppy|"
+                + "-|"
+                + MindI18n.T("tb.undo") + ":arrow-back-up|"
+                + MindI18n.T("tb.redo") + ":arrow-forward-up|"
+                + "-|"
+                + MindI18n.T("tb.child") + ":list-tree|"
+                + MindI18n.T("tb.sibling") + ":plus|"
+                + MindI18n.T("tb.boundary") + ":box|"
+                + MindI18n.T("tb.summary") + ":brackets|"
+                + MindI18n.T("tb.relationship") + ":link-plus|"
+                + MindI18n.T("tb.image") + ":photo|"
+                + "-|"
+                + MindI18n.T("tb.search") + ":search|"
+                + MindI18n.T("tb.focus_branch") + ":target|"
+                + MindI18n.T("tb.export") + ":download|"
+                + ">" + MindI18n.T("tb.settings") + ":settings|"
+                + ">" + MindI18n.T("tb.fit") + ":maximize|"
+                + ">" + MindI18n.T("tb.outline") + ":layout-sidebar|"
+                + ">" + MindI18n.T("tb.inspector") + ":palette";
+            tb.SetItemsText(spec);
+        }
+
+        SetCtlText("BtnSheetOps", MindI18n.T("bar.sheet_ops"));
+        SetCtlText("BtnFilter", MindI18n.T("bar.filter"));
+        SetCtlText("BtnBoard", MindI18n.T("bar.board"));
+        SetCtlText("BtnSnapshots", MindI18n.T("bar.snapshots"));
+        SetCtlText("BtnRelationships", MindI18n.T("bar.annotations"));
+        SetCtlText("BtnBatch", MindI18n.T("bar.batch"));
+        SetCtlText("BtnPresentation", MindI18n.T("bar.present"));
+        SetCtlText("BtnAiBranch", MindI18n.T("bar.ai"));
+        SetCtlText("BtnZen", MindI18n.T("bar.zen"));
+        SetCtlText("BtnCmd", MindI18n.T("bar.commands"));
+        SetCtlText("BtnLang", MindI18n.LanguageShortLabel(MindI18n.Language()));
+        SetCtlText("BtnZoomFit", MindI18n.T("bar.fit"));
+
+        if (outlineView != null) { outlineView.RefreshLanguage(); }
+        if (inspector != null) { inspector.RefreshLanguage(); }
+        SyncToolbarStates();
+        RefreshWindowTitle();
+        RefreshStatusBar();
+        if (ui.GetApp() != null) { ui.GetApp().RequestRedraw(); }
+    }
+
+    static void SetCtlText(string id, string text) {
+        Control ctl = ui != null ? ui.Ctl(id) : null;
+        Button btn = ctl as Button;
+        if (btn != null) { btn.SetText(text); }
+    }
+
+    static void OnOpenSettings() {
+        if (ui == null || canvas == null || documentPrompt != null) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
+
+        Flex root = Flex.Column();
+        root.ClassName = "column gap-medium";
+
+        // 1. 语言选择行
+        root.Add(new Label(MindI18n.T("dlg.language_label")));
+        Flex langRow = Flex.Row();
+        langRow.ClassName = "row gap-small";
+        Button btnZh = new Button("简体中文");
+        Button btnZhTw = new Button("繁體中文");
+        Button btnEn = new Button("English");
+        Button btnEs = new Button("Español");
+        string curLang = MindI18n.Language();
+        btnZh.ClassName = curLang == MindI18n.LangZh ? "primary small" : "secondary small";
+        btnZhTw.ClassName = curLang == MindI18n.LangZhTw ? "primary small" : "secondary small";
+        btnEn.ClassName = curLang == MindI18n.LangEn ? "primary small" : "secondary small";
+        btnEs.ClassName = curLang == MindI18n.LangEs ? "primary small" : "secondary small";
+        langRow.Add(btnZh);
+        langRow.Add(btnZhTw);
+        langRow.Add(btnEn);
+        langRow.Add(btnEs);
+        root.Add(langRow);
+
+        // 2. 皮肤选择行
+        root.Add(new Label(MindI18n.T("dlg.skin_label")));
+        Flex skinRow = Flex.Row();
+        skinRow.ClassName = "row gap-small";
+        Button btnLight = new Button(MindI18n.T("dlg.skin_light"));
+        Button btnDark = new Button(MindI18n.T("dlg.skin_dark"));
+        btnLight.ClassName = prefs.skinIndex == 0 ? "primary small" : "secondary small";
+        btnDark.ClassName = prefs.skinIndex == 1 ? "primary small" : "secondary small";
+        skinRow.Add(btnLight);
+        skinRow.Add(btnDark);
+        root.Add(skinRow);
+
+        // 3. AI 服务配置
+        root.Add(new Label(MindI18n.T("dlg.ai_section")));
+        Input urlIn = new Input(MindI18n.T("dlg.ai_url"));
+        urlIn.SetText(prefs.aiBaseUrl != null ? prefs.aiBaseUrl : "");
+        Input modelIn = new Input(MindI18n.T("dlg.ai_model"));
+        modelIn.SetText(prefs.aiModel != null ? prefs.aiModel : "");
+        Input keyIn = new Input(MindI18n.T("dlg.ai_key"));
+        keyIn.SetText(prefs.aiApiKey != null ? prefs.aiApiKey : "");
+        root.Add(urlIn);
+        root.Add(modelIn);
+        root.Add(keyIn);
+
+        Modal dialog = new Modal(MindI18n.T("dlg.settings_title"));
+        dialog.Width(540);
+        dialog.Content(root);
+
+        btnZh.Click.Add(() => { SwitchLanguageLive(MindI18n.LangZh); dialog.Hide(); OnOpenSettings(); });
+        btnZhTw.Click.Add(() => { SwitchLanguageLive(MindI18n.LangZhTw); dialog.Hide(); OnOpenSettings(); });
+        btnEn.Click.Add(() => { SwitchLanguageLive(MindI18n.LangEn); dialog.Hide(); OnOpenSettings(); });
+        btnEs.Click.Add(() => { SwitchLanguageLive(MindI18n.LangEs); dialog.Hide(); OnOpenSettings(); });
+        btnLight.Click.Add(() => {
+            prefs.skinIndex = 0;
+            app.EnableSkins(0);
+            SaveUserPreferences();
+            dialog.Hide();
+            OnOpenSettings();
+        });
+        btnDark.Click.Add(() => {
+            prefs.skinIndex = 1;
+            app.EnableSkins(1);
+            SaveUserPreferences();
+            dialog.Hide();
+            OnOpenSettings();
+        });
+
+        Button saveBtn = new Button(MindI18n.T("dlg.save"));
+        saveBtn.ClassName = "primary small";
+        saveBtn.Click.Add(() => {
+            prefs.aiBaseUrl = urlIn.GetText().Trim();
+            prefs.aiModel = modelIn.GetText().Trim();
+            prefs.aiApiKey = keyIn.GetText().Trim();
+            SaveUserPreferences();
+            dialog.Hide();
+            SetStatusMessage(MindI18n.T("dlg.settings_saved"));
+            RefreshStatusBar();
+        });
+        Button closeBtn = new Button(MindI18n.T("dlg.close"));
+        closeBtn.ClassName = "secondary small";
+        closeBtn.Click.Add(() => { dialog.Hide(); });
+
+        dialog.Close.Add(() => {
+            app.Post(() => {
+                btnZh.Click.Clear(); btnZhTw.Click.Clear(); btnEn.Click.Clear(); btnEs.Click.Clear();
+                btnLight.Click.Clear(); btnDark.Click.Clear();
+                saveBtn.Click.Clear(); closeBtn.Click.Clear();
+            });
+        });
+        dialog.Actions(new List<Control> { closeBtn, saveBtn });
+        dialog.Show(app);
+    }
+
+    static void OnNewFromTemplate() {
+        if (ui == null || canvas == null || documentPrompt != null) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
+
+        List<MindTemplateInfo> catalog = MindTemplates.Catalog();
+        ScrollColumn list = new ScrollColumn();
+        list.InlineStyle("height:320px");
+        List<Button> btns = new List<Button>();
+
+        Modal dialog = new Modal(MindI18n.T("dlg.templates_title"));
+        dialog.Width(540);
+
+        for (int i = 0; i < catalog.Count; i = i + 1) {
+            MindTemplateInfo info = catalog[i];
+            string tplId = info.id;
+            Flex row = Flex.Row();
+            row.ClassName = "row gap-small";
+            row.InlineStyle("align-items:center;padding:6px 4px;border-bottom:1px solid var(--divider)");
+            Flex meta = Flex.Column();
+            meta.InlineStyle("flex:1;min-width:0");
+            Label titleLbl = new Label(info.title);
+            Label subLbl = new Label(info.subtitle);
+            subLbl.ClassName = "text-secondary";
+            meta.Add(titleLbl);
+            meta.Add(subLbl);
+            Button useBtn = new Button(MindI18n.T("tb.new"));
+            useBtn.ClassName = i == 0 ? "primary small" : "secondary small";
+            useBtn.Click.Add(() => {
+                dialog.Hide();
+                ConfirmDocumentChange(MindI18n.T("act.new"), () => {
+                    ioLoadSeq = ioLoadSeq + 1;
+                    MindWorkbook wb = MindTemplates.Create(tplId);
+                    transientStatus = info.title;
+                    LoadWorkbookOnUi(wb, "", true);
+                });
+            });
+            btns.Add(useBtn);
+            row.Add(meta);
+            row.Add(useBtn);
+            list.Add(row);
+        }
+
+        dialog.Content(list);
+        Button cancel = new Button(MindI18n.T("dlg.cancel"));
+        cancel.ClassName = "secondary small";
+        cancel.Click.Add(() => { dialog.Hide(); });
+        btns.Add(cancel);
+        dialog.Close.Add(() => {
+            app.Post(() => {
+                for (int i = 0; i < btns.Count; i = i + 1) { btns[i].Click.Clear(); }
+            });
+        });
+        dialog.Actions(new List<Control> { cancel });
+        dialog.Show(app);
+    }
+
+    static void OnOpenRecentFiles() {
+        if (ui == null || canvas == null || documentPrompt != null) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
+
+        ScrollColumn list = new ScrollColumn();
+        list.InlineStyle("height:260px");
+        List<Button> btns = new List<Button>();
+
+        Modal dialog = new Modal(MindI18n.T("dlg.recent_title"));
+        dialog.Width(560);
+
+        if (prefs.recentFiles.Count == 0) {
+            list.Add(new Label(MindI18n.T("dlg.recent_empty")));
+        } else {
+            for (int i = 0; i < prefs.recentFiles.Count; i = i + 1) {
+                string filePath = prefs.recentFiles[i];
+                Flex row = Flex.Row();
+                row.ClassName = "row gap-small";
+                row.InlineStyle("align-items:center;padding:4px 0");
+                Label lbl = new Label(Path.GetFileName(filePath) + "  (" + filePath + ")");
+                lbl.InlineStyle("flex:1;min-width:0");
+                Button openBtn = new Button(MindI18n.T("tb.open"));
+                openBtn.ClassName = "secondary small";
+                openBtn.Click.Add(() => {
+                    dialog.Hide();
+                    if (!File.Exists(filePath)) {
+                        SetStatusMessage("File not found: " + filePath);
+                        RefreshStatusBar();
+                        return;
+                    }
+                    ConfirmDocumentChange(MindI18n.T("act.open"), () => { LoadFileAsync(filePath); });
+                });
+                btns.Add(openBtn);
+                row.Add(lbl);
+                row.Add(openBtn);
+                list.Add(row);
+            }
+        }
+
+        Button clearBtn = new Button(MindI18n.T("dlg.recent_clear"));
+        clearBtn.ClassName = "secondary small";
+        clearBtn.Disabled = prefs.recentFiles.Count == 0;
+        clearBtn.Click.Add(() => {
+            prefs.recentFiles.Clear();
+            SaveUserPreferences();
+            dialog.Hide();
+        });
+        Button closeBtn = new Button(MindI18n.T("dlg.close"));
+        closeBtn.ClassName = "secondary small";
+        closeBtn.Click.Add(() => { dialog.Hide(); });
+        btns.Add(clearBtn);
+        btns.Add(closeBtn);
+
+        dialog.Content(list);
+        dialog.Close.Add(() => {
+            app.Post(() => {
+                for (int i = 0; i < btns.Count; i = i + 1) { btns[i].Click.Clear(); }
+            });
+        });
+        dialog.Actions(new List<Control> { clearBtn, closeBtn });
+        dialog.Show(app);
+    }
+}

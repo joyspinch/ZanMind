@@ -1,0 +1,75 @@
+using System;
+using System.Collections.Generic;
+using Gui;
+using Gui.Widget;
+using MindMap.Commands;
+using MindMap.Models;
+
+partial class ZanMindApp {
+    public void OnCollaborationDemo() {
+        OpenCollaborationDemoDialog();
+    }
+
+    static void OpenCollaborationDemoDialog() {
+        MindSheet sheet = canvas.ActiveSheet();
+        MindTopic selected = canvas.SelectedTopic();
+        if (sheet == null || selected == null) { return; }
+
+        MindSharedSheet session = new MindSharedSheet(sheet);
+        string topicId = selected.id;
+        Flex clients = Flex.Row();
+        clients.ClassName = "gap-medium";
+        clients.Add(BuildDemoClient(session, topicId, "客户端 A · 编辑者", MindSharedAccess.Editor));
+        clients.Add(BuildDemoClient(session, topicId, "客户端 B · 编辑者", MindSharedAccess.Editor));
+        clients.Add(BuildDemoClient(session, topicId, "客户端 C · 查看者", MindSharedAccess.Viewer));
+
+        Modal dialog = new Modal("协作演示 · 本机模拟客户端");
+        dialog.Width(840);
+        dialog.Content(clients);
+        dialog.Actions(new List<Control>());
+        dialog.Show(ui.GetApp());
+    }
+
+    static Flex BuildDemoClient(MindSharedSheet session, string topicId, string name, MindSharedAccess access) {
+        Flex panel = Flex.Column();
+        panel.ClassName = "column gap-small";
+        panel.InlineStyle("flex:1;min-width:0");
+        panel.Add(new Label(name));
+        MindSharedSnapshot snapshot = session.Read();
+        TextArea state = new TextArea();
+        state.ReadOnly(true);
+        state.SetText(DemoSnapshotText(snapshot, topicId));
+        panel.Add(state);
+        Input draft = new Input("输入主题新标题");
+        draft.Disabled = access == MindSharedAccess.Viewer;
+        panel.Add(draft);
+        Button refresh = new Button("读取最新版本");
+        refresh.Click.Add(() => {
+            snapshot = session.Read();
+            state.SetText(DemoSnapshotText(snapshot, topicId));
+        });
+        panel.Add(refresh);
+        Button submit = new Button("提交改名");
+        submit.Disabled = access == MindSharedAccess.Viewer;
+        submit.Click.Add(() => {
+            MindSharedEditResult result = session.RenameTopic(access, snapshot.revision, topicId, draft.GetText().Trim());
+            if (result == MindSharedEditResult.Applied) {
+                snapshot = session.Read();
+                state.SetText(DemoSnapshotText(snapshot, topicId));
+            } else if (result == MindSharedEditResult.Conflict) {
+                state.SetText("版本冲突。请读取最新版本后再提交，草稿已保留。\n" + DemoSnapshotText(snapshot, topicId));
+            } else if (result == MindSharedEditResult.Unchanged) {
+                state.SetText("标题无变化\n" + DemoSnapshotText(snapshot, topicId));
+            } else {
+                state.SetText("无法提交。请输入非空标题。\n" + DemoSnapshotText(snapshot, topicId));
+            }
+        });
+        panel.Add(submit);
+        return panel;
+    }
+
+    static string DemoSnapshotText(MindSharedSnapshot snapshot, string topicId) {
+        MindTopic topic = snapshot.sheet.FindTopic(topicId);
+        return "版本 " + Convert.ToString(snapshot.revision) + "\n" + (topic != null ? topic.title : "主题已删除");
+    }
+}

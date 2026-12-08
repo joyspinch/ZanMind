@@ -1,0 +1,264 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Json;
+using Gui;
+using Gui.Widget;
+using MindMap;
+using MindMap.Codec;
+using MindMap.Models;
+
+class SnapshotRecord {
+    public string id;
+    public string label;
+    public string timestamp;
+    public int topicCount;
+    public string filePath;
+
+    public SnapshotRecord() {
+        this.id = "";
+        this.label = "";
+        this.timestamp = "";
+        this.topicCount = 0;
+        this.filePath = "";
+    }
+}
+
+partial class ZanMindApp {
+    static string SnapshotsDirectory() {
+        string settingsPath = SettingsFilePath();
+        if (settingsPath == "") { return ""; }
+        string baseDir = Path.GetDirectoryName(settingsPath);
+        if (baseDir == null || baseDir == "") { return ""; }
+        return Path.Combine(baseDir, "snapshots");
+    }
+
+    static string SnapshotsIndexFile() {
+        string dir = SnapshotsDirectory();
+        if (dir == "") { return ""; }
+        return Path.Combine(dir, "index.json");
+    }
+
+    static List<SnapshotRecord> LoadSnapshotIndex() {
+        List<SnapshotRecord> list = new List<SnapshotRecord>();
+        string idxPath = SnapshotsIndexFile();
+        if (idxPath == "" || !File.Exists(idxPath)) { return list; }
+        try {
+            string txt = File.ReadAllText(idxPath);
+            JsonValue root = txt != null ? JsonValue.Parse(txt) : null;
+            if (root == null || !root.IsArray()) { return list; }
+            for (int i = 0; i < root.Count(); i = i + 1) {
+                JsonValue item = root.At(i);
+                if (item == null || !item.IsObject()) { continue; }
+                SnapshotRecord rec = new SnapshotRecord();
+                JsonValue vId = item.Get("id");
+                if (vId != null && vId.IsString()) { rec.id = vId.AsString(""); }
+                JsonValue vLbl = item.Get("label");
+                if (vLbl != null && vLbl.IsString()) { rec.label = vLbl.AsString(""); }
+                JsonValue vTs = item.Get("timestamp");
+                if (vTs != null && vTs.IsString()) { rec.timestamp = vTs.AsString(""); }
+                JsonValue vCnt = item.Get("topicCount");
+                if (vCnt != null && vCnt.IsNumber()) { rec.topicCount = (int)vCnt.AsInt(0); }
+                JsonValue vPath = item.Get("filePath");
+                if (vPath != null && vPath.IsString()) { rec.filePath = vPath.AsString(""); }
+                if (rec.filePath != "" && File.Exists(rec.filePath)) {
+                    list.Add(rec);
+                }
+            }
+        } catch (Exception) { }
+        return list;
+    }
+
+    static void SaveSnapshotIndex(List<SnapshotRecord> list) {
+        string idxPath = SnapshotsIndexFile();
+        if (idxPath == "") { return; }
+        try {
+            JsonValue arr = JsonValue.NewArray();
+            for (int i = 0; i < list.Count && i < 20; i = i + 1) {
+                SnapshotRecord r = list[i];
+                JsonValue obj = JsonValue.NewObject();
+                obj.PutStr("id", r.id);
+                obj.PutStr("label", r.label);
+                obj.PutStr("timestamp", r.timestamp);
+                obj.PutInt("topicCount", r.topicCount);
+                obj.PutStr("filePath", r.filePath);
+                arr.Append(obj);
+            }
+            WriteTextFileAtomic(idxPath, arr.ToJson());
+        } catch (Exception) { }
+    }
+
+    static bool CreateLocalSnapshot(string labelText) {
+        if (canvas == null) { return false; }
+        string dir = SnapshotsDirectory();
+        if (dir == "") { return false; }
+        try {
+            if (!Directory.Exists(dir)) {
+                Directory.CreateDirectoryRecursive(dir);
+            }
+            MindWorkbook wb = CloneWorkbookForSave(canvas.Workbook());
+            long unixMs = DateTime.GetCurrentUnixMilliseconds();
+            string sid = Convert.ToString(unixMs) + "-" + Guid.New().Substring(0, 6);
+            string snapPath = Path.Combine(dir, sid + ".xmind");
+            XMindArchiveCodec.SaveFile(wb, snapPath);
+
+            int totalTopics = 0;
+            for (int i = 0; i < wb.sheets.Count; i = i + 1) {
+                if (wb.sheets[i] != null && wb.sheets[i].rootTopic != null) {
+                    totalTopics = totalTopics + wb.sheets[i].rootTopic.CountSubtree();
+                }
+            }
+
+            string cleanLabel = (labelText != null && labelText.Trim().Length > 0)
+                ? labelText.Trim()
+                : DocumentDisplayName();
+            SnapshotRecord rec = new SnapshotRecord();
+            rec.id = sid;
+            rec.label = cleanLabel;
+            rec.timestamp = DateTime.Now().ToString();
+            rec.topicCount = totalTopics;
+            rec.filePath = snapPath;
+
+            List<SnapshotRecord> all = LoadSnapshotIndex();
+            all.Insert(0, rec);
+            while (all.Count > 20) {
+                SnapshotRecord old = all[all.Count - 1];
+                all.RemoveAt(all.Count - 1);
+                try { if (File.Exists(old.filePath)) { File.Delete(old.filePath); } } catch (Exception) { }
+            }
+            SaveSnapshotIndex(all);
+            return true;
+        } catch (Exception) {
+            return false;
+        }
+    }
+
+    public void OnOpenSnapshots() {
+        OpenSnapshotsModal();
+    }
+
+    static void OpenSnapshotsModal() {
+        if (ui == null || canvas == null || canvas.IsEditing() || documentPrompt != null) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
+
+        List<Button> rowBtns = new List<Button>();
+
+        Flex root = Flex.Column();
+        root.ClassName = "column gap-small";
+
+        Flex createRow = Flex.Row();
+        createRow.ClassName = "row gap-small";
+        Input noteIn = new Input(MindI18n.T("snap.note_ph"));
+        noteIn.InlineStyle("flex:1");
+        Button takeBtn = new Button(MindI18n.T("snap.take"));
+        takeBtn.ClassName = "primary small";
+        createRow.Add(noteIn);
+        createRow.Add(takeBtn);
+        root.Add(createRow);
+
+        Flex listBox = Flex.Column();
+        listBox.ClassName = "column gap-small";
+        root.Add(listBox);
+
+        Modal dialog = new Modal(MindI18n.T("snap.title"));
+        dialog.Width(600);
+        dialog.Content(root);
+
+        Action rebuild = null;
+        rebuild = () => {
+            for (int i = 0; i < rowBtns.Count; i = i + 1) { rowBtns[i].Click.Clear(); }
+            rowBtns.Clear();
+            listBox.RemoveAll();
+
+            List<SnapshotRecord> snaps = LoadSnapshotIndex();
+            if (snaps.Count == 0) {
+                Label emptyLbl = new Label(MindI18n.T("snap.empty"));
+                emptyLbl.ClassName = "text-secondary";
+                listBox.Add(emptyLbl);
+            } else {
+                int maxShow = snaps.Count < 8 ? snaps.Count : 8;
+                for (int i = 0; i < maxShow; i = i + 1) {
+                    SnapshotRecord rec = snaps[i];
+                    string recPath = rec.filePath;
+                    string recLabel = rec.label;
+                    string recId = rec.id;
+
+                    Flex row = Flex.Row();
+                    row.ClassName = "row gap-small";
+
+                    Label info = new Label(rec.label + " · " + Convert.ToString(rec.topicCount) + " · " + rec.timestamp);
+                    info.InlineStyle("flex:1");
+                    row.Add(info);
+
+                    Button restoreBtn = new Button(MindI18n.T("snap.restore"));
+                    restoreBtn.ClassName = "primary small";
+                    restoreBtn.Click.Add(() => {
+                        try {
+                            MindWorkbook loaded = XMindArchiveCodec.LoadFile(recPath);
+                            if (loaded != null) {
+                                dialog.Hide();
+                                string keepPath = currentFilePath;
+                                LoadWorkbookOnUi(loaded, keepPath, false);
+                                canvas.SetDirty(true);
+                                SetStatusMessage(MindI18n.TFmt("snap.restored", recLabel));
+                                RefreshWindowTitle();
+                                RefreshStatusBar();
+                            }
+                        } catch (Exception) { }
+                    });
+
+                    Button delBtn = new Button(MindI18n.T("dlg.delete"));
+                    delBtn.ClassName = "secondary small";
+                    delBtn.Click.Add(() => {
+                        List<SnapshotRecord> curList = LoadSnapshotIndex();
+                        for (int k = curList.Count - 1; k >= 0; k = k - 1) {
+                            if (curList[k].id == recId) {
+                                try { if (File.Exists(curList[k].filePath)) { File.Delete(curList[k].filePath); } } catch (Exception) { }
+                                curList.RemoveAt(k);
+                            }
+                        }
+                        SaveSnapshotIndex(curList);
+                        rebuild();
+                    });
+
+                    rowBtns.Add(restoreBtn);
+                    rowBtns.Add(delBtn);
+                    row.Add(restoreBtn);
+                    row.Add(delBtn);
+                    listBox.Add(row);
+                }
+            }
+            app.RequestRedraw();
+        };
+
+        takeBtn.Click.Add(() => {
+            string lbl = noteIn.GetText().Trim();
+            if (CreateLocalSnapshot(lbl)) {
+                noteIn.SetText("");
+                SetStatusMessage(MindI18n.TFmt("snap.saved", lbl.Length > 0 ? lbl : DocumentDisplayName()));
+                RefreshStatusBar();
+                rebuild();
+            }
+        });
+
+        Button closeBtn = new Button(MindI18n.T("dlg.close"));
+        closeBtn.ClassName = "secondary small";
+        closeBtn.Click.Add(() => { dialog.Hide(); });
+        dialog.Actions(new List<Control> { closeBtn });
+        dialog.Close.Add(() => {
+            app.Post(() => {
+                takeBtn.Click.Clear();
+                closeBtn.Click.Clear();
+                for (int i = 0; i < rowBtns.Count; i = i + 1) { rowBtns[i].Click.Clear(); }
+                rowBtns.Clear();
+                listBox.RemoveAll();
+                rebuild = null;
+                dialog.Close.Clear();
+            });
+        });
+
+        rebuild();
+        dialog.Show(app);
+    }
+}

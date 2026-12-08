@@ -1,0 +1,153 @@
+using System;
+using System.Collections.Generic;
+using Gui;
+using Gui.Widget;
+using MindMap;
+using MindMap.Models;
+
+partial class ZanMindApp {
+    public void OnBatchTopics() {
+        MindSheet sheet = canvas.ActiveSheet();
+        MindTopic current = canvas.SelectedTopic();
+        if (sheet == null || current == null || canvas.IsEditing()) { return; }
+        MindTopic parent = sheet.FindParent(current.id);
+        List<MindTopic> topics = parent != null ? parent.children : current.children;
+        List<string> selection = canvas.SelectedTopicIds();
+        if (selection.Count > 1) {
+            topics = new List<MindTopic>();
+            for (int i = 0; i < selection.Count; i = i + 1) {
+                MindTopic topic = sheet.FindTopic(selection[i]);
+                if (topic != null) { topics.Add(topic); }
+            }
+        }
+        if (topics.Count == 0) {
+            SetStatusMessage(MindI18n.T("outline.empty"));
+            RefreshStatusBar();
+            return;
+        }
+
+        List<string> ids = new List<string>();
+        List<Checkbox> checks = new List<Checkbox>();
+        ScrollColumn list = new ScrollColumn();
+        list.InlineStyle("height:200px");
+        for (int i = 0; i < topics.Count; i = i + 1) {
+            MindTopic topic = topics[i];
+            Checkbox check = new Checkbox(topic.title);
+            check.SetChecked(selection.Count > 1 ? true : selection.Contains(topic.id));
+            ids.Add(topic.id);
+            checks.Add(check);
+            list.Add(check);
+        }
+
+        App app = ui.GetApp();
+        int editAtStart = docEditSeq;
+        List<Button> allBtns = new List<Button>();
+
+        Flex body = Flex.Column();
+        body.ClassName = "column gap-small";
+        body.Add(list);
+
+        Input labelIn = new Input(MindI18n.T("dlg.batch_label_ph"));
+        body.Add(labelIn);
+
+        // 快速色板与样式操作行
+        Flex row1 = Flex.Row();
+        row1.ClassName = "row gap-small";
+        Button bBold = new Button(MindI18n.T("dlg.batch_bold_on"));
+        Button bPlain = new Button(MindI18n.T("dlg.batch_bold_off"));
+        Button bItalic = new Button(MindI18n.T("dlg.batch_italic_on"));
+        Button bStrike = new Button(MindI18n.T("dlg.batch_strike"));
+        bBold.ClassName = "secondary small";
+        bPlain.ClassName = "secondary small";
+        bItalic.ClassName = "secondary small";
+        bStrike.ClassName = "secondary small";
+        row1.Add(bBold); row1.Add(bPlain); row1.Add(bItalic); row1.Add(bStrike);
+        body.Add(row1);
+
+        Flex row2 = Flex.Row();
+        row2.ClassName = "row gap-small";
+        Button bFontDec = new Button("A-");
+        Button bFontInc = new Button("A+");
+        Button bBlue = new Button("Blue");
+        Button bGreen = new Button("Green");
+        Button bOrange = new Button("Orange");
+        Button bResetColor = new Button(MindI18n.T("insp.reset"));
+        bFontDec.ClassName = "secondary small";
+        bFontInc.ClassName = "secondary small";
+        bBlue.ClassName = "secondary small";
+        bGreen.ClassName = "secondary small";
+        bOrange.ClassName = "secondary small";
+        bResetColor.ClassName = "secondary small";
+        row2.Add(bFontDec); row2.Add(bFontInc); row2.Add(bBlue); row2.Add(bGreen); row2.Add(bOrange); row2.Add(bResetColor);
+        body.Add(row2);
+
+        Modal dialog = new Modal(MindI18n.TFmt("dlg.batch_title", Convert.ToString(topics.Count)));
+        dialog.Width(560);
+        dialog.Content(body);
+
+        Action<int, int, int, int, int, string, string, string, string> runBatch = (
+            int boldMode, int italicMode, int strikeMode, int fsDelta, int shapeOv,
+            string fillHex, string textHex, string addLbl, string mk) => {
+            if (canvas.ActiveSheet() != sheet || docEditSeq != editAtStart) {
+                dialog.Hide();
+                return;
+            }
+            List<string> picked = CollectCheckedIds(ids, checks);
+            if (picked.Count == 0) { return; }
+            dialog.Hide();
+            canvas.BatchUpdateTopics(picked, boldMode, italicMode, strikeMode, fsDelta, shapeOv, fillHex, textHex, addLbl, mk);
+        };
+
+        bBold.Click.Add(() => { runBatch(1, 0, 0, 0, -1, null, null, null, null); });
+        bPlain.Click.Add(() => { runBatch(2, 0, 0, 0, -1, null, null, null, null); });
+        bItalic.Click.Add(() => { runBatch(0, 1, 0, 0, -1, null, null, null, null); });
+        bStrike.Click.Add(() => { runBatch(0, 0, 1, 0, -1, null, null, null, null); });
+        bFontDec.Click.Add(() => { runBatch(0, 0, 0, -2, -1, null, null, null, null); });
+        bFontInc.Click.Add(() => { runBatch(0, 0, 0, 2, -1, null, null, null, null); });
+        bBlue.Click.Add(() => { runBatch(0, 0, 0, 0, -1, "#2563EB", "#FFFFFF", null, null); });
+        bGreen.Click.Add(() => { runBatch(0, 0, 0, 0, -1, "#059669", "#FFFFFF", null, null); });
+        bOrange.Click.Add(() => { runBatch(0, 0, 0, 0, -1, "#EA580C", "#FFFFFF", null, null); });
+        bResetColor.Click.Add(() => { runBatch(0, 0, 0, 0, -1, "", "", null, null); });
+
+        Button bApplyLabel = new Button(MindI18n.T("dlg.apply"));
+        bApplyLabel.ClassName = "primary small";
+        bApplyLabel.Click.Add(() => {
+            string lbl = labelIn.GetText().Trim();
+            if (lbl.Length == 0) { return; }
+            runBatch(0, 0, 0, 0, -1, null, null, lbl, null);
+        });
+
+        Button bDeleteAll = new Button(MindI18n.T("dlg.batch_delete"));
+        bDeleteAll.ClassName = "secondary small";
+        bDeleteAll.Click.Add(() => {
+            if (canvas.ActiveSheet() != sheet || docEditSeq != editAtStart) {
+                dialog.Hide();
+                return;
+            }
+            List<string> picked = CollectCheckedIds(ids, checks);
+            if (picked.Count == 0) { return; }
+            dialog.Hide();
+            canvas.DeleteTopicIds(picked);
+        });
+
+        allBtns.Add(bBold); allBtns.Add(bPlain); allBtns.Add(bItalic); allBtns.Add(bStrike);
+        allBtns.Add(bFontDec); allBtns.Add(bFontInc); allBtns.Add(bBlue); allBtns.Add(bGreen);
+        allBtns.Add(bOrange); allBtns.Add(bResetColor); allBtns.Add(bApplyLabel); allBtns.Add(bDeleteAll);
+
+        dialog.Close.Add(() => {
+            app.Post(() => {
+                for (int i = 0; i < allBtns.Count; i = i + 1) { allBtns[i].Click.Clear(); }
+            });
+        });
+        dialog.Actions(new List<Control> { bDeleteAll, bApplyLabel });
+        dialog.Show(app);
+    }
+
+    static List<string> CollectCheckedIds(List<string> ids, List<Checkbox> checks) {
+        List<string> selected = new List<string>();
+        for (int i = 0; i < checks.Count; i = i + 1) {
+            if (checks[i].IsChecked()) { selected.Add(ids[i]); }
+        }
+        return selected;
+    }
+}

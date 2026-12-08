@@ -1,0 +1,325 @@
+using System;
+using System.Collections.Generic;
+using Gui;
+using Gui.Widget;
+using MindMap;
+using MindMap.Models;
+using MindMap.Commands;
+
+partial class ZanMindApp {
+    // ==================== 全局查找与替换 (Ctrl+F / Ctrl+H) ====================
+
+    static void OnOpenFindReplace() {
+        if (ui == null || canvas == null || canvas.IsEditing() || documentPrompt != null) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
+
+        List<MindSearchMatch> matches = new List<MindSearchMatch>();
+        int currentIdx = -1;
+
+        Flex body = Flex.Column();
+        body.ClassName = "column gap-small";
+
+        Input findIn = new Input(MindI18n.T("dlg.search_ph"));
+        Input replaceIn = new Input(MindI18n.T("dlg.replace_ph"));
+        Label statusLbl = new Label("");
+        statusLbl.ClassName = "text-secondary";
+
+        body.Add(findIn);
+        body.Add(replaceIn);
+        body.Add(statusLbl);
+
+        Action jumpCurrent = () => {
+            if (matches.Count == 0 || currentIdx < 0 || currentIdx >= matches.Count) {
+                string emptyMsg = MindI18n.T("dlg.search_none");
+                statusLbl.Text = emptyMsg;
+                return;
+            }
+            MindSearchMatch m = matches[currentIdx];
+            MindWorkbook wb = canvas.Workbook();
+            if (wb != null && m.sheetIndex != wb.activeSheetIndex) {
+                canvas.SwitchSheet(m.sheetIndex);
+            }
+            canvas.SelectTopic(m.topicId, true);
+            string foundMsg = MindI18n.TFmt2("dlg.search_count",
+                Convert.ToString(matches.Count), Convert.ToString(currentIdx + 1))
+                + " · " + m.title;
+            statusLbl.Text = foundMsg;
+        };
+
+        Action runSearch = () => {
+            string q = findIn.GetText().Trim();
+            if (q.Length == 0) {
+                matches = new List<MindSearchMatch>();
+                currentIdx = -1;
+                string clr = "";
+                statusLbl.Text = clr;
+                return;
+            }
+            matches = MindEditorOps.SearchWorkbook(canvas.Workbook(), q, true);
+            currentIdx = matches.Count > 0 ? 0 : -1;
+            jumpCurrent();
+        };
+
+        findIn.Change.Add(runSearch);
+        findIn.Submit.Add(() => {
+            if (matches.Count == 0) { runSearch(); return; }
+            currentIdx = (currentIdx + 1) % matches.Count;
+            jumpCurrent();
+        });
+
+        Button prevBtn = new Button(MindI18n.T("dlg.search_prev"));
+        prevBtn.ClassName = "secondary small";
+        prevBtn.Click.Add(() => {
+            if (matches.Count == 0) { runSearch(); return; }
+            currentIdx = (currentIdx - 1 + matches.Count) % matches.Count;
+            jumpCurrent();
+        });
+
+        Button nextBtn = new Button(MindI18n.T("dlg.search_next"));
+        nextBtn.ClassName = "secondary small";
+        nextBtn.Click.Add(() => {
+            if (matches.Count == 0) { runSearch(); return; }
+            currentIdx = (currentIdx + 1) % matches.Count;
+            jumpCurrent();
+        });
+
+        Button repOneBtn = new Button(MindI18n.T("dlg.replace_one"));
+        repOneBtn.ClassName = "secondary small";
+        repOneBtn.Click.Add(() => {
+            string q = findIn.GetText();
+            if (q.Length == 0 || matches.Count == 0 || currentIdx < 0 || currentIdx >= matches.Count) { return; }
+            MindSearchMatch m = matches[currentIdx];
+            int replaced = canvas.ReplaceInActiveSheet(q, replaceIn.GetText(), m.topicId);
+            if (replaced > 0) { runSearch(); }
+        });
+
+        Button repAllBtn = new Button(MindI18n.T("dlg.replace_all"));
+        repAllBtn.ClassName = "primary small";
+        repAllBtn.Click.Add(() => {
+            string q = findIn.GetText();
+            if (q.Length == 0) { return; }
+            int replaced = canvas.ReplaceInActiveSheet(q, replaceIn.GetText(), "");
+            string repMsg = MindI18n.TFmt("dlg.replaced_count", Convert.ToString(replaced));
+            statusLbl.Text = repMsg;
+            matches = MindEditorOps.SearchWorkbook(canvas.Workbook(), q, true);
+            currentIdx = matches.Count > 0 ? 0 : -1;
+        });
+
+        Modal dialog = new Modal(MindI18n.T("dlg.search_title"));
+        dialog.Width(520);
+        dialog.Content(body);
+        dialog.Actions(new List<Control> { prevBtn, nextBtn, repOneBtn, repAllBtn });
+        dialog.Close.Add(() => {
+            app.Post(() => {
+                findIn.Change.Clear(); findIn.Submit.Clear();
+                prevBtn.Click.Clear(); nextBtn.Click.Clear();
+                repOneBtn.Click.Clear(); repAllBtn.Click.Clear();
+            });
+        });
+        dialog.Show(app);
+        findIn.Focus();
+    }
+
+    // ==================== 多行主题备注编辑器 ====================
+
+    static void OnEditNoteFull() {
+        if (ui == null || canvas == null || documentPrompt != null) { return; }
+        App app = ui.GetApp();
+        MindTopic topic = canvas.SelectedTopic();
+        if (app == null || topic == null) { return; }
+
+        string topicId = topic.id;
+        int editAtStart = docEditSeq;
+        Flex body = Flex.Column();
+        body.ClassName = "column gap-small";
+        Label hint = new Label(MindI18n.T("dlg.note_hint"));
+        hint.ClassName = "text-secondary";
+        TextArea area = new TextArea();
+        area.InlineStyle("height:240px");
+        area.SetText(topic.note != null ? topic.note : "");
+        body.Add(hint);
+        body.Add(area);
+
+        Modal dialog = new Modal(MindI18n.TFmt("dlg.note_title", topic.title != null ? topic.title : ""));
+        dialog.Width(580);
+        dialog.Content(body);
+
+        Button cancel = new Button(MindI18n.T("dlg.cancel"));
+        cancel.ClassName = "secondary small";
+        cancel.Click.Add(() => { dialog.Hide(); });
+
+        Button save = new Button(MindI18n.T("dlg.save"));
+        save.ClassName = "primary small";
+        save.Click.Add(() => {
+            dialog.Hide();
+            if (docEditSeq == editAtStart) {
+                canvas.SelectTopic(topicId, false);
+                canvas.SetSelectedNote(area.GetText());
+            }
+        });
+
+        dialog.Actions(new List<Control> { cancel, save });
+        dialog.Close.Add(() => {
+            app.Post(() => { cancel.Click.Clear(); save.Click.Clear(); });
+        });
+        dialog.Show(app);
+    }
+
+    // ==================== 工作表管理（重命名 / 复制画布） ====================
+
+    public void OnManageSheet() {
+        if (ui == null || canvas == null || documentPrompt != null) { return; }
+        App app = ui.GetApp();
+        MindSheet sheet = canvas.ActiveSheet();
+        if (app == null || sheet == null) { return; }
+
+        Flex body = Flex.Column();
+        body.ClassName = "column gap-small";
+        Input nameIn = new Input(MindI18n.T("dlg.sheet_name_ph"));
+        nameIn.SetText(sheet.title != null ? sheet.title : "");
+        body.Add(nameIn);
+
+        Modal dialog = new Modal(MindI18n.T("dlg.sheet_title"));
+        dialog.Width(440);
+        dialog.Content(body);
+
+        Button dupBtn = new Button(MindI18n.T("dlg.sheet_duplicate"));
+        dupBtn.ClassName = "secondary small";
+        dupBtn.Click.Add(() => {
+            dialog.Hide();
+            canvas.DuplicateActiveSheet();
+        });
+
+        Button renameBtn = new Button(MindI18n.T("dlg.rename"));
+        renameBtn.ClassName = "primary small";
+        renameBtn.Click.Add(() => {
+            string next = nameIn.GetText().Trim();
+            dialog.Hide();
+            if (next.Length > 0) {
+                canvas.RenameActiveSheet(next);
+            }
+        });
+
+        dialog.Actions(new List<Control> { dupBtn, renameBtn });
+        dialog.Close.Add(() => {
+            app.Post(() => { dupBtn.Click.Clear(); renameBtn.Click.Clear(); });
+        });
+        dialog.Show(app);
+        nameIn.Focus();
+    }
+
+    // ==================== 注释对象画布双击直改弹窗 ====================
+
+    static void OnQuickEditSelectedAnnotation() {
+        if (ui == null || canvas == null || documentPrompt != null) { return; }
+        App app = ui.GetApp();
+        int kind = canvas.SelectedAnnotationKind();
+        string annId = canvas.SelectedAnnotationId();
+        string ownerId = canvas.SelectedAnnotationOwnerId();
+        MindSheet sheet = canvas.ActiveSheet();
+        if (app == null || sheet == null || kind == 0 || annId.Length == 0) { return; }
+
+        string curTitle = "";
+        if (kind == 1) {
+            for (int i = 0; i < sheet.relationships.Count; i = i + 1) {
+                if (sheet.relationships[i].id == annId) { curTitle = sheet.relationships[i].title; break; }
+            }
+        } else {
+            MindTopic owner = sheet.FindTopic(ownerId);
+            if (owner != null) {
+                if (kind == 2) {
+                    for (int i = 0; i < owner.boundaries.Count; i = i + 1) {
+                        if (owner.boundaries[i].id == annId) { curTitle = owner.boundaries[i].title; break; }
+                    }
+                } else if (kind == 3) {
+                    for (int i = 0; i < owner.summaries.Count; i = i + 1) {
+                        if (owner.summaries[i].id == annId) { curTitle = owner.summaries[i].title; break; }
+                    }
+                }
+            }
+        }
+
+        Input titleIn = new Input(MindI18n.T("ctx.edit_annotation"));
+        titleIn.SetText(curTitle != null ? curTitle : "");
+
+        Modal dialog = new Modal(MindI18n.T("ctx.edit_annotation"));
+        dialog.Width(420);
+        dialog.Content(titleIn);
+
+        Button delBtn = new Button(MindI18n.T("dlg.delete"));
+        delBtn.ClassName = "secondary small";
+        delBtn.Click.Add(() => {
+            dialog.Hide();
+            canvas.DeleteSelectedAnnotation();
+        });
+
+        Button saveBtn = new Button(MindI18n.T("dlg.save"));
+        saveBtn.ClassName = "primary small";
+        saveBtn.Click.Add(() => {
+            string val = titleIn.GetText().Trim();
+            dialog.Hide();
+            if (kind == 1) { canvas.EditRelationship(annId, val); }
+            else { canvas.EditBranchAnnotation(ownerId, annId, kind == 3, val); }
+        });
+
+        dialog.Actions(new List<Control> { delBtn, saveBtn });
+        dialog.Close.Add(() => {
+            app.Post(() => { delBtn.Click.Clear(); saveBtn.Click.Clear(); });
+        });
+        dialog.Show(app);
+        titleIn.Focus();
+    }
+
+    // ==================== 统一导出中心 ====================
+
+    static void OnOpenExportCenter() {
+        if (ui == null || canvas == null || documentPrompt != null) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
+
+        Flex col = Flex.Column();
+        col.ClassName = "column gap-small";
+        List<Button> btns = new List<Button>();
+
+        Modal dialog = new Modal(MindI18n.T("dlg.export_title"));
+        dialog.Width(440);
+
+        AddExportRow(col, btns, dialog, MindI18n.T("dlg.export_png"), BeginExportPng);
+        AddExportRow(col, btns, dialog, MindI18n.T("dlg.export_svg"), BeginExportSvg);
+        AddExportRow(col, btns, dialog, MindI18n.T("dlg.export_pdf_single"), OnExportPdf);
+        AddExportRow(col, btns, dialog, MindI18n.T("dlg.export_pdf_tiled"), OnExportTiledPdf);
+        AddExportRow(col, btns, dialog, MindI18n.T("dlg.export_html"), BeginExportHtml);
+        AddExportRow(col, btns, dialog, MindI18n.T("dlg.export_md"), BeginExportMd);
+        AddExportRow(col, btns, dialog, MindI18n.T("dlg.export_mermaid"), BeginExportMermaid);
+        AddExportRow(col, btns, dialog, MindI18n.T("dlg.export_csv"), BeginExportCsv);
+        AddExportRow(col, btns, dialog, MindI18n.T("dlg.export_opml"), BeginExportOpml);
+        AddExportRow(col, btns, dialog, MindI18n.T("dlg.export_mm"), BeginExportFreeMind);
+
+        Button close = new Button(MindI18n.T("dlg.close"));
+        close.ClassName = "secondary small";
+        close.Click.Add(() => { dialog.Hide(); });
+        btns.Add(close);
+
+        dialog.Content(col);
+        dialog.Actions(new List<Control> { close });
+        dialog.Close.Add(() => {
+            app.Post(() => {
+                for (int i = 0; i < btns.Count; i = i + 1) { btns[i].Click.Clear(); }
+            });
+        });
+        dialog.Show(app);
+    }
+
+    static void AddExportRow(Flex col, List<Button> btns, Modal dialog, string label, Action action) {
+        Button b = new Button(label);
+        b.ClassName = "secondary small";
+        b.InlineStyle("width:100%");
+        b.Click.Add(() => {
+            dialog.Hide();
+            action();
+        });
+        btns.Add(b);
+        col.Add(b);
+    }
+}

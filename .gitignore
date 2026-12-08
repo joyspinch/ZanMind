@@ -10,6 +10,7 @@
 *.tmp
 *.bak
 *.zpx1.tmp
+zan_leaks.log
 _scratch/
 
 # ---- 编辑器 / IDE ----

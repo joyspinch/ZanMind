@@ -1,0 +1,162 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using Gui;
+using Gui.Widget;
+using MindMap.Codec;
+using MindMap.Models;
+
+partial class ZanMindApp {
+    static Timer recoveryTimer;
+    static string recoveryDirectory = "";
+    static string recoveryFile = "";
+    static long recoveryLock;
+    static bool recoveryWriting;
+    static int recoveryEdit = -1;
+
+    static void StartRecovery(App app, bool offerRestore) {
+        string directory = "";
+#if WINDOWS
+        directory = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+#elif MACOS
+        string home = Environment.GetEnvironmentVariable("HOME");
+        if (home != null && home != "") { directory = Path.Combine(home, "Library/Application Support"); }
+#else
+        directory = Environment.GetEnvironmentVariable("XDG_STATE_HOME");
+        if (directory == null || !Path.IsPathRooted(directory)) {
+            string home = Environment.GetEnvironmentVariable("HOME");
+            if (home != null && home != "") { directory = Path.Combine(home, ".local/state"); }
+        }
+#endif
+        if (directory == null || directory == "" || !Path.IsPathRooted(directory)) { return; }
+        recoveryDirectory = Path.Combine(directory, "ZanMind/recovery");
+        recoveryTimer = new Timer(5000, () => { app.Post(WriteRecoveryDraft); });
+        recoveryTimer.Start();
+        if (offerRestore) { FindRecoveryDraft(app); }
+    }
+
+    static void WriteRecoveryDraft() {
+        if (recoveryWriting || saveInProgress || documentPrompt != null || !canvas.IsDirty() || recoveryEdit == docEditSeq) { return; }
+        int generation = docGen;
+        int edit = docEditSeq;
+        MindWorkbook snapshot = CloneWorkbookForSave(canvas.Workbook());
+        string name = Convert.ToString(DateTime.GetCurrentUnixMilliseconds()) + "-" + Guid.New() + ".xmind";
+        string path = Path.Combine(recoveryDirectory, name);
+        App app = ui.GetApp();
+        recoveryWriting = true;
+        Task.Run(() => {
+            bool saved = false;
+            long draftLock = 0;
+            try {
+                Directory.CreateDirectoryRecursive(recoveryDirectory);
+                draftLock = File.TryLock(path + ".lock");
+                if (draftLock != 0) {
+                    XMindArchiveCodec.SaveFile(snapshot, path);
+                    saved = true;
+                }
+            } catch (Exception) { }
+            app.Post(() => {
+                recoveryWriting = false;
+                if (generation != docGen || !canvas.IsDirty()) {
+                    RemoveRecoveryDraft(path, draftLock);
+                    return;
+                }
+                if (!saved) {
+                    RemoveRecoveryDraft(path, draftLock);
+                    SetStatusMessage("无法写入恢复草稿");
+                    RefreshStatusBar();
+                    return;
+                }
+                ClearRecoveryDraft();
+                recoveryFile = path;
+                recoveryLock = draftLock;
+                recoveryEdit = edit;
+            });
+        });
+    }
+
+    static void ClearRecoveryDraft() {
+        RemoveRecoveryDraft(recoveryFile, recoveryLock);
+        recoveryFile = "";
+        recoveryLock = 0;
+        recoveryEdit = -1;
+    }
+
+    static void RemoveRecoveryDraft(string path, long draftLock) {
+        if (draftLock == 0) { return; }
+        try { if (File.Exists(path)) { File.Delete(path); } } catch (Exception) { }
+        File.Unlock(draftLock);
+        // Do not unlink the lock while a recoverable archive can still exist.
+        try { if (!File.Exists(path)) { File.Delete(path + ".lock"); } } catch (Exception) { }
+    }
+
+    static void FindRecoveryDraft(App app) {
+        int generation = docGen;
+        Task.Run(() => {
+            string newest = "";
+            MindWorkbook draft = null;
+            long draftLock = 0;
+            try {
+                if (Directory.Exists(recoveryDirectory)) {
+                    List<string> paths = Directory.GetFiles(recoveryDirectory, "*.xmind");
+                    paths.Sort();
+                    for (int i = paths.Count - 1; i >= 0; i = i - 1) {
+                        string candidate = paths[i];
+                        long candidateLock = File.TryLock(candidate + ".lock");
+                        if (candidateLock == 0) { continue; }
+                        try { draft = XMindArchiveCodec.LoadFile(candidate); } catch (Exception) { }
+                        if (draft != null) {
+                            newest = candidate;
+                            draftLock = candidateLock;
+                            break;
+                        }
+                        File.Unlock(candidateLock);
+                    }
+                }
+            } catch (Exception) { }
+            app.Post(() => {
+                if (draft == null) { return; }
+                if (generation != docGen || canvas.IsDirty() || canvas.IsEditing()
+                    || documentPrompt != null || pickerMode != PickerNone) {
+                    File.Unlock(draftLock);
+                    return;
+                }
+                ShowRecoveryDraft(app, newest, draft, draftLock);
+            });
+        });
+    }
+
+    static void ShowRecoveryDraft(App app, string path, MindWorkbook draft, long draftLock) {
+        bool accepted = false;
+        Modal dialog = new Modal("恢复未保存的导图");
+        dialog.Width(440);
+        dialog.Content(new Label("找到一份恢复草稿。恢复后可另存为新的导图文件。"));
+        Button restore = new Button("恢复");
+        Button keep = new Button("稍后");
+        restore.ClassName = "primary small";
+        keep.ClassName = "secondary small";
+        restore.Click.Add(() => {
+            accepted = true;
+            dialog.Hide();
+            LoadWorkbookOnUi(draft, "", false);
+            draft.filePath = "";
+            canvas.SetDirty(true);
+            recoveryFile = path;
+            recoveryLock = draftLock;
+            recoveryEdit = docEditSeq;
+            SetStatusMessage("已恢复草稿，请另存为导图文件");
+            RefreshWindowTitle();
+            RefreshStatusBar();
+        });
+        keep.Click.Add(() => { dialog.Hide(); });
+        dialog.Close.Add(() => {
+            if (!accepted) { File.Unlock(draftLock); }
+            documentPrompt = null;
+            app.Post(() => { restore.Click.Clear(); keep.Click.Clear(); });
+        });
+        dialog.Actions(new List<Control> { keep, restore });
+        documentPrompt = dialog;
+        dialog.Show(app);
+    }
+}

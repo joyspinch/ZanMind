@@ -1,0 +1,109 @@
+using System.Collections.Generic;
+using Gui;
+using Gui.Widget;
+using MindMap.Models;
+
+partial class ZanMindApp {
+    public void OnManageRelationships() {
+        MindSheet sheet = canvas.ActiveSheet();
+        MindTopic topic = canvas.SelectedTopic();
+        if (sheet == null || topic == null || canvas.IsEditing()) { return; }
+        ScrollColumn list = new ScrollColumn();
+        list.InlineStyle("height:280px");
+        int editAtStart = docEditSeq;
+        Modal dialog = new Modal("当前主题的注释对象");
+        List<Button> actions = new List<Button>();
+        for (int i = 0; i < sheet.relationships.Count; i = i + 1) {
+            MindRelationship rel = sheet.relationships[i];
+            if (rel.end1Id != topic.id && rel.end2Id != topic.id) { continue; }
+            MindTopic first = sheet.FindTopic(rel.end1Id);
+            MindTopic second = sheet.FindTopic(rel.end2Id);
+            string source = first != null ? first.title : "缺失主题";
+            string target = second != null ? second.title : "缺失主题";
+            AddAnnotationRow(list, actions, dialog, sheet, editAtStart, source + " → " + target, "", rel.id, false, rel.title);
+        }
+        AddBranchAnnotations(list, actions, dialog, sheet, editAtStart, topic);
+        MindTopic parent = sheet.FindParent(topic.id);
+        if (parent != null) {
+            if (parent.IndexOfChild(topic.id) >= 0) { AddBranchAnnotations(list, actions, dialog, sheet, editAtStart, parent); }
+        }
+        if (actions.Count == 0) {
+            SetStatusMessage("当前主题没有联系线、外框或概要");
+            RefreshStatusBar();
+            return;
+        }
+        App app = ui.GetApp();
+        dialog.Width(560);
+        dialog.Content(list);
+        dialog.Actions(new List<Control>());
+        dialog.Close.Add(() => {
+            app.Post(() => {
+                for (int i = 0; i < actions.Count; i = i + 1) { actions[i].Click.Clear(); }
+            });
+        });
+        dialog.Show(app);
+    }
+
+    static void AddBranchAnnotations(ScrollColumn list, List<Button> actions, Modal dialog,
+        MindSheet sheet, int editAtStart, MindTopic owner) {
+        for (int i = 0; i < owner.boundaries.Count; i = i + 1) {
+            MindBoundary item = owner.boundaries[i];
+            AddAnnotationRow(list, actions, dialog, sheet, editAtStart, "外框 · " + owner.title, owner.id, item.id, false, item.title);
+        }
+        for (int i = 0; i < owner.summaries.Count; i = i + 1) {
+            MindSummary item = owner.summaries[i];
+            AddAnnotationRow(list, actions, dialog, sheet, editAtStart, "概要 · " + owner.title, owner.id, item.id, true, item.title);
+        }
+    }
+
+    static void AddAnnotationRow(ScrollColumn list, List<Button> actions, Modal dialog, MindSheet sheet,
+        int editAtStart, string label, string ownerId, string id, bool summary, string value) {
+        list.Add(new Label(label));
+        Input title = new Input("标题");
+        title.SetText(value != null ? value : "");
+        Flex row = Flex.Row();
+        row.ClassName = "row gap-small";
+        title.InlineStyle("flex:1;min-width:0");
+        row.Add(title);
+        Button save = new Button("改名");
+        save.Click.Add(() => { ApplyAnnotationEdit(dialog, sheet, editAtStart, ownerId, id, summary, title.GetText().Trim()); });
+        row.Add(save);
+        actions.Add(save);
+        Button remove = new Button("删除");
+        remove.Click.Add(() => { ApplyAnnotationEdit(dialog, sheet, editAtStart, ownerId, id, summary, null); });
+        row.Add(remove);
+        actions.Add(remove);
+        if (ownerId != "") {
+            List<string> selection = canvas.SelectedTopicIds();
+            Button resize = new Button("应用选区");
+            resize.Click.Add(() => {
+                if (canvas.ActiveSheet() != sheet || docEditSeq != editAtStart) {
+                    dialog.Hide();
+                    SetStatusMessage("导图已变化，请重新打开注释对象列表");
+                } else if (canvas.SetBranchAnnotationRange(ownerId, id, summary, selection)) {
+                    dialog.Hide();
+                } else {
+                    SetStatusMessage("请选中此父主题下连续的子主题，且范围需有变化");
+                }
+                RefreshStatusBar();
+            });
+            row.Add(resize);
+            actions.Add(resize);
+        }
+        list.Add(row);
+    }
+
+    static void ApplyAnnotationEdit(Modal dialog, MindSheet sheet, int editAtStart,
+        string ownerId, string id, bool summary, string title) {
+        if (canvas.ActiveSheet() != sheet || docEditSeq != editAtStart) {
+            dialog.Hide();
+            SetStatusMessage("导图已变化，请重新打开注释对象列表");
+        } else {
+            bool changed = ownerId == "" ? canvas.EditRelationship(id, title)
+                : canvas.EditBranchAnnotation(ownerId, id, summary, title);
+            if (changed) { dialog.Hide(); }
+            else { SetStatusMessage("标题无需更新"); }
+        }
+        RefreshStatusBar();
+    }
+}
