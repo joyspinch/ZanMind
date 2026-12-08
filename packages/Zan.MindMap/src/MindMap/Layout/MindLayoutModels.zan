@@ -67,10 +67,16 @@ public class MindLayoutNode {
     public double textW;
     public double textH;
     public List<string> wrappedLines;
+    public string fontFamily;
     public int fontSize;
     public bool bold;
     public bool italic;
     public bool strikeThrough;
+    public bool hasImage;
+    public double imageX;
+    public double imageY;
+    public double imageW;
+    public double imageH;
     public string fillColor;
     public string textColor;
     public string borderColor;
@@ -103,10 +109,16 @@ public class MindLayoutNode {
         this.textW = 0.0;
         this.textH = 0.0;
         this.wrappedLines = new List<string>();
+        this.fontFamily = "";
         this.fontSize = 13;
         this.bold = false;
         this.italic = false;
         this.strikeThrough = false;
+        this.hasImage = false;
+        this.imageX = 0.0;
+        this.imageY = 0.0;
+        this.imageW = 0.0;
+        this.imageH = 0.0;
         this.fillColor = "#FFFFFF";
         this.textColor = "#0F172A";
         this.borderColor = "#CBD5E1";
@@ -179,6 +191,7 @@ public class MindLayoutEdge {
 // 布局后的外框分组
 public class MindLayoutBoundary {
     public string id;
+    public string ownerId;
     public string title;
     public double x;
     public double y;
@@ -189,6 +202,7 @@ public class MindLayoutBoundary {
 
     public MindLayoutBoundary() {
         this.id = "";
+        this.ownerId = "";
         this.title = "";
         this.x = 0.0;
         this.y = 0.0;
@@ -202,6 +216,8 @@ public class MindLayoutBoundary {
 // 布局后的分支概要（花括号 + 概要节点框）
 public class MindLayoutSummary {
     public string id;
+    public string ownerId;
+    public string topicId;
     public string title;
     public double braceX;
     public double braceTopY;
@@ -217,6 +233,8 @@ public class MindLayoutSummary {
 
     public MindLayoutSummary() {
         this.id = "";
+        this.ownerId = "";
+        this.topicId = "";
         this.title = "";
         this.braceX = 0.0;
         this.braceTopY = 0.0;
@@ -275,6 +293,7 @@ public class MindLayoutRelationship {
 public class MindLayoutResult {
     public List<MindLayoutNode> nodes;
     public Dict<string, MindLayoutNode> nodeMap;
+    public Dict<string, MindTopic> topicMap;
     public List<MindLayoutEdge> edges;
     public List<MindLayoutBoundary> boundaries;
     public List<MindLayoutSummary> summaries;
@@ -287,6 +306,7 @@ public class MindLayoutResult {
     public MindLayoutResult() {
         this.nodes = new List<MindLayoutNode>();
         this.nodeMap = new Dict<string, MindLayoutNode>();
+        this.topicMap = new Dict<string, MindTopic>();
         this.edges = new List<MindLayoutEdge>();
         this.boundaries = new List<MindLayoutBoundary>();
         this.summaries = new List<MindLayoutSummary>();
@@ -295,6 +315,15 @@ public class MindLayoutResult {
         this.minY = 0.0;
         this.maxX = 0.0;
         this.maxY = 0.0;
+    }
+
+    public MindTopic FindTopic(string topicId) {
+        if (topicId == null || topicId.Length == 0) { return null; }
+        MindTopic found = null;
+        if (this.topicMap.TryGetValue(topicId, out found)) {
+            return found;
+        }
+        return null;
     }
 
     public MindLayoutNode FindNode(string topicId) {
@@ -322,6 +351,106 @@ public class MindLayoutResult {
             }
         }
         return null;
+    }
+
+    // 框选命中测试：返回与世界坐标矩形相交的所有节点 ID
+    public List<string> FindNodesInRect(double rx0, double ry0, double rx1, double ry1) {
+        double loX = rx0 < rx1 ? rx0 : rx1;
+        double hiX = rx0 < rx1 ? rx1 : rx0;
+        double loY = ry0 < ry1 ? ry0 : ry1;
+        double hiY = ry0 < ry1 ? ry1 : ry0;
+        List<string> hits = new List<string>();
+        for (int i = 0; i < this.nodes.Count; i = i + 1) {
+            MindLayoutNode n = this.nodes[i];
+            if (n.x + n.w >= loX && n.x <= hiX && n.y + n.h >= loY && n.y <= hiY) {
+                hits.Add(n.topicId);
+            }
+        }
+        return hits;
+    }
+
+    // 联系线直接点选命中（采样线段距离 + 中点标签区域）
+    public MindLayoutRelationship HitTestRelationship(double wx, double wy, double tolerance) {
+        double tol = tolerance > 4.0 ? tolerance : 8.0;
+        double tolSq = tol * tol;
+        for (int i = this.relationships.Count - 1; i >= 0; i = i - 1) {
+            MindLayoutRelationship r = this.relationships[i];
+            double midX = 0.125 * r.x0 + 0.375 * r.cx1 + 0.375 * r.cx2 + 0.125 * r.x1;
+            double midY = 0.125 * r.y0 + 0.375 * r.cy1 + 0.375 * r.cy2 + 0.125 * r.y1;
+            if (r.title != null && r.title.Length > 0) {
+                double halfW = (double)r.title.Length * 5.0 + 18.0;
+                if (halfW < 24.0) { halfW = 24.0; }
+                if (wx >= midX - halfW && wx <= midX + halfW && wy >= midY - 14.0 && wy <= midY + 14.0) {
+                    return r;
+                }
+            }
+            if (r.sampleX != null && r.sampleY != null && r.sampleX.Count >= 2) {
+                for (int s = 1; s < r.sampleX.Count; s = s + 1) {
+                    if (MindLayoutResult.PointToSegDistSq(wx, wy, r.sampleX[s - 1], r.sampleY[s - 1], r.sampleX[s], r.sampleY[s]) <= tolSq) {
+                        return r;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    // 外框边框或标题胶囊命中
+    public MindLayoutBoundary HitTestBoundary(double wx, double wy) {
+        double edgeTol = 8.0;
+        for (int i = this.boundaries.Count - 1; i >= 0; i = i - 1) {
+            MindLayoutBoundary b = this.boundaries[i];
+            // 标题胶囊区域
+            if (b.title != null && b.title.Length > 0) {
+                double pillW = (double)b.title.Length * 8.0 + 24.0;
+                if (pillW < 48.0) { pillW = 48.0; }
+                if (wx >= b.x + 6.0 && wx <= b.x + 12.0 + pillW && wy >= b.y - 14.0 && wy <= b.y + 14.0) {
+                    return b;
+                }
+            }
+            // 四边描边带
+            bool inOuter = wx >= b.x - edgeTol && wx <= b.x + b.w + edgeTol && wy >= b.y - edgeTol && wy <= b.y + b.h + edgeTol;
+            bool inInner = wx >= b.x + edgeTol && wx <= b.x + b.w - edgeTol && wy >= b.y + edgeTol && wy <= b.y + b.h - edgeTol;
+            if (inOuter && !inInner) {
+                return b;
+            }
+        }
+        return null;
+    }
+
+    // 概要花括号或概要节点卡片命中
+    public MindLayoutSummary HitTestSummary(double wx, double wy) {
+        for (int i = this.summaries.Count - 1; i >= 0; i = i - 1) {
+            MindLayoutSummary sm = this.summaries[i];
+            if (wx >= sm.nodeX && wx <= sm.nodeX + sm.nodeW && wy >= sm.nodeY && wy <= sm.nodeY + sm.nodeH) {
+                return sm;
+            }
+            double bxLo = sm.side >= 0 ? (sm.braceX - 6.0) : (sm.braceX - 14.0);
+            double bxHi = sm.side >= 0 ? (sm.braceX + 14.0) : (sm.braceX + 6.0);
+            if (wx >= bxLo && wx <= bxHi && wy >= sm.braceTopY - 4.0 && wy <= sm.braceBottomY + 4.0) {
+                return sm;
+            }
+        }
+        return null;
+    }
+
+    private static double PointToSegDistSq(double px, double py, double ax, double ay, double bx, double by) {
+        double dx = bx - ax;
+        double dy = by - ay;
+        double lenSq = dx * dx + dy * dy;
+        if (lenSq <= 0.0001) {
+            double ex = px - ax;
+            double ey = py - ay;
+            return ex * ex + ey * ey;
+        }
+        double t = ((px - ax) * dx + (py - ay) * dy) / lenSq;
+        if (t < 0.0) { t = 0.0; }
+        else if (t > 1.0) { t = 1.0; }
+        double cx = ax + t * dx;
+        double cy = ay + t * dy;
+        double fx = px - cx;
+        double fy = py - cy;
+        return fx * fx + fy * fy;
     }
 
     // 方向键空间导航：在请求方向扇区内寻找最近且对齐度最佳的节点

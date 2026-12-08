@@ -8,6 +8,10 @@ namespace MindMap.Export;
 // 纯矢量 SVG 思维导图导出器（100% 对齐 MindLayoutResult 几何与主题色）
 public class MindSvgExporter {
     public static string ExportSheet(MindSheet sheet, MindLayoutResult layout, double padding) {
+        return MindSvgExporter.ExportSheetWithWorkbook(sheet, layout, padding, null);
+    }
+
+    public static string ExportSheetWithWorkbook(MindSheet sheet, MindLayoutResult layout, double padding, MindWorkbook wb) {
         if (sheet == null) { return ""; }
         MindTheme theme = sheet.ResolveTheme();
         double pad = padding >= 0.0 ? padding : 32.0;
@@ -86,11 +90,12 @@ public class MindSvgExporter {
             MindSvgExporter.RenderSummary(sb, layout.summaries[i], theme);
         }
 
-        // 4. 主题节点 (Nodes + 文字 + 折叠徽标 + 图标/标签)
+        // 4. 主题节点 (Nodes + 图片 + 文字 + 折叠徽标 + 图标/标签) — O(1) topicMap 查询
         for (int i = 0; i < layout.nodes.Count; i = i + 1) {
             MindLayoutNode node = layout.nodes[i];
-            MindTopic topic = sheet.FindTopic(node.topicId);
-            MindSvgExporter.RenderNode(sb, node, topic, theme);
+            MindTopic topic = layout.FindTopic(node.topicId);
+            if (topic == null) { topic = sheet.FindTopic(node.topicId); }
+            MindSvgExporter.RenderNode(sb, node, topic, theme, wb);
         }
 
         // 5. 跨主题联系线 (Relationships)
@@ -290,7 +295,7 @@ public class MindSvgExporter {
         sb.Append("    </g>\n");
     }
 
-    private static void RenderNode(StringBuilder sb, MindLayoutNode node, MindTopic topic, MindTheme theme) {
+    private static void RenderNode(StringBuilder sb, MindLayoutNode node, MindTopic topic, MindTheme theme, MindWorkbook wb) {
         if (node == null) { return; }
         string fill = (node.fillColor != null && node.fillColor.Length > 0) ? node.fillColor : theme.subFill;
         string textCol = (node.textColor != null && node.textColor.Length > 0) ? node.textColor : theme.subText;
@@ -369,6 +374,30 @@ public class MindSvgExporter {
             sb.Append("\" stroke-width=\"");
             sb.Append(MindSvgExporter.Fmt(bw));
             sb.Append("\"/>\n");
+        }
+
+        // 嵌入节点图片（Base64 Data URI）
+        if (node.hasImage && topic != null && topic.image != null && topic.image.src != null && wb != null) {
+            string resKey = topic.image.src;
+            if (resKey.StartsWith("xap:")) { resKey = resKey.Substring(4); }
+            byte[] imgBytes = wb.GetResource(resKey);
+            if (imgBytes != null && imgBytes.Length > 0) {
+                string mime = MindSvgExporter.GuessImageMime(resKey, imgBytes);
+                string b64 = Convert.ToBase64String(imgBytes);
+                sb.Append("      <image x=\"");
+                sb.Append(MindSvgExporter.Fmt(node.imageX));
+                sb.Append("\" y=\"");
+                sb.Append(MindSvgExporter.Fmt(node.imageY));
+                sb.Append("\" width=\"");
+                sb.Append(MindSvgExporter.Fmt(node.imageW));
+                sb.Append("\" height=\"");
+                sb.Append(MindSvgExporter.Fmt(node.imageH));
+                sb.Append("\" preserveAspectRatio=\"xMidYMid meet\" href=\"data:");
+                sb.Append(mime);
+                sb.Append(";base64,");
+                sb.Append(b64);
+                sb.Append("\"/>\n");
+            }
         }
 
         // 换行文本渲染
@@ -495,6 +524,20 @@ public class MindSvgExporter {
         }
 
         sb.Append("    </g>\n");
+    }
+
+    private static string GuessImageMime(string key, byte[] data) {
+        if (data != null && data.Length >= 4) {
+            if ((data[0] & 255) == 0x89 && (data[1] & 255) == 80) { return "image/png"; }
+            if ((data[0] & 255) == 0xFF && (data[1] & 255) == 0xD8) { return "image/jpeg"; }
+            if ((data[0] & 255) == 71 && (data[1] & 255) == 73) { return "image/gif"; }
+            if ((data[0] & 255) == 82 && (data[1] & 255) == 73) { return "image/webp"; }
+        }
+        string low = key != null ? key.ToLower() : "";
+        if (low.EndsWith(".jpg") || low.EndsWith(".jpeg")) { return "image/jpeg"; }
+        if (low.EndsWith(".gif")) { return "image/gif"; }
+        if (low.EndsWith(".webp")) { return "image/webp"; }
+        return "image/png";
     }
 
     private static void RenderRelationship(StringBuilder sb, MindLayoutRelationship rel, MindTheme theme) {

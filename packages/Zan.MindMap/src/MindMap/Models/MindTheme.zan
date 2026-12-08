@@ -1,4 +1,5 @@
 using System;
+using MindMap;
 
 namespace MindMap.Models;
 
@@ -98,7 +99,15 @@ public class MindTheme {
         list.Add(MindTheme.MidnightDark());
         list.Add(MindTheme.MinimalInk());
         list.Add(MindTheme.ForestMint());
+        list.Add(MindTheme.WarmPaper());
+        list.Add(MindTheme.OceanAurora());
         return list;
+    }
+
+    public string DisplayName() {
+        string key = "theme." + (this.id != null ? this.id.ToLower() : "classic-light");
+        string tr = MindI18n.T(key);
+        return tr != key ? tr : this.name;
     }
 
     public static MindTheme ById(string themeId) {
@@ -287,6 +296,82 @@ public class MindTheme {
         t.branchPalette.Add("#65A30D");
         t.branchPalette.Add("#0284C7");
         t.branchPalette.Add("#D97706");
+        return t;
+    }
+
+    public static MindTheme WarmPaper() {
+        MindTheme t = new MindTheme();
+        t.id = "warm-paper";
+        t.name = "暖纸手账";
+        t.isDark = false;
+        t.canvasBg = "#FBF7F0";
+        t.gridDotColor = "#EAE0D0";
+        t.rootFill = "#7C2D12";
+        t.rootText = "#FFFBEB";
+        t.rootBorder = "#5C1D0C";
+        t.rootRadius = 12;
+        t.mainFill = "#FFFDF8";
+        t.mainText = "#431407";
+        t.mainBorder = "#E7D5BE";
+        t.mainRadius = 10;
+        t.subFill = "#FFFDF8";
+        t.subText = "#57534E";
+        t.subBorder = "#E7E5E4";
+        t.subRadius = 6;
+        t.lineColor = "#A8A29E";
+        t.selectionColor = "#C2410C";
+        t.hoverColor = "#FB923C";
+        t.relationshipColor = "#B45309";
+        t.boundaryFill = "#FEF3C7";
+        t.boundaryBorder = "#D97706";
+        t.summaryFill = "#FFEDD5";
+        t.summaryText = "#9A3412";
+        t.summaryBorder = "#EA580C";
+        t.rainbowBranches = true;
+        t.defaultLineStyle = MindLineStyle.Bezier;
+        t.branchPalette.Add("#C2410C");
+        t.branchPalette.Add("#B45309");
+        t.branchPalette.Add("#4D7C0F");
+        t.branchPalette.Add("#0F766E");
+        t.branchPalette.Add("#9D174D");
+        return t;
+    }
+
+    public static MindTheme OceanAurora() {
+        MindTheme t = new MindTheme();
+        t.id = "ocean-aurora";
+        t.name = "深海极光";
+        t.isDark = true;
+        t.canvasBg = "#081421";
+        t.gridDotColor = "#12263A";
+        t.rootFill = "#06B6D4";
+        t.rootText = "#042F2E";
+        t.rootBorder = "#22D3EE";
+        t.rootRadius = 12;
+        t.mainFill = "#102437";
+        t.mainText = "#ECFEFF";
+        t.mainBorder = "#1E3A5F";
+        t.mainRadius = 9;
+        t.subFill = "#0C1B2B";
+        t.subText = "#CBD5E1";
+        t.subBorder = "#1B334B";
+        t.subRadius = 6;
+        t.lineColor = "#38BDF8";
+        t.selectionColor = "#22D3EE";
+        t.hoverColor = "#67E8F9";
+        t.relationshipColor = "#F472B6";
+        t.boundaryFill = "#102A43";
+        t.boundaryBorder = "#22D3EE";
+        t.summaryFill = "#164E63";
+        t.summaryText = "#CFFAFE";
+        t.summaryBorder = "#06B6D4";
+        t.rainbowBranches = true;
+        t.defaultLineStyle = MindLineStyle.CurvedTapered;
+        t.branchPalette.Add("#22D3EE");
+        t.branchPalette.Add("#34D399");
+        t.branchPalette.Add("#818CF8");
+        t.branchPalette.Add("#F472B6");
+        t.branchPalette.Add("#FBBF24");
         return t;
     }
 

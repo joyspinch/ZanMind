@@ -126,8 +126,8 @@ public class MindHistory {
 }
 
 // 商业级高阶编辑操作集（自动记录撤销历史、维护边界/概要/联系线一致性并置 dirty）
-public class MindEditorOps {
-    private static void Record(MindWorkbook wb, MindHistory history, string selectedTopicId, string label) {
+public partial class MindEditorOps {
+    internal static void Record(MindWorkbook wb, MindHistory history, string selectedTopicId, string label) {
         if (history != null) {
             history.PushUndo(wb, selectedTopicId, label);
         }
@@ -155,7 +155,7 @@ public class MindEditorOps {
         }
     }
 
-    private static void AdjustRangesOnRemove(MindTopic parent, int removeIndex) {
+    internal static void AdjustRangesOnRemove(MindTopic parent, int removeIndex, List<string> deletedIds) {
         if (parent == null) { return; }
         for (int i = parent.boundaries.Count - 1; i >= 0; i = i - 1) {
             MindBoundary b = parent.boundaries[i];
@@ -179,22 +179,26 @@ public class MindEditorOps {
                 if (sm.rangeEnd < sm.rangeStart) {
                     string sumTopicId = sm.topicId;
                     parent.summaries.RemoveAt(i);
-                    MindEditorOps.RemoveSummaryTopicById(parent, sumTopicId);
+                    MindEditorOps.RemoveUnreferencedSummaryTopic(parent, sumTopicId, deletedIds);
                 }
             }
         }
     }
 
-    private static void RemoveSummaryTopicById(MindTopic parent, string sumTopicId) {
-        if (parent == null || sumTopicId == null || sumTopicId.Length == 0) { return; }
+    private static void RemoveUnreferencedSummaryTopic(MindTopic parent, string sumTopicId, List<string> deletedIds) {
+        if (sumTopicId == null || sumTopicId.Length == 0) { return; }
+        foreach (MindSummary summary in parent.summaries) {
+            if (summary.topicId == sumTopicId) { return; }
+        }
         for (int i = parent.summaryTopics.Count - 1; i >= 0; i = i - 1) {
             if (parent.summaryTopics[i].id == sumTopicId) {
+                MindEditorOps.CollectSubtreeIds(parent.summaryTopics[i], deletedIds);
                 parent.summaryTopics.RemoveAt(i);
             }
         }
     }
 
-    private static void CollectSubtreeIds(MindTopic node, List<string> ids) {
+    internal static void CollectSubtreeIds(MindTopic node, List<string> ids) {
         if (node == null) { return; }
         ids.Add(node.id);
         for (int i = 0; i < node.children.Count; i = i + 1) {
@@ -211,7 +215,7 @@ public class MindEditorOps {
         }
     }
 
-    private static void CleanupDanglingRelationships(MindSheet sheet, List<string> deletedIds) {
+    internal static void CleanupDanglingRelationships(MindSheet sheet, List<string> deletedIds) {
         if (sheet == null || deletedIds.Count == 0) { return; }
         for (int i = sheet.relationships.Count - 1; i >= 0; i = i - 1) {
             MindRelationship rel = sheet.relationships[i];
@@ -233,6 +237,19 @@ public class MindEditorOps {
         MindTopic child = parent.AddChild(t);
         wb.dirty = true;
         return child.id;
+    }
+
+    public static bool InsertBranch(MindWorkbook wb, MindHistory history, string parentId, MindTopic branch) {
+        if (wb == null || branch == null || parentId == null || parentId.Length == 0) { return false; }
+        MindTopic parent = wb.ActiveSheet().FindTopic(parentId);
+        if (parent == null) { return false; }
+
+        MindTopic copy = branch.CloneDeep(true);
+        MindEditorOps.Record(wb, history, parent.id, "插入分支");
+        parent.children.Add(copy);
+        parent.folded = false;
+        wb.dirty = true;
+        return true;
     }
 
     public static string AddSiblingTopic(MindWorkbook wb, MindHistory history, string topicId, string title) {
@@ -362,7 +379,7 @@ public class MindEditorOps {
             MindEditorOps.CollectSubtreeIds(victim, deletedIds);
 
             parent.children.RemoveAt(idx);
-            MindEditorOps.AdjustRangesOnRemove(parent, idx);
+            MindEditorOps.AdjustRangesOnRemove(parent, idx, deletedIds);
             MindEditorOps.CleanupDanglingRelationships(sheet, deletedIds);
             wb.dirty = true;
 
@@ -434,7 +451,9 @@ public class MindEditorOps {
 
         MindEditorOps.Record(wb, history, sourceId, "移动主题");
         srcParent.children.RemoveAt(oldIdx);
-        MindEditorOps.AdjustRangesOnRemove(srcParent, oldIdx);
+        List<string> deletedIds = new List<string>();
+        MindEditorOps.AdjustRangesOnRemove(srcParent, oldIdx, deletedIds);
+        MindEditorOps.CleanupDanglingRelationships(sheet, deletedIds);
 
         if (srcParent.id == dst.id && oldIdx < dstIdx) {
             dstIdx = dstIdx - 1;
@@ -483,6 +502,26 @@ public class MindEditorOps {
         if (fillHex != null) { topic.style.fillColor = fillHex; }
         if (textHex != null) { topic.style.textColor = textHex; }
         if (borderHex != null) { topic.style.borderColor = borderHex; }
+        wb.dirty = true;
+        return true;
+    }
+
+    public static bool SetTopicsBold(MindWorkbook wb, MindHistory history, string selectedId, List<string> ids, bool bold) {
+        if (wb == null || ids == null) { return false; }
+        MindSheet sheet = wb.ActiveSheet();
+        List<MindTopic> changes = new List<MindTopic>();
+        for (int i = 0; i < ids.Count; i = i + 1) {
+            MindTopic topic = sheet.FindTopic(ids[i]);
+            if (topic == null) { return false; }
+            if ((topic.style != null && topic.style.fontBold) != bold) { changes.Add(topic); }
+        }
+        if (changes.Count == 0) { return false; }
+        MindEditorOps.Record(wb, history, selectedId, "批量修改粗体");
+        for (int i = 0; i < changes.Count; i = i + 1) {
+            MindTopic topic = changes[i];
+            if (topic.style == null) { topic.style = new MindStyle(); }
+            topic.style.fontBold = bold;
+        }
         wb.dirty = true;
         return true;
     }
@@ -634,6 +673,93 @@ public class MindEditorOps {
         return s.id;
     }
 
+    public static bool EditBranchAnnotation(MindWorkbook wb, MindHistory history, string ownerId,
+        string id, bool summary, string title) {
+        if (wb == null || id == null || id.Length == 0) { return false; }
+        MindTopic owner = wb.ActiveSheet().FindTopic(ownerId);
+        if (owner == null) { return false; }
+        if (summary) {
+            for (int i = 0; i < owner.summaries.Count; i = i + 1) {
+                MindSummary item = owner.summaries[i];
+                if (item.id != id) { continue; }
+                MindTopic linked = null;
+                for (int j = 0; j < owner.summaryTopics.Count; j = j + 1) {
+                    if (owner.summaryTopics[j].id == item.topicId) { linked = owner.summaryTopics[j]; break; }
+                }
+                if (title == null && linked != null) {
+                    // Remove the linked topic only if this is its last summary reference.
+                    bool shared = false;
+                    for (int j = 0; j < owner.summaries.Count; j = j + 1) {
+                        if (j != i && owner.summaries[j].topicId == linked.id) { shared = true; break; }
+                    }
+                    if (!shared) { return MindEditorOps.DeleteTopic(wb, history, linked.id) != ""; }
+                }
+                if (title != null && item.title == title && (linked == null || linked.title == title)) { return false; }
+                MindEditorOps.Record(wb, history, ownerId, title == null ? "删除概要" : "修改概要标题");
+                if (title == null) { owner.summaries.RemoveAt(i); }
+                else {
+                    item.title = title;
+                    if (linked != null) { linked.title = title; }
+                }
+                wb.dirty = true;
+                return true;
+            }
+        } else {
+            for (int i = 0; i < owner.boundaries.Count; i = i + 1) {
+                MindBoundary item = owner.boundaries[i];
+                if (item.id != id) { continue; }
+                if (title != null && item.title == title) { return false; }
+                MindEditorOps.Record(wb, history, ownerId, title == null ? "删除外框" : "修改外框标题");
+                if (title == null) { owner.boundaries.RemoveAt(i); }
+                else { item.title = title; }
+                wb.dirty = true;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static bool SetBranchAnnotationRange(MindWorkbook wb, MindHistory history, string ownerId,
+        string id, bool summary, List<string> topicIds) {
+        if (wb == null || topicIds == null || topicIds.Count == 0) { return false; }
+        MindTopic owner = wb.ActiveSheet().FindTopic(ownerId);
+        if (owner == null) { return false; }
+
+        int start = owner.children.Count;
+        int end = -1;
+        HashSet<int> indices = new HashSet<int>();
+        for (int i = 0; i < topicIds.Count; i = i + 1) {
+            int index = owner.IndexOfChild(topicIds[i]);
+            if (index < 0 || !indices.Add(index)) { return false; }
+            if (index < start) { start = index; }
+            if (index > end) { end = index; }
+        }
+        if (end - start + 1 != topicIds.Count) { return false; }
+
+        if (summary) {
+            foreach (MindSummary item in owner.summaries) {
+                if (item.id != id) { continue; }
+                if (item.rangeStart == start && item.rangeEnd == end) { return false; }
+                MindEditorOps.Record(wb, history, ownerId, "调整概要范围");
+                item.rangeStart = start;
+                item.rangeEnd = end;
+                wb.dirty = true;
+                return true;
+            }
+        } else {
+            foreach (MindBoundary item in owner.boundaries) {
+                if (item.id != id) { continue; }
+                if (item.rangeStart == start && item.rangeEnd == end) { return false; }
+                MindEditorOps.Record(wb, history, ownerId, "调整外框范围");
+                item.rangeStart = start;
+                item.rangeEnd = end;
+                wb.dirty = true;
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static string AddRelationship(MindWorkbook wb, MindHistory history, string end1Id, string end2Id, string title) {
         if (wb == null || end1Id == null || end2Id == null) { return ""; }
         if (end1Id.Length == 0 || end2Id.Length == 0 || end1Id == end2Id) { return ""; }
@@ -650,6 +776,23 @@ public class MindEditorOps {
         sheet.relationships.Add(rel);
         wb.dirty = true;
         return rel.id;
+    }
+
+    // A null title removes the relationship. An empty title keeps an unlabeled line.
+    public static bool EditRelationship(MindWorkbook wb, MindHistory history, string selectedId, string id, string title) {
+        if (wb == null || id == null || id.Length == 0) { return false; }
+        MindSheet sheet = wb.ActiveSheet();
+        for (int i = 0; i < sheet.relationships.Count; i = i + 1) {
+            MindRelationship relation = sheet.relationships[i];
+            if (relation.id != id) { continue; }
+            if (title != null && title == relation.title) { return false; }
+            MindEditorOps.Record(wb, history, selectedId, title == null ? "删除联系线" : "修改联系线标题");
+            if (title == null) { sheet.relationships.RemoveAt(i); }
+            else { relation.title = title; }
+            wb.dirty = true;
+            return true;
+        }
+        return false;
     }
 
     public static bool SetSheetStructure(MindWorkbook wb, MindHistory history, MindStructure structure) {

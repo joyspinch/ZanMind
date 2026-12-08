@@ -1,0 +1,43 @@
+using System;
+using System.Collections.Generic;
+using System.Xml;
+using MindMap.Models;
+
+namespace MindMap.Export;
+
+public class MindOpmlImporter {
+    public static MindSheet Import(string text, string fileTitle) {
+        XmlDocument doc = XmlDocument.Parse(text);
+        XmlNode root = doc.RootElement();
+        if (root == null || root.LocalName() != "opml") { throw new FormatException("文件不是 OPML 大纲"); }
+        XmlNode body = root.Element("body");
+        if (body == null) { throw new FormatException("OPML 缺少 body"); }
+        XmlNode head = root.Element("head");
+        XmlNode titleNode = head != null ? head.Element("title") : null;
+        string title = titleNode != null ? titleNode.InnerText().Trim() : "";
+        if (title.Length == 0) { title = fileTitle; }
+        MindSheet sheet = new MindSheet("", title, title);
+        List<XmlNode> outlines = body.Elements("outline");
+        if (outlines.Count == 1) {
+            MindOpmlImporter.ReadOutline(outlines[0], sheet.rootTopic, 0);
+        } else {
+            for (int i = 0; i < outlines.Count; i = i + 1) {
+                MindTopic child = sheet.rootTopic.AddChild("");
+                MindOpmlImporter.ReadOutline(outlines[i], child, 0);
+            }
+        }
+        return sheet;
+    }
+
+    private static void ReadOutline(XmlNode element, MindTopic topic, int depth) {
+        if (depth >= 128) { throw new FormatException("OPML 大纲层级超过 128 层"); }
+        topic.title = element.AttrOr("text", element.AttrOr("title", "未命名主题"));
+        topic.note = element.AttrOr("_note", "");
+        topic.href = element.AttrOr("url", "");
+        List<XmlNode> children = element.Elements("outline");
+        for (int i = 0; i < children.Count; i = i + 1) {
+            MindTopic child = topic.AddChild("");
+            MindOpmlImporter.ReadOutline(children[i], child, depth + 1);
+        }
+    }
+}

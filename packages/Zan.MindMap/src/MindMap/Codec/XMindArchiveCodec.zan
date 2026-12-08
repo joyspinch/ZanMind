@@ -194,37 +194,25 @@ public class XMindArchiveCodec {
         }
 
         byte[] bytes = XMindArchiveCodec.SaveToBytes(wb);
-        string dir = Path.GetDirectoryName(path);
-        if (dir != null && dir.Length > 0 && !Directory.Exists(dir)) {
+        string destination = Path.GetFullPath(path);
+        string dir = Path.GetDirectoryName(destination);
+        if (!Directory.Exists(dir)) {
             Directory.CreateDirectoryRecursive(dir);
         }
 
-        string tmpPath = path + ".tmp";
-        string bakPath = path + ".bak";
-        if (File.Exists(tmpPath)) {
-            File.Delete(tmpPath);
+        string tmpPath = Path.Combine(dir, ".zanmind-" + Guid.New() + ".tmp");
+        try {
+            File.WriteAllBytes(tmpPath, bytes);
+            File.FlushToDisk(tmpPath);
+            // Both Win32 and POSIX replace the destination in one rename.
+            File.Move(tmpPath, destination);
+        } catch (Exception) {
+            try { if (File.Exists(tmpPath)) { File.Delete(tmpPath); } } catch (Exception) { }
+            throw;
         }
-        File.WriteAllBytes(tmpPath, bytes);
-
-        if (File.Exists(path)) {
-            if (File.Exists(bakPath)) {
-                File.Delete(bakPath);
-            }
-            File.Move(path, bakPath);
-            try {
-                File.Move(tmpPath, path);
-            } catch (Exception) {
-                if (!File.Exists(path) && File.Exists(bakPath)) {
-                    try { File.Move(bakPath, path); } catch (Exception) { }
-                }
-                throw;
-            }
-            if (File.Exists(bakPath)) {
-                try { File.Delete(bakPath); } catch (Exception) { }
-            }
-        } else {
-            File.Move(tmpPath, path);
-        }
+#if !WINDOWS
+        Directory.FlushToDisk(dir);
+#endif
 
         wb.filePath = path;
         wb.dirty = false;

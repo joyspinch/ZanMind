@@ -51,19 +51,35 @@ public class MindLayoutEngine {
     private const double FOLD_BTN_RADIUS = 8.0;
 
     public static MindLayoutResult Compute(MindSheet sheet, ITextMeasurer measurer) {
+        return MindLayoutEngine.ComputeFocused(sheet, "", measurer);
+    }
+
+    // 支持分支聚焦（Drill-Down）：focusTopicId 非空时仅以该节点为根展开局部子图
+    public static MindLayoutResult ComputeFocused(MindSheet sheet, string focusTopicId, ITextMeasurer measurer) {
         MindLayoutResult result = new MindLayoutResult();
         if (sheet == null || sheet.rootTopic == null) {
             return result;
+        }
+        MindTopic activeRoot = sheet.rootTopic;
+        bool isFocused = false;
+        if (focusTopicId != null && focusTopicId.Length > 0 && focusTopicId != sheet.rootTopic.id) {
+            MindTopic found = sheet.FindTopic(focusTopicId);
+            if (found != null) {
+                activeRoot = found;
+                isFocused = true;
+            }
         }
         ITextMeasurer tm = measurer;
         if (tm == null) {
             tm = new ApproxTextMeasurer();
         }
         MindTheme theme = sheet.ResolveTheme();
-        MindStructure rootStruct = sheet.EffectiveStructure();
+        MindStructure rootStruct = activeRoot.structure != MindStructure.Inherit
+            ? activeRoot.structure
+            : sheet.EffectiveStructure();
 
         MindLayoutItem rootItem = MindLayoutEngine.BuildItem(
-            sheet.rootTopic, "", 0, 0, 0, rootStruct, theme, tm);
+            activeRoot, "", 0, 0, 0, rootStruct, theme, tm);
 
         // 1. 主图布局分派
         if (rootStruct == MindStructure.LogicRight) {
@@ -86,11 +102,13 @@ public class MindLayoutEngine {
         double mainMaxY = result.maxY;
 
         // 2. 自由主题（Detached Topics）
-        MindLayoutEngine.LayoutDetachedSubtrees(
-            sheet.rootTopic, mainMinX, mainMaxY, rootStruct, theme, tm, result);
+        if (!isFocused) {
+            MindLayoutEngine.LayoutDetachedSubtrees(
+                activeRoot, mainMinX, mainMaxY, rootStruct, theme, tm, result);
+        }
 
         // 3. 标注气泡（Callouts）
-        MindLayoutEngine.LayoutCallouts(sheet.rootTopic, theme, tm, result);
+        MindLayoutEngine.LayoutCallouts(activeRoot, theme, tm, result);
 
         // 4. 跨主题联系线（Relationships）
         MindLayoutEngine.LayoutRelationships(sheet, theme, result);
@@ -215,6 +233,7 @@ public class MindLayoutEngine {
             if (st.textColor.Length > 0) { n.textColor = st.textColor; }
             if (st.borderColor.Length > 0) { n.borderColor = st.borderColor; }
             if (st.lineColor.Length > 0) { n.branchColor = st.lineColor; }
+            if (st.fontFamily != null && st.fontFamily.Length > 0) { n.fontFamily = st.fontFamily; }
             if (st.fontSize > 0) { n.fontSize = st.fontSize; }
             if (st.fontBold) { n.bold = true; }
             if (st.fontItalic) { n.italic = true; }
@@ -269,6 +288,7 @@ public class MindLayoutEngine {
 
         double imgW = 0.0;
         double imgH = 0.0;
+        double imgDrawH = 0.0;
         if (topic.image != null && topic.image.width > 0 && topic.image.height > 0) {
             double rw = (double)topic.image.width;
             double rh = (double)topic.image.height;
@@ -276,15 +296,23 @@ public class MindLayoutEngine {
             if (rw > 180.0) { scale = 180.0 / rw; }
             if (rh * scale > 110.0) { scale = 110.0 / rh; }
             imgW = rw * scale;
-            imgH = rh * scale + 6.0;
+            imgDrawH = rh * scale;
+            imgH = imgDrawH + 6.0;
+            n.hasImage = true;
+            n.imageW = imgW;
+            n.imageH = imgDrawH;
         }
 
         double contentW = MindLayoutEngine.MaxD(leftMarkerW + n.textW + rightIconW, MindLayoutEngine.MaxD(labelsW, imgW));
         n.w = MindLayoutEngine.MaxD(minW, contentW + padH * 2.0);
         n.h = n.textH + labelsH + imgH + padV * 2.0;
-        // 局部相对文本偏移（最终绝对坐标在 SetNodePos 时累加）
+        // 局部相对文本/图片偏移（最终绝对坐标在 SetNodePos 时累加）
         n.textX = padH + leftMarkerW;
         n.textY = padV + imgH;
+        if (n.hasImage) {
+            n.imageX = (n.w - n.imageW) * 0.5;
+            n.imageY = padV;
+        }
         return n;
     }
 
@@ -376,11 +404,18 @@ public class MindLayoutEngine {
         n.y = y;
         n.textX = x + n.textX;
         n.textY = y + n.textY;
+        if (n.hasImage) {
+            n.imageX = x + n.imageX;
+            n.imageY = y + n.imageY;
+        }
     }
 
     private static void RegisterItem(MindLayoutItem item, MindLayoutResult result) {
         result.nodes.Add(item.node);
         result.nodeMap[item.node.topicId] = item.node;
+        if (item.topic != null) {
+            result.topicMap[item.node.topicId] = item.topic;
+        }
     }
 
     private static void UpdateFoldButtonHorizontal(MindLayoutNode n, int side) {
@@ -514,6 +549,12 @@ public class MindLayoutEngine {
             return;
         }
 
+        // 支持子分支混合结构：当非根节点显式切换为向下组织架构图时按 Org 方式测量
+        if (item.node.depth > 0 && item.topic.structure == MindStructure.OrgChartDown) {
+            MindLayoutEngine.MeasureOrgSubtree(item, theme, tm);
+            return;
+        }
+
         double gapY = item.node.depth == 0 ? MindLayoutEngine.MAIN_GAP_Y : MindLayoutEngine.SUB_GAP_Y;
         double gapX = item.node.depth == 0 ? MindLayoutEngine.ROOT_GAP_X : MindLayoutEngine.SUB_GAP_X;
         double maxChildW = 0.0;
@@ -640,11 +681,42 @@ public class MindLayoutEngine {
 
         if (item.children.Count == 0) { return; }
 
+        // 支持子分支混合结构：非根节点显式设为 OrgChartDown 时在其下方展开组织架构
+        if (item.node.depth > 0 && item.topic.structure == MindStructure.OrgChartDown) {
+            double topY = centerY - item.subtreeH * 0.5;
+            double deltaY = topY - item.node.y;
+            double orgX = side >= 0
+                ? (anchorX + (item.subtreeW - item.node.w) * 0.5)
+                : (anchorX - item.subtreeW + (item.subtreeW - item.node.w) * 0.5);
+            double deltaX = orgX - item.node.x;
+            item.node.x = item.node.x + deltaX;
+            item.node.y = item.node.y + deltaY;
+            item.node.textX = item.node.textX + deltaX;
+            item.node.textY = item.node.textY + deltaY;
+            if (item.node.hasImage) {
+                item.node.imageX = item.node.imageX + deltaX;
+                item.node.imageY = item.node.imageY + deltaY;
+            }
+            MindLayoutEngine.UpdateFoldButtonOrg(item.node);
+            // 同步更新刚发出的父->子连线终点到新位置
+            if (result.edges.Count > 0) {
+                result.edges.RemoveAt(result.edges.Count - 1);
+                MindLayoutEngine.EmitEdge(parentItem.node, item.node, side, false, childLineStyle, theme, result);
+            }
+            MindLayoutEngine.PlaceOrgChildren(item, theme, tm, result);
+            return;
+        }
+
+        // 支持子分支方向覆盖（LogicRight / LogicLeft）
+        int childSide = side;
+        if (item.node.depth > 0 && item.topic.structure == MindStructure.LogicRight) { childSide = 1; }
+        else if (item.node.depth > 0 && item.topic.structure == MindStructure.LogicLeft) { childSide = -1; }
+
         double gapY = MindLayoutEngine.SUB_GAP_Y;
         double totalH = MindLayoutEngine.ComputeChildrenBlockHeight(item, gapY);
         MindLayoutEngine.PlaceHorizontalChildrenList(
-            item, item.children, totalH, side, MindLayoutEngine.SUB_GAP_X, gapY, theme, tm, result);
-        MindLayoutEngine.EmitBoundariesAndSummaries(item, side, theme, tm, result);
+            item, item.children, totalH, childSide, MindLayoutEngine.SUB_GAP_X, gapY, theme, tm, result);
+        MindLayoutEngine.EmitBoundariesAndSummaries(item, childSide, theme, tm, result);
     }
 
     // ==================== 4. 向下组织架构图 (OrgChartDown) ====================
@@ -1051,6 +1123,7 @@ public class MindLayoutEngine {
             double topPad = MindLayoutEngine.BOUNDARY_PAD + (bnd.title.Length > 0 ? MindLayoutEngine.BOUNDARY_TITLE_H : 0.0);
             MindLayoutBoundary lb = new MindLayoutBoundary();
             lb.id = bnd.id;
+            lb.ownerId = parent.topic.id;
             lb.title = bnd.title;
             lb.x = box[0] - MindLayoutEngine.BOUNDARY_PAD;
             lb.y = box[1] - topPad;
@@ -1098,10 +1171,13 @@ public class MindLayoutEngine {
             if (result.FindNode(sumNode.topicId) == null) {
                 result.nodes.Add(sumNode);
                 result.nodeMap[sumNode.topicId] = sumNode;
+                result.topicMap[sumNode.topicId] = sumTopic;
             }
 
             MindLayoutSummary ls = new MindLayoutSummary();
             ls.id = sm.id;
+            ls.ownerId = parent.topic.id;
+            ls.topicId = sumNode.topicId;
             ls.title = sumTopic.title;
             ls.braceX = braceX;
             ls.braceTopY = topY;
@@ -1244,6 +1320,7 @@ public class MindLayoutEngine {
             MindLayoutEngine.SetNodePos(cn, cx, cy);
             result.nodes.Add(cn);
             result.nodeMap[cn.topicId] = cn;
+            result.topicMap[cn.topicId] = topic.callout;
 
             MindLayoutEdge edge = new MindLayoutEdge();
             edge.fromId = host.topicId;

@@ -1,4 +1,5 @@
 using System;
+using MindMap;
 
 namespace MindMap.Models;
 
@@ -67,13 +68,13 @@ public class MindEnumCodec {
     }
 
     public static string StructureDisplayName(MindStructure st) {
-        if (st == MindStructure.MindMapBalanced) { return "思维导图"; }
-        if (st == MindStructure.LogicRight) { return "右侧逻辑图"; }
-        if (st == MindStructure.LogicLeft) { return "左侧逻辑图"; }
-        if (st == MindStructure.OrgChartDown) { return "组织架构图"; }
-        if (st == MindStructure.TimelineHorizontal) { return "水平时间轴"; }
-        if (st == MindStructure.FishboneLeftHeaded) { return "鱼骨图"; }
-        return "继承父级";
+        if (st == MindStructure.MindMapBalanced) { return MindI18n.T("struct.mindmap"); }
+        if (st == MindStructure.LogicRight) { return MindI18n.T("struct.logic_right"); }
+        if (st == MindStructure.LogicLeft) { return MindI18n.T("struct.logic_left"); }
+        if (st == MindStructure.OrgChartDown) { return MindI18n.T("struct.org_down"); }
+        if (st == MindStructure.TimelineHorizontal) { return MindI18n.T("struct.timeline"); }
+        if (st == MindStructure.FishboneLeftHeaded) { return MindI18n.T("struct.fishbone"); }
+        return MindI18n.T("struct.inherit");
     }
 
     public static MindNodeShape ParseShape(string raw) {

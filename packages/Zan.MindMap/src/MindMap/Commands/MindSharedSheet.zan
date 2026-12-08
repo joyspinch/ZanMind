@@ -1,0 +1,60 @@
+using MindMap.Models;
+
+namespace MindMap.Commands;
+
+public enum MindSharedAccess {
+    Viewer,
+    Editor
+}
+
+public enum MindSharedEditResult {
+    Applied,
+    Forbidden,
+    Conflict,
+    InvalidTopic,
+    InvalidTitle,
+    Unchanged
+}
+
+public class MindSharedSnapshot {
+    public long revision;
+    public MindSheet sheet;
+
+    internal MindSharedSnapshot(long revision, MindSheet sheet) {
+        this.revision = revision;
+        this.sheet = sheet;
+    }
+}
+
+// A transport must determine access from the authenticated session.
+public class MindSharedSheet {
+    private MindWorkbook workbook;
+    private long revision;
+
+    public MindSharedSheet(MindSheet initial) {
+        this.workbook = new MindWorkbook();
+        this.workbook.sheets.Add(initial.CloneDeep());
+    }
+
+    public MindSharedSnapshot Read() {
+        lock (this) {
+            return new MindSharedSnapshot(this.revision, this.workbook.ActiveSheet().CloneDeep());
+        }
+    }
+
+    public MindSharedEditResult RenameTopic(MindSharedAccess access, long expectedRevision, string topicId, string title) {
+        if (access != MindSharedAccess.Editor) { return MindSharedEditResult.Forbidden; }
+        if (title == null || title.Trim().Length == 0) { return MindSharedEditResult.InvalidTitle; }
+        if (topicId == null || topicId.Length == 0) { return MindSharedEditResult.InvalidTopic; }
+        lock (this) {
+            if (expectedRevision != this.revision) { return MindSharedEditResult.Conflict; }
+            MindTopic topic = this.workbook.ActiveSheet().FindTopic(topicId);
+            if (topic == null) { return MindSharedEditResult.InvalidTopic; }
+            if (!MindEditorOps.RenameTopic(this.workbook, null, topicId, title)) {
+                return MindSharedEditResult.Unchanged;
+            }
+            this.revision = this.revision + 1;
+            return MindSharedEditResult.Applied;
+        }
+    }
+}

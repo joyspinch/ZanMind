@@ -1,0 +1,215 @@
+using System;
+using System.Collections.Generic;
+using MindMap;
+
+namespace MindMap.Models;
+
+// 模板元数据描述
+public class MindTemplateInfo {
+    public string id;
+    public string title;
+    public string subtitle;
+    public MindStructure structure;
+    public string themeId;
+
+    public MindTemplateInfo(string id, string title, string subtitle, MindStructure structure, string themeId) {
+        this.id = id;
+        this.title = title;
+        this.subtitle = subtitle;
+        this.structure = structure;
+        this.themeId = themeId;
+    }
+}
+
+// 商业级场景模板库（支持 简体中文 / 繁體中文 / English / Español 实时本地化生成）
+public class MindTemplates {
+    private static string L(string zh, string zhTw, string en, string es) {
+        string lang = MindI18n.Language();
+        if (lang == MindI18n.LangZhTw) { return zhTw; }
+        if (lang == MindI18n.LangEn) { return en; }
+        if (lang == MindI18n.LangEs) { return es; }
+        return zh;
+    }
+
+    public static List<MindTemplateInfo> Catalog() {
+        List<MindTemplateInfo> list = new List<MindTemplateInfo>();
+        list.Add(new MindTemplateInfo(
+            "blank",
+            L("空白思维导图", "空白心智圖", "Blank Mind Map", "Mapa Mental en Blanco"),
+            L("经典左右平衡结构", "經典左右平衡結構", "Balanced classic layout", "Diseño clásico equilibrado"),
+            MindStructure.MindMapBalanced, "classic-light"));
+        list.Add(new MindTemplateInfo(
+            "roadmap",
+            L("产品路线图", "產品路線圖", "Product Roadmap", "Hoja de Ruta de Producto"),
+            L("水平时间轴季度排期", "水平時間軸季度排程", "Horizontal quarterly timeline", "Cronología trimestral horizontal"),
+            MindStructure.TimelineHorizontal, "business-blue"));
+        list.Add(new MindTemplateInfo(
+            "swot",
+            L("SWOT 战略分析", "SWOT 策略分析", "SWOT Analysis", "Análisis FODA"),
+            L("优势 / 劣势 / 机会 / 威胁四维拆解", "優勢 / 劣勢 / 機會 / 威脅四維拆解", "Strengths, Weaknesses, Opportunities, Threats", "Fortalezas, Debilidades, Oportunidades y Amenazas"),
+            MindStructure.MindMapBalanced, "rainbow-fresh"));
+        list.Add(new MindTemplateInfo(
+            "org",
+            L("企业组织架构图", "企業組織架構圖", "Organization Chart", "Organigrama Empresarial"),
+            L("自上而下部门与岗位体系", "由上而下部門與職位體系", "Top-down department hierarchy", "Jerarquía de departamentos descendente"),
+            MindStructure.OrgChartDown, "minimal-ink"));
+        list.Add(new MindTemplateInfo(
+            "fishbone",
+            L("鱼骨图根因分析", "魚骨圖根因分析", "Fishbone Root Cause", "Diagrama de Espina de Pez"),
+            L("人机料法环测问题复盘", "人機料法環測問題復盤", "6M problem diagnosis diagram", "Diagnóstico de causa raíz 6M"),
+            MindStructure.FishboneLeftHeaded, "forest-mint"));
+        list.Add(new MindTemplateInfo(
+            "meeting",
+            L("会议纪要与行动项", "會議紀要與行動項", "Meeting Notes & Actions", "Acta de Reunión y Tareas"),
+            L("右侧逻辑图梳理议题、结论与待办", "右側邏輯圖梳理議題、結論與待辦", "Right logic tree with owners & markers", "Árbol lógico con acuerdos y responsables"),
+            MindStructure.LogicRight, "warm-paper"));
+        return list;
+    }
+
+    public static MindWorkbook Create(string templateId) {
+        string id = templateId != null ? templateId.ToLower() : "blank";
+
+        if (id == "roadmap") {
+            MindWorkbook wb = new MindWorkbook();
+            MindSheet s = new MindSheet(MindIdGen.Next(),
+                L("产品路线图", "產品路線圖", "Roadmap", "Hoja de Ruta"),
+                L("年度产品路线图", "年度產品路線圖", "Annual Product Roadmap", "Hoja de Ruta Anual"));
+            s.rootTopic.structure = MindStructure.TimelineHorizontal;
+            s.themeId = "business-blue";
+
+            MindTopic q1 = s.rootTopic.AddChild(L("Q1 · 核心基建", "Q1 · 核心基建", "Q1 · Foundation", "T1 · Base"));
+            q1.markers.Add("task-done");
+            q1.AddChild(L("核心引擎与文件格式", "核心引擎與檔案格式", "Core engine & storage", "Motor central y formato"));
+            q1.AddChild(L("内部 Alpha 验证", "內部 Alpha 驗證", "Alpha validation", "Validación Alpha"));
+
+            MindTopic q2 = s.rootTopic.AddChild(L("Q2 · 商业能力", "Q2 · 商業能力", "Q2 · Growth", "T2 · Crecimiento"));
+            q2.markers.Add("task-50");
+            q2.AddChild(L("富媒体与模板生态", "富媒體與範本生態", "Rich media & templates", "Multimedia y plantillas"));
+            q2.AddChild(L("国际化多语言发布", "國際化多語言發佈", "Multi-language launch", "Lanzamiento multilingüe"));
+
+            MindTopic q3 = s.rootTopic.AddChild(L("Q3 · 协同与生态", "Q3 · 協同與生態", "Q3 · Scale", "T3 · Escala"));
+            q3.markers.Add("priority-1");
+            q3.AddChild(L("团队协作与版本历史", "團隊協作與版本歷史", "Team collaboration", "Colaboración e historial"));
+            q3.AddChild(L("AI 工作流深度集成", "AI 工作流深度整合", "AI workflow automation", "Flujos de trabajo con IA"));
+
+            MindTopic q4 = s.rootTopic.AddChild(L("Q4 · 企业版交付", "Q4 · 企業版交付", "Q4 · Enterprise", "T4 · Empresa"));
+            q4.markers.Add("flag-red");
+            q4.AddChild(L("安全审计与权限管理", "安全稽核與權限管理", "Security & compliance", "Seguridad y cumplimiento"));
+            q4.AddChild(L("全球 2.0 正式版发布", "全球 2.0 正式版發佈", "Global v2.0 release", "Lanzamiento global v2.0"));
+
+            wb.sheets.Add(s);
+            return wb;
+        }
+
+        if (id == "swot") {
+            MindWorkbook wb = new MindWorkbook();
+            MindSheet s = new MindSheet(MindIdGen.Next(), "SWOT", L("SWOT 战略分析", "SWOT 策略分析", "SWOT Analysis", "Análisis FODA"));
+            s.themeId = "rainbow-fresh";
+
+            MindTopic st = s.rootTopic.AddChild(L("内部优势 (Strengths)", "內部優勢 (Strengths)", "Strengths (S)", "Fortalezas (F)"));
+            st.markers.Add("star-yellow");
+            st.AddChild(L("原生编译启动快、低内存", "原生編譯啟動快、低記憶體", "Native fast performance", "Rendimiento nativo veloz"));
+            st.AddChild(L("交互简洁高效", "互動簡潔高效", "Clean user experience", "Experiencia limpia y ágil"));
+
+            MindTopic wk = s.rootTopic.AddChild(L("内部劣势 (Weaknesses)", "內部劣勢 (Weaknesses)", "Weaknesses (W)", "Debilidades (D)"));
+            wk.markers.Add("symbol-warn");
+            wk.AddChild(L("第三方插件生态尚在建设", "第三方外掛生態尚在建設", "Ecosystem plugins", "Ecosistema de plugins"));
+            wk.AddChild(L("市场品牌认知积累期", "市場品牌認知累積期", "Brand awareness", "Reconocimiento de marca"));
+
+            MindTopic op = s.rootTopic.AddChild(L("外部机会 (Opportunities)", "外部機會 (Opportunities)", "Opportunities (O)", "Oportunidades (O)"));
+            op.markers.Add("priority-1");
+            op.AddChild(L("AI 辅助知识整理爆发", "AI 輔助知識整理爆發", "AI-assisted knowledge work", "Conocimiento asistido por IA"));
+            op.AddChild(L("本地优先与隐私保护趋势", "本機優先與隱私保護趨勢", "Local-first privacy demand", "Demanda de privacidad local"));
+
+            MindTopic th = s.rootTopic.AddChild(L("外部威胁 (Threats)", "外部威脅 (Threats)", "Threats (T)", "Amenazas (A)"));
+            th.markers.Add("flag-red");
+            th.AddChild(L("老牌商业 SaaS 套件竞争", "老牌商業 SaaS 套件競爭", "Incumbent SaaS suites", "Competencia SaaS consolidada"));
+            th.AddChild(L("基础功能同质化", "基礎功能同質化", "Rapid feature commoditization", "Comoditización rápida"));
+
+            wb.sheets.Add(s);
+            return wb;
+        }
+
+        if (id == "org") {
+            MindWorkbook wb = new MindWorkbook();
+            MindSheet s = new MindSheet(MindIdGen.Next(),
+                L("组织架构", "組織架構", "Org Chart", "Organigrama"),
+                L("首席执行官 (CEO)", "執行長 (CEO)", "Chief Executive Officer", "Director General (CEO)"));
+            s.rootTopic.structure = MindStructure.OrgChartDown;
+            s.themeId = "minimal-ink";
+
+            MindTopic d1 = s.rootTopic.AddChild(L("研发中心", "研發中心", "Engineering", "Ingeniería"));
+            d1.AddChild(L("基础架构部", "基礎架構部", "Core Platform", "Plataforma Base"));
+            d1.AddChild(L("客户端团队", "用戶端團隊", "Desktop & Client", "Escritorio y Cliente"));
+            d1.AddChild(L("测试与发布", "測試與發佈", "QA & Release", "Calidad y Entregas"));
+
+            MindTopic d2 = s.rootTopic.AddChild(L("产品与设计", "產品與設計", "Product & Design", "Producto y Diseño"));
+            d2.AddChild(L("产品规划", "產品規劃", "Product Management", "Gestión de Producto"));
+            d2.AddChild(L("交互与视觉设计", "互動與視覺設計", "UX / Visual Design", "Diseño UX / Visual"));
+
+            MindTopic d3 = s.rootTopic.AddChild(L("增长与运营", "成長與營運", "Growth & Operations", "Crecimiento y Operaciones"));
+            d3.AddChild(L("市场品牌", "市場品牌", "Marketing", "Marketing"));
+            d3.AddChild(L("客户成功", "客戶成功", "Customer Success", "Éxito del Cliente"));
+
+            wb.sheets.Add(s);
+            return wb;
+        }
+
+        if (id == "fishbone") {
+            MindWorkbook wb = new MindWorkbook();
+            MindSheet s = new MindSheet(MindIdGen.Next(),
+                L("根因分析", "根因分析", "Root Cause", "Causa Raíz"),
+                L("交付延期核心问题", "交付延期核心問題", "Delivery Delay Problem", "Retraso en Entregas"));
+            s.rootTopic.structure = MindStructure.FishboneLeftHeaded;
+            s.themeId = "forest-mint";
+
+            MindTopic c1 = s.rootTopic.AddChild(L("人员 (Man)", "人員 (Man)", "People", "Personas"));
+            c1.AddChild(L("职责边界不清晰", "職責邊界不清晰", "Unclear ownership", "Roles poco claros"));
+            c1.AddChild(L("关键技能单点瓶颈", "關鍵技能單點瓶頸", "Skill bottleneck", "Cuello de botella técnico"));
+
+            MindTopic c2 = s.rootTopic.AddChild(L("流程 (Method)", "流程 (Method)", "Process", "Procesos"));
+            c2.AddChild(L("需求变更缺少评审", "需求變更缺少評審", "Scope creep", "Cambios sin control"));
+            c2.AddChild(L("集成测试介入过晚", "整合測試介入過晚", "Late integration test", "Pruebas tardías"));
+
+            MindTopic c3 = s.rootTopic.AddChild(L("工具 (Machine)", "工具 (Machine)", "Tools", "Herramientas"));
+            c3.AddChild(L("构建与回归流水线慢", "建置與回歸管線慢", "Slow CI pipeline", "Pipeline CI lento"));
+
+            MindTopic c4 = s.rootTopic.AddChild(L("环境 (Env)", "環境 (Env)", "Environment", "Entorno"));
+            c4.AddChild(L("上游依赖接口不稳定", "上游依賴介面不穩定", "External API instability", "API externa inestable"));
+
+            wb.sheets.Add(s);
+            return wb;
+        }
+
+        if (id == "meeting") {
+            MindWorkbook wb = new MindWorkbook();
+            MindSheet s = new MindSheet(MindIdGen.Next(),
+                L("会议纪要", "會議紀要", "Meeting", "Reunión"),
+                L("项目周会纪要", "專案週會紀要", "Weekly Sync Meeting", "Reunión Semanal"));
+            s.rootTopic.structure = MindStructure.LogicRight;
+            s.themeId = "warm-paper";
+
+            MindTopic a1 = s.rootTopic.AddChild(L("1. 本周进展", "1. 本週進展", "1. Progress Review", "1. Avances"));
+            a1.AddChild(L("已完成关键里程碑", "已完成關鍵里程碑", "Completed milestones", "Hitos completados"));
+            a1.AddChild(L("核心指标复盘", "核心指標復盤", "Key metrics update", "Revisión de métricas"));
+
+            MindTopic a2 = s.rootTopic.AddChild(L("2. 会议决议", "2. 會議決議", "2. Decisions", "2. Acuerdos"));
+            a2.markers.Add("star-yellow");
+            a2.AddChild(L("优先完善交互体验与多语言", "優先完善互動體驗與多語言", "Prioritize UX & i18n", "Priorizar UX e idioma"));
+            a2.AddChild(L("周五锁定版本范围", "週五鎖定版本範圍", "Freeze v2.0 scope on Friday", "Cerrar alcance el viernes"));
+
+            MindTopic a3 = s.rootTopic.AddChild(L("3. 行动待办", "3. 行動待辦", "3. Action Items", "3. Acciones"));
+            MindTopic t1 = a3.AddChild(L("输出详细设计方案", "輸出詳細設計方案", "Deliver design specs", "Entregar especificaciones"));
+            t1.markers.Add("priority-1");
+            t1.labels.Add(L("负责人: 张三", "負責人: 張三", "Owner: Alex", "Resp.: Carlos"));
+            MindTopic t2 = a3.AddChild(L("完成全量回归验证", "完成全量回歸驗證", "Run full regression suite", "Ejecutar pruebas completas"));
+            t2.markers.Add("priority-2");
+            t2.labels.Add(L("截止: 周四", "截止: 週四", "Due: Thu", "Fecha: Jue"));
+
+            wb.sheets.Add(s);
+            return wb;
+        }
+
+        return MindWorkbook.CreateBlank(MindI18n.T("topic.root_default"));
+    }
+}

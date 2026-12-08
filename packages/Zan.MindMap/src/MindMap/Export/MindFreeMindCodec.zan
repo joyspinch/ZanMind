@@ -1,0 +1,237 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using System.Xml;
+using MindMap.Models;
+
+namespace MindMap.Export;
+
+// FreeMind / Freeplane (.mm) 双向导入导出编解码器
+public class MindFreeMindCodec {
+    private const int MaxDepth = 256;
+
+    public static string ExportSheet(MindSheet sheet) {
+        if (sheet == null || sheet.rootTopic == null) { return ""; }
+        StringBuilder sb = new StringBuilder();
+        sb.Append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+        sb.Append("<map version=\"1.0.1\">\n");
+        MindFreeMindCodec.WriteNode(sb, sheet.rootTopic, 1, 0);
+        sb.Append("</map>\n");
+        return sb.ToString();
+    }
+
+    private static void WriteNode(StringBuilder sb, MindTopic topic, int indent, int depth) {
+        if (topic == null || depth > MindFreeMindCodec.MaxDepth) { return; }
+        MindFreeMindCodec.Indent(sb, indent);
+        sb.Append("<node ID=\"");
+        sb.Append(MindFreeMindCodec.EscapeAttr(topic.id != null ? topic.id : MindIdGen.Next()));
+        sb.Append("\" TEXT=\"");
+        sb.Append(MindFreeMindCodec.EscapeAttr(topic.title != null ? topic.title : ""));
+        sb.Append("\"");
+
+        if (depth == 1) {
+            if (topic.branchSide == MindBranchSide.Left) { sb.Append(" POSITION=\"left\""); }
+            else if (topic.branchSide == MindBranchSide.Right) { sb.Append(" POSITION=\"right\""); }
+        }
+        if (topic.folded && topic.children.Count > 0) {
+            sb.Append(" FOLDED=\"true\"");
+        }
+        if (topic.href != null && topic.href.Length > 0) {
+            sb.Append(" LINK=\"");
+            sb.Append(MindFreeMindCodec.EscapeAttr(topic.href));
+            sb.Append("\"");
+        }
+        if (topic.style != null) {
+            if (topic.style.fillColor != null && topic.style.fillColor.Length > 0) {
+                sb.Append(" BACKGROUND_COLOR=\"");
+                sb.Append(MindFreeMindCodec.EscapeAttr(topic.style.fillColor));
+                sb.Append("\"");
+            }
+            if (topic.style.textColor != null && topic.style.textColor.Length > 0) {
+                sb.Append(" COLOR=\"");
+                sb.Append(MindFreeMindCodec.EscapeAttr(topic.style.textColor));
+                sb.Append("\"");
+            }
+        }
+
+        bool hasNote = topic.note != null && topic.note.Length > 0;
+        bool hasFont = topic.style != null && (topic.style.fontBold || topic.style.fontItalic || topic.style.fontSize > 0);
+        bool hasKids = topic.children != null && topic.children.Count > 0;
+        bool hasMarkers = topic.markers != null && topic.markers.Count > 0;
+
+        if (!hasNote && !hasFont && !hasKids && !hasMarkers) {
+            sb.Append("/>\n");
+            return;
+        }
+        sb.Append(">\n");
+
+        if (hasFont) {
+            MindFreeMindCodec.Indent(sb, indent + 1);
+            sb.Append("<font NAME=\"SansSerif\"");
+            if (topic.style.fontSize > 0) {
+                sb.Append(" SIZE=\"");
+                sb.Append(topic.style.fontSize.ToString());
+                sb.Append("\"");
+            }
+            if (topic.style.fontBold) { sb.Append(" BOLD=\"true\""); }
+            if (topic.style.fontItalic) { sb.Append(" ITALIC=\"true\""); }
+            sb.Append("/>\n");
+        }
+
+        if (hasMarkers) {
+            for (int i = 0; i < topic.markers.Count; i = i + 1) {
+                string icon = MindFreeMindCodec.MapMarkerToFreeMindIcon(topic.markers[i]);
+                if (icon.Length > 0) {
+                    MindFreeMindCodec.Indent(sb, indent + 1);
+                    sb.Append("<icon BUILTIN=\"");
+                    sb.Append(MindFreeMindCodec.EscapeAttr(icon));
+                    sb.Append("\"/>\n");
+                }
+            }
+        }
+
+        if (hasNote) {
+            MindFreeMindCodec.Indent(sb, indent + 1);
+            sb.Append("<richcontent TYPE=\"NOTE\"><html><body><p>");
+            sb.Append(MindFreeMindCodec.EscapeText(topic.note));
+            sb.Append("</p></body></html></richcontent>\n");
+        }
+
+        if (hasKids) {
+            for (int i = 0; i < topic.children.Count; i = i + 1) {
+                MindFreeMindCodec.WriteNode(sb, topic.children[i], indent + 1, depth + 1);
+            }
+        }
+
+        MindFreeMindCodec.Indent(sb, indent);
+        sb.Append("</node>\n");
+    }
+
+    public static MindSheet Import(string xmlText, string fallbackTitle) {
+        string stTitle = (fallbackTitle != null && fallbackTitle.Length > 0) ? fallbackTitle : "FreeMind";
+        MindSheet sheet = new MindSheet(MindIdGen.Next(), stTitle, stTitle);
+        if (xmlText == null || xmlText.Length == 0) { return sheet; }
+
+        string clean = File.StripBom(xmlText).Trim();
+        if (clean.Length == 0) { return sheet; }
+
+        XmlDocument doc = XmlDocument.Parse(clean);
+        if (doc == null) { return sheet; }
+        XmlNode root = doc.RootElement();
+        if (root == null) { return sheet; }
+
+        XmlNode rootNodeEl = root.MatchesName("node") ? root : root.Element("node");
+        if (rootNodeEl != null) {
+            sheet.rootTopic = MindFreeMindCodec.ParseNode(rootNodeEl, 0);
+            if (sheet.rootTopic.title != null && sheet.rootTopic.title.Length > 0) {
+                sheet.title = sheet.rootTopic.title;
+            }
+        }
+        return sheet;
+    }
+
+    private static MindTopic ParseNode(XmlNode el, int depth) {
+        string id = el.AttrOr("ID", "");
+        if (id.Length == 0) { id = MindIdGen.Next(); }
+        string text = el.AttrOr("TEXT", "");
+        MindTopic topic = new MindTopic(id, text);
+
+        string pos = el.AttrOr("POSITION", "").ToLower();
+        if (pos == "left") { topic.branchSide = MindBranchSide.Left; }
+        else if (pos == "right") { topic.branchSide = MindBranchSide.Right; }
+
+        if (el.AttrOr("FOLDED", "").ToLower() == "true") {
+            topic.folded = true;
+        }
+        topic.href = el.AttrOr("LINK", "");
+
+        string bg = el.AttrOr("BACKGROUND_COLOR", "");
+        string fg = el.AttrOr("COLOR", "");
+        if (bg.Length > 0) { topic.style.fillColor = bg; }
+        if (fg.Length > 0) { topic.style.textColor = fg; }
+
+        XmlNode fontEl = el.Element("font");
+        if (fontEl != null) {
+            if (fontEl.AttrOr("BOLD", "").ToLower() == "true") { topic.style.fontBold = true; }
+            if (fontEl.AttrOr("ITALIC", "").ToLower() == "true") { topic.style.fontItalic = true; }
+            string sz = fontEl.AttrOr("SIZE", "");
+            if (sz.Length > 0) {
+                int parsedSz = (int)sz.ToDouble(0.0);
+                if (parsedSz >= 8 && parsedSz <= 48) { topic.style.fontSize = parsedSz; }
+            }
+        }
+
+        List<XmlNode> icons = el.Elements("icon");
+        for (int i = 0; i < icons.Count; i = i + 1) {
+            string mapped = MindFreeMindCodec.MapFreeMindIconToMarker(icons[i].AttrOr("BUILTIN", ""));
+            if (mapped.Length > 0 && !topic.markers.Contains(mapped)) {
+                topic.markers.Add(mapped);
+            }
+        }
+
+        List<XmlNode> richList = el.Elements("richcontent");
+        for (int i = 0; i < richList.Count; i = i + 1) {
+            string rtype = richList[i].AttrOr("TYPE", "").ToUpper();
+            string rtext = richList[i].InnerText().Trim();
+            if (rtext.Length == 0) { continue; }
+            if (rtype == "NOTE") {
+                topic.note = topic.note.Length > 0 ? (topic.note + "\n" + rtext) : rtext;
+            } else if (rtype == "NODE" && topic.title.Length == 0) {
+                topic.title = rtext;
+            }
+        }
+
+        if (depth < MindFreeMindCodec.MaxDepth) {
+            List<XmlNode> kids = el.Elements("node");
+            for (int i = 0; i < kids.Count; i = i + 1) {
+                topic.children.Add(MindFreeMindCodec.ParseNode(kids[i], depth + 1));
+            }
+        }
+        return topic;
+    }
+
+    private static string MapMarkerToFreeMindIcon(string marker) {
+        if (marker == "priority-1") { return "full-1"; }
+        if (marker == "priority-2") { return "full-2"; }
+        if (marker == "priority-3") { return "full-3"; }
+        if (marker == "priority-4") { return "full-4"; }
+        if (marker == "priority-5") { return "full-5"; }
+        if (marker == "task-done") { return "button_ok"; }
+        if (marker == "star-yellow" || marker == "star-green") { return "bookmark"; }
+        if (marker == "flag-red") { return "flag"; }
+        if (marker == "symbol-warn") { return "messagebox_warning"; }
+        if (marker == "symbol-question") { return "help"; }
+        return "";
+    }
+
+    private static string MapFreeMindIconToMarker(string builtin) {
+        string b = builtin != null ? builtin.ToLower() : "";
+        if (b == "full-1") { return "priority-1"; }
+        if (b == "full-2") { return "priority-2"; }
+        if (b == "full-3") { return "priority-3"; }
+        if (b == "full-4") { return "priority-4"; }
+        if (b == "full-5") { return "priority-5"; }
+        if (b == "button_ok" || b == "yes") { return "task-done"; }
+        if (b == "bookmark" || b == "kaddressbook") { return "star-yellow"; }
+        if (b.StartsWith("flag")) { return "flag-red"; }
+        if (b.IndexOf("warn", 0) >= 0) { return "symbol-warn"; }
+        if (b == "help") { return "symbol-question"; }
+        return "";
+    }
+
+    private static void Indent(StringBuilder sb, int level) {
+        for (int i = 0; i < level; i = i + 1) { sb.Append("  "); }
+    }
+
+    private static string EscapeAttr(string s) {
+        if (s == null || s.Length == 0) { return ""; }
+        return s.Replace("&", "&amp;").Replace("\"", "&quot;").Replace("<", "&lt;").Replace(">", "&gt;")
+            .Replace("\r\n", "&#10;").Replace("\n", "&#10;");
+    }
+
+    private static string EscapeText(string s) {
+        if (s == null || s.Length == 0) { return ""; }
+        return s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
+    }
+}

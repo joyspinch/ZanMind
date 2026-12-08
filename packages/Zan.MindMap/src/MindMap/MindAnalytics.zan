@@ -1,0 +1,612 @@
+using System;
+using System.Collections.Generic;
+using MindMap.Models;
+
+namespace MindMap;
+
+// 子树任务完成度汇总（用于父节点自动 Rollup 进度徽标）
+public class MindTaskRollup {
+    public int doneCount;
+    public int totalCount;
+    public int percentSum;
+
+    public MindTaskRollup() {
+        this.doneCount = 0;
+        this.totalCount = 0;
+        this.percentSum = 0;
+    }
+
+    public int AveragePercent() {
+        if (this.totalCount <= 0) { return 0; }
+        return (this.percentSum + this.totalCount / 2) / this.totalCount;
+    }
+
+    public string BadgeText() {
+        if (this.totalCount <= 0) { return ""; }
+        return Convert.ToString(this.doneCount) + "/" + Convert.ToString(this.totalCount);
+    }
+}
+
+// 节点数值属性汇总（支持标签中写入如 "工时:4h"、"预算:1200"、"cost=35.5"、"$500"）
+public class MindMetricRollup {
+    public string primaryKey;
+    public double sumValue;
+    public int count;
+
+    public MindMetricRollup() {
+        this.primaryKey = "";
+        this.sumValue = 0.0;
+        this.count = 0;
+    }
+
+    public double AverageValue() {
+        if (this.count <= 0) { return 0.0; }
+        return this.sumValue / (double)this.count;
+    }
+
+    public string FormatValue() {
+        double v = this.sumValue;
+        long rounded = (long)(v >= 0.0 ? (v + 0.5) : (v - 0.5));
+        double diff = v - (double)rounded;
+        if (diff < 0.0) { diff = 0.0 - diff; }
+        if (diff < 0.005) {
+            return Convert.ToString(rounded);
+        }
+        long scaled = (long)(v >= 0.0 ? (v * 10.0 + 0.5) : (v * 10.0 - 0.5));
+        bool neg = scaled < 0;
+        if (neg) { scaled = 0 - scaled; }
+        long whole = scaled / 10;
+        long frac = scaled % 10;
+        return (neg ? "-" : "") + Convert.ToString(whole) + "." + Convert.ToString(frac);
+    }
+
+    public string BadgeText() {
+        if (this.count <= 0) { return ""; }
+        if (this.primaryKey != null && this.primaryKey.Length > 0) {
+            return this.primaryKey + ":" + this.FormatValue();
+        }
+        return "Σ" + this.FormatValue();
+    }
+}
+
+// 聚光灯筛选条件
+public class MindFilterCriteria {
+    public string query;
+    public string label;
+    public string marker;
+    public int taskMode; // 0=all, 1=any task, 2=incomplete tasks, 3=completed tasks
+
+    public MindFilterCriteria() {
+        this.query = "";
+        this.label = "";
+        this.marker = "";
+        this.taskMode = 0;
+    }
+
+    public bool IsActive() {
+        return (this.query != null && this.query.Trim().Length > 0)
+            || (this.label != null && this.label.Trim().Length > 0)
+            || (this.marker != null && this.marker.Trim().Length > 0)
+            || this.taskMode > 0;
+    }
+}
+
+// 聚光灯筛选结果
+public class MindSpotlightResult {
+    public Dict<string, bool> matchedIds;
+    public Dict<string, bool> visibleIds;
+    public List<string> orderedMatchIds;
+
+    public MindSpotlightResult() {
+        this.matchedIds = new Dict<string, bool>();
+        this.visibleIds = new Dict<string, bool>();
+        this.orderedMatchIds = new List<string>();
+    }
+}
+
+// 看板 / 待办任务条目
+public class MindTaskItem {
+    public string topicId;
+    public string title;
+    public string parentTitle;
+    public int status;   // 0=backlog, 1=todo(task-0), 2=in_progress(task-25/50/75), 3=done(task-done)
+    public int percent;  // -1 if no task marker
+    public int priority; // 0=none, 1..5
+    public List<string> labels;
+
+    public MindTaskItem() {
+        this.topicId = "";
+        this.title = "";
+        this.parentTitle = "";
+        this.status = 0;
+        this.percent = -1;
+        this.priority = 0;
+        this.labels = new List<string>();
+    }
+}
+
+// 内部主题双链解析结果（支持 xmind:#topicId 与 zanmind://topic/topicId）
+public class MindInternalLinkTarget {
+    public int sheetIndex;
+    public string topicId;
+    public string sheetTitle;
+    public string topicTitle;
+
+    public MindInternalLinkTarget() {
+        this.sheetIndex = -1;
+        this.topicId = "";
+        this.sheetTitle = "";
+        this.topicTitle = "";
+    }
+}
+
+// 思维导图分析引擎：任务自动 Rollup、数值属性公式汇总、聚光灯筛选、看板分组与内部主题双链
+public class MindAnalytics {
+    public const string InternalLinkPrefix = "xmind:#";
+
+    // ==================== 任务进度与优先级解析 ====================
+
+    public static int TopicTaskPercent(MindTopic topic) {
+        if (topic == null || topic.markers == null) { return -1; }
+        for (int i = 0; i < topic.markers.Count; i = i + 1) {
+            string m = topic.markers[i];
+            if (m == "task-done") { return 100; }
+            if (m == "task-75") { return 75; }
+            if (m == "task-50") { return 50; }
+            if (m == "task-25") { return 25; }
+            if (m == "task-0") { return 0; }
+        }
+        return -1;
+    }
+
+    public static int TopicTaskStatus(MindTopic topic) {
+        int pct = MindAnalytics.TopicTaskPercent(topic);
+        if (pct < 0) { return 0; }
+        if (pct == 0) { return 1; }
+        if (pct >= 100) { return 3; }
+        return 2;
+    }
+
+    public static int TopicPriority(MindTopic topic) {
+        if (topic == null || topic.markers == null) { return 0; }
+        for (int i = 0; i < topic.markers.Count; i = i + 1) {
+            string m = topic.markers[i];
+            if (m == "priority-1") { return 1; }
+            if (m == "priority-2") { return 2; }
+            if (m == "priority-3") { return 3; }
+            if (m == "priority-4") { return 4; }
+            if (m == "priority-5") { return 5; }
+        }
+        return 0;
+    }
+
+    // ==================== 父节点任务自动 Rollup ====================
+
+    public static Dict<string, MindTaskRollup> ComputeTaskRollups(MindSheet sheet) {
+        Dict<string, MindTaskRollup> map = new Dict<string, MindTaskRollup>();
+        if (sheet == null || sheet.rootTopic == null) { return map; }
+        MindAnalytics.CollectTaskRollup(sheet.rootTopic, map);
+        if (sheet.rootTopic.detachedChildren != null) {
+            for (int i = 0; i < sheet.rootTopic.detachedChildren.Count; i = i + 1) {
+                MindAnalytics.CollectTaskRollup(sheet.rootTopic.detachedChildren[i], map);
+            }
+        }
+        return map;
+    }
+
+    private static MindTaskRollup CollectTaskRollup(MindTopic topic, Dict<string, MindTaskRollup> map) {
+        MindTaskRollup self = new MindTaskRollup();
+        if (topic == null) { return self; }
+
+        MindTaskRollup childrenSum = new MindTaskRollup();
+        if (topic.children != null) {
+            for (int i = 0; i < topic.children.Count; i = i + 1) {
+                MindTaskRollup cr = MindAnalytics.CollectTaskRollup(topic.children[i], map);
+                childrenSum.doneCount = childrenSum.doneCount + cr.doneCount;
+                childrenSum.totalCount = childrenSum.totalCount + cr.totalCount;
+                childrenSum.percentSum = childrenSum.percentSum + cr.percentSum;
+            }
+        }
+
+        // 仅当有子任务时，为父节点登记汇总徽标（叶子节点本身已有 task-xx 圆形标记）
+        if (childrenSum.totalCount > 0) {
+            map[topic.id] = childrenSum;
+            return childrenSum;
+        }
+
+        int ownPct = MindAnalytics.TopicTaskPercent(topic);
+        if (ownPct >= 0) {
+            self.totalCount = 1;
+            self.doneCount = ownPct >= 100 ? 1 : 0;
+            self.percentSum = ownPct;
+        }
+        return self;
+    }
+
+    // ==================== 节点数值属性解析与自动汇总（SUM / AVG） ====================
+
+    public static bool TryParseMetricLabel(string label, out string key, out double val) {
+        key = "";
+        val = 0.0;
+        if (label == null) { return false; }
+        string s = label.Trim();
+        if (s.Length == 0) { return false; }
+
+        int sep = s.IndexOf(":", 0);
+        if (sep < 0) { sep = s.IndexOf("：", 0); }
+        if (sep < 0) { sep = s.IndexOf("=", 0); }
+
+        string rawNum = "";
+        if (sep > 0) {
+            key = s.Substring(0, sep).Trim();
+            rawNum = s.Substring(sep + 1).Trim();
+        } else if (s.StartsWith("$") || s.StartsWith("¥")) {
+            key = s.Substring(0, 1);
+            rawNum = s.Substring(1).Trim();
+        } else {
+            return false;
+        }
+
+        if (rawNum.Length == 0) { return false; }
+        if (rawNum.StartsWith("$") || rawNum.StartsWith("¥")) {
+            rawNum = rawNum.Substring(1).Trim();
+        }
+        // 提取前缀数字（支持负号与小数点，忽略尾部单位如 h/d/k/元/天/小时）
+        int i = 0;
+        bool hasDigit = false;
+        bool hasDot = false;
+        if (i < rawNum.Length && (rawNum[i] == '-' || rawNum[i] == '+')) {
+            i = i + 1;
+        }
+        while (i < rawNum.Length) {
+            char ch = rawNum[i];
+            if (ch >= '0' && ch <= '9') {
+                hasDigit = true;
+                i = i + 1;
+            } else if (ch == '.' && !hasDot) {
+                hasDot = true;
+                i = i + 1;
+            } else {
+                break;
+            }
+        }
+        if (!hasDigit) { return false; }
+        string numPart = rawNum.Substring(0, i);
+        string suffix = rawNum.Substring(i).Trim().ToLower();
+        double mult = 1.0;
+        if (suffix == "k") { mult = 1000.0; }
+        else if (suffix == "w" || suffix == "万") { mult = 10000.0; }
+
+        double parsed = MindAnalytics.ParseDoubleSimple(numPart);
+        val = parsed * mult;
+        return true;
+    }
+
+    private static double ParseDoubleSimple(string s) {
+        if (s == null || s.Length == 0) { return 0.0; }
+        int i = 0;
+        bool neg = false;
+        if (s[0] == '-') { neg = true; i = 1; }
+        else if (s[0] == '+') { i = 1; }
+        double whole = 0.0;
+        double frac = 0.0;
+        double fracDiv = 1.0;
+        bool afterDot = false;
+        while (i < s.Length) {
+            char ch = s[i];
+            if (ch == '.') {
+                afterDot = true;
+            } else if (ch >= '0' && ch <= '9') {
+                int d = (int)(ch - '0');
+                if (!afterDot) {
+                    whole = whole * 10.0 + (double)d;
+                } else {
+                    fracDiv = fracDiv * 10.0;
+                    frac = frac + (double)d / fracDiv;
+                }
+            }
+            i = i + 1;
+        }
+        double res = whole + frac;
+        return neg ? (0.0 - res) : res;
+    }
+
+    public static Dict<string, MindMetricRollup> ComputeMetricRollups(MindSheet sheet) {
+        Dict<string, MindMetricRollup> map = new Dict<string, MindMetricRollup>();
+        if (sheet == null || sheet.rootTopic == null) { return map; }
+        MindAnalytics.CollectMetricRollup(sheet.rootTopic, map);
+        if (sheet.rootTopic.detachedChildren != null) {
+            for (int i = 0; i < sheet.rootTopic.detachedChildren.Count; i = i + 1) {
+                MindAnalytics.CollectMetricRollup(sheet.rootTopic.detachedChildren[i], map);
+            }
+        }
+        return map;
+    }
+
+    private static MindMetricRollup CollectMetricRollup(MindTopic topic, Dict<string, MindMetricRollup> map) {
+        MindMetricRollup childAgg = new MindMetricRollup();
+        if (topic == null) { return childAgg; }
+
+        if (topic.children != null) {
+            for (int i = 0; i < topic.children.Count; i = i + 1) {
+                MindMetricRollup cr = MindAnalytics.CollectMetricRollup(topic.children[i], map);
+                if (cr.count > 0) {
+                    childAgg.sumValue = childAgg.sumValue + cr.sumValue;
+                    childAgg.count = childAgg.count + cr.count;
+                    if (childAgg.primaryKey.Length == 0) {
+                        childAgg.primaryKey = cr.primaryKey;
+                    } else if (cr.primaryKey.Length > 0 && childAgg.primaryKey != cr.primaryKey) {
+                        childAgg.primaryKey = "Σ";
+                    }
+                }
+            }
+        }
+
+        if (childAgg.count > 0) {
+            map[topic.id] = childAgg;
+            return childAgg;
+        }
+
+        MindMetricRollup own = new MindMetricRollup();
+        if (topic.labels != null) {
+            for (int i = 0; i < topic.labels.Count; i = i + 1) {
+                string k = "";
+                double v = 0.0;
+                if (MindAnalytics.TryParseMetricLabel(topic.labels[i], out k, out v)) {
+                    own.sumValue = own.sumValue + v;
+                    own.count = own.count + 1;
+                    if (own.primaryKey.Length == 0) { own.primaryKey = k; }
+                }
+            }
+        }
+        return own;
+    }
+
+    // ==================== 聚光灯筛选（标签 / 优先级 / 任务 / 关键字） ====================
+
+    public static bool TopicMatchesCriteria(MindTopic topic, MindFilterCriteria criteria) {
+        if (topic == null || criteria == null) { return false; }
+
+        if (criteria.taskMode == 1) {
+            if (MindAnalytics.TopicTaskPercent(topic) < 0) { return false; }
+        } else if (criteria.taskMode == 2) {
+            int p = MindAnalytics.TopicTaskPercent(topic);
+            if (p < 0 || p >= 100) { return false; }
+        } else if (criteria.taskMode == 3) {
+            if (MindAnalytics.TopicTaskPercent(topic) < 100) { return false; }
+        }
+
+        if (criteria.label != null && criteria.label.Trim().Length > 0) {
+            string wantLbl = criteria.label.Trim().ToLower();
+            bool hasLbl = false;
+            if (topic.labels != null) {
+                for (int i = 0; i < topic.labels.Count; i = i + 1) {
+                    if (topic.labels[i] != null && topic.labels[i].Trim().ToLower() == wantLbl) {
+                        hasLbl = true;
+                        break;
+                    }
+                }
+            }
+            if (!hasLbl) { return false; }
+        }
+
+        if (criteria.marker != null && criteria.marker.Trim().Length > 0) {
+            string wantMk = criteria.marker.Trim();
+            bool hasMk = false;
+            if (topic.markers != null) {
+                for (int i = 0; i < topic.markers.Count; i = i + 1) {
+                    if (topic.markers[i] == wantMk) { hasMk = true; break; }
+                }
+            }
+            if (!hasMk) { return false; }
+        }
+
+        if (criteria.query != null && criteria.query.Trim().Length > 0) {
+            string q = criteria.query.Trim().ToLower();
+            bool hit = (topic.title != null && topic.title.ToLower().IndexOf(q, 0) >= 0)
+                || (topic.note != null && topic.note.ToLower().IndexOf(q, 0) >= 0)
+                || (topic.href != null && topic.href.ToLower().IndexOf(q, 0) >= 0);
+            if (!hit && topic.labels != null) {
+                for (int i = 0; i < topic.labels.Count; i = i + 1) {
+                    if (topic.labels[i] != null && topic.labels[i].ToLower().IndexOf(q, 0) >= 0) {
+                        hit = true;
+                        break;
+                    }
+                }
+            }
+            if (!hit) { return false; }
+        }
+
+        return true;
+    }
+
+    public static MindSpotlightResult ComputeSpotlight(MindSheet sheet, MindFilterCriteria criteria) {
+        MindSpotlightResult res = new MindSpotlightResult();
+        if (sheet == null || sheet.rootTopic == null || criteria == null || !criteria.IsActive()) {
+            return res;
+        }
+        MindAnalytics.WalkSpotlight(sheet.rootTopic, criteria, res);
+        if (sheet.rootTopic.detachedChildren != null) {
+            for (int i = 0; i < sheet.rootTopic.detachedChildren.Count; i = i + 1) {
+                MindAnalytics.WalkSpotlight(sheet.rootTopic.detachedChildren[i], criteria, res);
+            }
+        }
+        return res;
+    }
+
+    private static bool WalkSpotlight(MindTopic topic, MindFilterCriteria criteria, MindSpotlightResult res) {
+        if (topic == null) { return false; }
+        bool selfMatch = MindAnalytics.TopicMatchesCriteria(topic, criteria);
+        if (selfMatch) {
+            res.matchedIds[topic.id] = true;
+            res.orderedMatchIds.Add(topic.id);
+        }
+        bool anyChildVisible = false;
+        if (topic.children != null) {
+            for (int i = 0; i < topic.children.Count; i = i + 1) {
+                if (MindAnalytics.WalkSpotlight(topic.children[i], criteria, res)) {
+                    anyChildVisible = true;
+                }
+            }
+        }
+        if (topic.callout != null && MindAnalytics.WalkSpotlight(topic.callout, criteria, res)) {
+            anyChildVisible = true;
+        }
+        if (selfMatch || anyChildVisible) {
+            res.visibleIds[topic.id] = true;
+            return true;
+        }
+        return false;
+    }
+
+    // ==================== 标签聚合与看板任务提取 ====================
+
+    public static List<string> CollectAllLabels(MindSheet sheet) {
+        List<string> labels = new List<string>();
+        Dict<string, bool> seen = new Dict<string, bool>();
+        if (sheet == null || sheet.rootTopic == null) { return labels; }
+        MindAnalytics.WalkLabels(sheet.rootTopic, labels, seen);
+        if (sheet.rootTopic.detachedChildren != null) {
+            for (int i = 0; i < sheet.rootTopic.detachedChildren.Count; i = i + 1) {
+                MindAnalytics.WalkLabels(sheet.rootTopic.detachedChildren[i], labels, seen);
+            }
+        }
+        return labels;
+    }
+
+    private static void WalkLabels(MindTopic topic, List<string> labels, Dict<string, bool> seen) {
+        if (topic == null) { return; }
+        if (topic.labels != null) {
+            for (int i = 0; i < topic.labels.Count; i = i + 1) {
+                string lbl = topic.labels[i] != null ? topic.labels[i].Trim() : "";
+                if (lbl.Length > 0 && !seen.ContainsKey(lbl)) {
+                    seen[lbl] = true;
+                    labels.Add(lbl);
+                }
+            }
+        }
+        if (topic.children != null) {
+            for (int i = 0; i < topic.children.Count; i = i + 1) {
+                MindAnalytics.WalkLabels(topic.children[i], labels, seen);
+            }
+        }
+    }
+
+    public static List<MindTaskItem> CollectBoardItems(MindSheet sheet, bool tasksOnly) {
+        List<MindTaskItem> items = new List<MindTaskItem>();
+        if (sheet == null || sheet.rootTopic == null) { return items; }
+        MindAnalytics.WalkBoardItems(sheet.rootTopic, "", 0, tasksOnly, items);
+        if (sheet.rootTopic.detachedChildren != null) {
+            for (int i = 0; i < sheet.rootTopic.detachedChildren.Count; i = i + 1) {
+                MindAnalytics.WalkBoardItems(sheet.rootTopic.detachedChildren[i], "", 1, tasksOnly, items);
+            }
+        }
+        return items;
+    }
+
+    private static void WalkBoardItems(MindTopic topic, string parentTitle, int depth, bool tasksOnly, List<MindTaskItem> items) {
+        if (topic == null) { return; }
+        int pct = MindAnalytics.TopicTaskPercent(topic);
+        int prio = MindAnalytics.TopicPriority(topic);
+        bool include = depth > 0 && (!tasksOnly || pct >= 0 || prio > 0);
+        if (include) {
+            MindTaskItem item = new MindTaskItem();
+            item.topicId = topic.id;
+            item.title = topic.title != null ? topic.title : "";
+            item.parentTitle = parentTitle;
+            item.percent = pct;
+            item.status = MindAnalytics.TopicTaskStatus(topic);
+            item.priority = prio;
+            if (topic.labels != null) {
+                for (int i = 0; i < topic.labels.Count; i = i + 1) {
+                    item.labels.Add(topic.labels[i]);
+                }
+            }
+            items.Add(item);
+        }
+        if (topic.children != null) {
+            string pTitle = topic.title != null ? topic.title : "";
+            for (int i = 0; i < topic.children.Count; i = i + 1) {
+                MindAnalytics.WalkBoardItems(topic.children[i], pTitle, depth + 1, tasksOnly, items);
+            }
+        }
+    }
+
+    // ==================== 内部主题双链（xmind:#id） ====================
+
+    public static bool IsInternalTopicLink(string href) {
+        if (href == null) { return false; }
+        string s = href.Trim().ToLower();
+        return s.StartsWith("xmind:#") || s.StartsWith("zanmind://topic/");
+    }
+
+    public static string MakeInternalTopicLink(string topicId) {
+        if (topicId == null || topicId.Trim().Length == 0) { return ""; }
+        return MindAnalytics.InternalLinkPrefix + topicId.Trim();
+    }
+
+    public static string ExtractInternalTopicId(string href) {
+        if (href == null) { return ""; }
+        string s = href.Trim();
+        string low = s.ToLower();
+        if (low.StartsWith("xmind:#")) {
+            return s.Substring(7).Trim();
+        }
+        if (low.StartsWith("zanmind://topic/")) {
+            return s.Substring(16).Trim();
+        }
+        return "";
+    }
+
+    public static MindInternalLinkTarget ResolveInternalLink(MindWorkbook workbook, string href) {
+        if (workbook == null || workbook.sheets == null) { return null; }
+        string targetId = MindAnalytics.ExtractInternalTopicId(href);
+        if (targetId.Length == 0) { return null; }
+        for (int i = 0; i < workbook.sheets.Count; i = i + 1) {
+            MindSheet sh = workbook.sheets[i];
+            if (sh == null) { continue; }
+            MindTopic hit = sh.FindTopic(targetId);
+            if (hit != null) {
+                MindInternalLinkTarget res = new MindInternalLinkTarget();
+                res.sheetIndex = i;
+                res.topicId = hit.id;
+                res.sheetTitle = sh.title != null ? sh.title : "";
+                res.topicTitle = hit.title != null ? hit.title : "";
+                return res;
+            }
+        }
+        return null;
+    }
+
+    public static List<MindInternalLinkTarget> ListAllLinkTargets(MindWorkbook workbook) {
+        List<MindInternalLinkTarget> list = new List<MindInternalLinkTarget>();
+        if (workbook == null || workbook.sheets == null) { return list; }
+        for (int i = 0; i < workbook.sheets.Count; i = i + 1) {
+            MindSheet sh = workbook.sheets[i];
+            if (sh == null || sh.rootTopic == null) { continue; }
+            string shTitle = sh.title != null ? sh.title : "";
+            MindAnalytics.WalkLinkTargets(sh.rootTopic, i, shTitle, list);
+            if (sh.rootTopic.detachedChildren != null) {
+                for (int d = 0; d < sh.rootTopic.detachedChildren.Count; d = d + 1) {
+                    MindAnalytics.WalkLinkTargets(sh.rootTopic.detachedChildren[d], i, shTitle, list);
+                }
+            }
+        }
+        return list;
+    }
+
+    private static void WalkLinkTargets(MindTopic topic, int sheetIndex, string sheetTitle, List<MindInternalLinkTarget> list) {
+        if (topic == null) { return; }
+        MindInternalLinkTarget item = new MindInternalLinkTarget();
+        item.sheetIndex = sheetIndex;
+        item.topicId = topic.id;
+        item.sheetTitle = sheetTitle;
+        item.topicTitle = topic.title != null ? topic.title : "";
+        list.Add(item);
+        if (topic.children != null) {
+            for (int i = 0; i < topic.children.Count; i = i + 1) {
+                MindAnalytics.WalkLinkTargets(topic.children[i], sheetIndex, sheetTitle, list);
+            }
+        }
+    }
+}

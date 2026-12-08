@@ -1,0 +1,442 @@
+using System;
+using System.Collections.Generic;
+
+namespace MindMap;
+
+// 轻量多语言本地化引擎（零 GUI 依赖，支持 zh-CN / zh-TW / en-US / es-ES，即时切换无重启）
+public class MindI18n {
+    public const string LangZh = "zh-CN";
+    public const string LangZhTw = "zh-TW";
+    public const string LangEn = "en-US";
+    public const string LangEs = "es-ES";
+
+    private static string s_lang = "zh-CN";
+    private static Dict<string, string> s_zh = null;
+    private static Dict<string, string> s_zhTw = null;
+    private static Dict<string, string> s_en = null;
+    private static Dict<string, string> s_es = null;
+
+    public static string Language() {
+        return MindI18n.s_lang;
+    }
+
+    public static string NormalizeLanguage(string raw) {
+        if (raw == null || raw.Length == 0) { return MindI18n.LangZh; }
+        string s = raw.Trim().ToLower().Replace("_", "-");
+        if (s.StartsWith("zh-tw") || s.StartsWith("zh-hk") || s.StartsWith("zh-mo") || s.StartsWith("zh-hant")) {
+            return MindI18n.LangZhTw;
+        }
+        if (s.StartsWith("en")) { return MindI18n.LangEn; }
+        if (s.StartsWith("es")) { return MindI18n.LangEs; }
+        if (s.StartsWith("zh")) { return MindI18n.LangZh; }
+        return MindI18n.LangZh;
+    }
+
+    public static bool SetLanguage(string langCode) {
+        string norm = MindI18n.NormalizeLanguage(langCode);
+        if (MindI18n.s_lang == norm) { return false; }
+        MindI18n.s_lang = norm;
+        return true;
+    }
+
+    public static List<string> SupportedLanguages() {
+        List<string> list = new List<string>();
+        list.Add(MindI18n.LangZh);
+        list.Add(MindI18n.LangZhTw);
+        list.Add(MindI18n.LangEn);
+        list.Add(MindI18n.LangEs);
+        return list;
+    }
+
+    public static string LanguageNativeName(string code) {
+        string norm = MindI18n.NormalizeLanguage(code);
+        if (norm == MindI18n.LangZhTw) { return "繁體中文"; }
+        if (norm == MindI18n.LangEn) { return "English"; }
+        if (norm == MindI18n.LangEs) { return "Español"; }
+        return "简体中文";
+    }
+
+    public static string LanguageShortLabel(string code) {
+        string norm = MindI18n.NormalizeLanguage(code);
+        if (norm == MindI18n.LangZhTw) { return "繁體"; }
+        if (norm == MindI18n.LangEn) { return "EN"; }
+        if (norm == MindI18n.LangEs) { return "ES"; }
+        return "中文";
+    }
+
+    public static string T(string key) {
+        if (key == null || key.Length == 0) { return ""; }
+        MindI18n.EnsureTables();
+        Dict<string, string> table = MindI18n.ActiveTable();
+        string val = "";
+        if (table != null && table.TryGetValue(key, out val)) {
+            return val;
+        }
+        if (MindI18n.s_zh != null && MindI18n.s_zh.TryGetValue(key, out val)) {
+            return val;
+        }
+        return key;
+    }
+
+    public static string TFmt(string key, string arg0) {
+        string tmpl = MindI18n.T(key);
+        return tmpl.Replace("{0}", arg0 != null ? arg0 : "");
+    }
+
+    public static string TFmt2(string key, string arg0, string arg1) {
+        string tmpl = MindI18n.T(key);
+        string s = tmpl.Replace("{0}", arg0 != null ? arg0 : "");
+        return s.Replace("{1}", arg1 != null ? arg1 : "");
+    }
+
+    private static Dict<string, string> ActiveTable() {
+        if (MindI18n.s_lang == MindI18n.LangZhTw) { return MindI18n.s_zhTw; }
+        if (MindI18n.s_lang == MindI18n.LangEn) { return MindI18n.s_en; }
+        if (MindI18n.s_lang == MindI18n.LangEs) { return MindI18n.s_es; }
+        return MindI18n.s_zh;
+    }
+
+    private static void AddEntry(string key, string zh, string zhTw, string en, string es) {
+        MindI18n.s_zh[key] = zh;
+        MindI18n.s_zhTw[key] = zhTw;
+        MindI18n.s_en[key] = en;
+        MindI18n.s_es[key] = es;
+    }
+
+    private static void EnsureTables() {
+        if (MindI18n.s_zh != null) { return; }
+        MindI18n.s_zh = new Dict<string, string>();
+        MindI18n.s_zhTw = new Dict<string, string>();
+        MindI18n.s_en = new Dict<string, string>();
+        MindI18n.s_es = new Dict<string, string>();
+
+        // App & Window
+        MindI18n.AddEntry("app.title", "ZanMind — 商业思维导图", "ZanMind — 商業心智圖", "ZanMind — Commercial Mind Map", "ZanMind — Mapa Mental");
+        MindI18n.AddEntry("app.untitled", "未命名导图", "未命名心智圖", "Untitled Mind Map", "Mapa sin título");
+        MindI18n.AddEntry("app.ready", "就绪 · ZanMind", "就緒 · ZanMind", "Ready · ZanMind", "Listo · ZanMind");
+        MindI18n.AddEntry("app.xmind_compat", "XMind 兼容", "XMind 相容", "XMind Compatible", "Compatible XMind");
+        MindI18n.AddEntry("app.unsaved", "未保存 *", "未儲存 *", "Unsaved *", "Sin guardar *");
+        MindI18n.AddEntry("app.nodes_status", "节点: {0} · {1}", "節點: {0} · {1}", "Topics: {0} · {1}", "Nodos: {0} · {1}");
+        MindI18n.AddEntry("app.zoom_status", "缩放: {0}%", "縮放: {0}%", "Zoom: {0}%", "Zoom: {0}%");
+        MindI18n.AddEntry("app.sheet_default", "画布 {0}", "畫布 {0}", "Sheet {0}", "Hoja {0}");
+        MindI18n.AddEntry("app.focus_banner", "专注分支：{0}（点击或按 Esc 退出）", "專注分支：{0}（點擊或按 Esc 退出）", "Focused Branch: {0} (Click or Esc to exit)", "Rama enfocada: {0} (Clic o Esc para salir)");
+
+        // Main Toolbar
+        MindI18n.AddEntry("tb.new", "新建", "新增", "New", "Nuevo");
+        MindI18n.AddEntry("tb.templates", "模板", "範本", "Templates", "Plantillas");
+        MindI18n.AddEntry("tb.open", "打开", "開啟", "Open", "Abrir");
+        MindI18n.AddEntry("tb.recent", "最近", "最近", "Recent", "Recientes");
+        MindI18n.AddEntry("tb.save", "保存", "儲存", "Save", "Guardar");
+        MindI18n.AddEntry("tb.save_as", "另存为", "另存新檔", "Save As", "Guardar como");
+        MindI18n.AddEntry("tb.undo", "撤销", "復原", "Undo", "Deshacer");
+        MindI18n.AddEntry("tb.redo", "重做", "重做", "Redo", "Rehacer");
+        MindI18n.AddEntry("tb.child", "子主题", "子主題", "Subtopic", "Subtema");
+        MindI18n.AddEntry("tb.sibling", "同级", "同層", "Topic", "Tema");
+        MindI18n.AddEntry("tb.floating", "自由主题", "自由主題", "Floating", "Flotante");
+        MindI18n.AddEntry("tb.callout", "标注", "標註", "Callout", "Globo");
+        MindI18n.AddEntry("tb.boundary", "外框", "外框", "Boundary", "Marco");
+        MindI18n.AddEntry("tb.summary", "概要", "摘要", "Summary", "Resumen");
+        MindI18n.AddEntry("tb.relationship", "联系", "關聯", "Relation", "Relación");
+        MindI18n.AddEntry("tb.image", "图片", "圖片", "Image", "Imagen");
+        MindI18n.AddEntry("tb.search", "查找", "搜尋", "Find", "Buscar");
+        MindI18n.AddEntry("tb.focus_branch", "专注", "專注", "Focus", "Enfoque");
+        MindI18n.AddEntry("tb.export", "导出", "匯出", "Export", "Exportar");
+        MindI18n.AddEntry("tb.fit", "适应视图", "適應視圖", "Fit View", "Ajustar");
+        MindI18n.AddEntry("tb.outline", "大纲", "大綱", "Outline", "Esquema");
+        MindI18n.AddEntry("tb.inspector", "格式", "格式", "Format", "Formato");
+        MindI18n.AddEntry("tb.settings", "设置", "設定", "Settings", "Ajustes");
+
+        // Sheet Bar
+        MindI18n.AddEntry("bar.sheet_ops", "画布", "畫布", "Sheet", "Hoja");
+        MindI18n.AddEntry("bar.annotations", "注释", "註釋", "Notes", "Notas");
+        MindI18n.AddEntry("bar.batch", "批量", "批次", "Batch", "Lote");
+        MindI18n.AddEntry("bar.collab", "协作演示", "協作展示", "Collab Demo", "Demo Colab");
+        MindI18n.AddEntry("bar.present", "演说", "簡報", "Pitch", "Presentar");
+        MindI18n.AddEntry("bar.ai", "AI 助手", "AI 助手", "AI Studio", "IA");
+        MindI18n.AddEntry("bar.print", "打印", "列印", "Print", "Imprimir");
+        MindI18n.AddEntry("bar.pdf", "PDF", "PDF", "PDF", "PDF");
+        MindI18n.AddEntry("bar.fit", "适应", "適應", "Fit", "Ajustar");
+        MindI18n.AddEntry("bar.lang", "语言", "語言", "Lang", "Idioma");
+        MindI18n.AddEntry("bar.zoom_in", "放大", "放大", "Zoom In", "Acercar");
+        MindI18n.AddEntry("bar.zoom_out", "缩小", "縮小", "Zoom Out", "Alejar");
+        MindI18n.AddEntry("bar.zoom_reset", "重置缩放为 100%", "重設縮放為 100%", "Reset zoom to 100%", "Restablecer zoom 100%");
+
+        // Structures
+        MindI18n.AddEntry("struct.inherit", "继承父级", "繼承父層", "Inherit Parent", "Heredar padre");
+        MindI18n.AddEntry("struct.mindmap", "思维导图", "心智圖", "Mind Map", "Mapa Mental");
+        MindI18n.AddEntry("struct.logic_right", "右侧逻辑图", "右側邏輯圖", "Logic Right", "Lógica Derecha");
+        MindI18n.AddEntry("struct.logic_left", "左侧逻辑图", "左側邏輯圖", "Logic Left", "Lógica Izquierda");
+        MindI18n.AddEntry("struct.org_down", "组织架构图", "組織架構圖", "Org Chart", "Organigrama");
+        MindI18n.AddEntry("struct.timeline", "水平时间轴", "水平時間軸", "Timeline", "Línea de Tiempo");
+        MindI18n.AddEntry("struct.fishbone", "鱼骨图", "魚骨圖", "Fishbone", "Espina de Pez");
+        MindI18n.AddEntry("struct.short.mindmap", "思维导图", "心智圖", "Mind Map", "Mapa");
+        MindI18n.AddEntry("struct.short.logic_right", "右侧逻辑", "右側邏輯", "Logic Right", "Lógica Der.");
+        MindI18n.AddEntry("struct.short.logic_left", "左侧逻辑", "左側邏輯", "Logic Left", "Lógica Izq.");
+        MindI18n.AddEntry("struct.short.org_down", "组织架构", "組織架構", "Org Chart", "Organigrama");
+        MindI18n.AddEntry("struct.short.timeline", "时间轴", "時間軸", "Timeline", "Cronología");
+        MindI18n.AddEntry("struct.short.fishbone", "鱼骨图", "魚骨圖", "Fishbone", "Espina Pez");
+
+        // Themes
+        MindI18n.AddEntry("theme.classic-light", "经典彩虹白", "經典彩虹白", "Classic Rainbow", "Arcoíris Clásico");
+        MindI18n.AddEntry("theme.business-blue", "商务深蓝", "商務深藍", "Business Blue", "Azul Ejecutivo");
+        MindI18n.AddEntry("theme.rainbow-fresh", "活力彩翼", "活力彩翼", "Vibrant Wings", "Alas Vibrantes");
+        MindI18n.AddEntry("theme.midnight-dark", "暗夜极客", "暗夜極客", "Midnight Dark", "Medianoche");
+        MindI18n.AddEntry("theme.minimal-ink", "极简水墨", "極簡水墨", "Minimal Ink", "Tinta Mínima");
+        MindI18n.AddEntry("theme.forest-mint", "森系薄荷", "森系薄荷", "Forest Mint", "Menta Bosque");
+        MindI18n.AddEntry("theme.warm-paper", "暖纸手账", "暖紙手帳", "Warm Paper", "Papel Cálido");
+        MindI18n.AddEntry("theme.ocean-aurora", "深海极光", "深海極光", "Ocean Aurora", "Aurora Oceánica");
+
+        // Shapes & Line Styles
+        MindI18n.AddEntry("shape.auto", "自动", "自動", "Auto", "Auto");
+        MindI18n.AddEntry("shape.rounded", "圆角", "圓角", "Rounded", "Redond.");
+        MindI18n.AddEntry("shape.rect", "矩形", "矩形", "Rect", "Rect.");
+        MindI18n.AddEntry("shape.capsule", "胶囊", "膠囊", "Capsule", "Cápsula");
+        MindI18n.AddEntry("shape.underline", "下划线", "底線", "Underline", "Subray.");
+        MindI18n.AddEntry("shape.diamond", "菱形", "菱形", "Diamond", "Rombo");
+        MindI18n.AddEntry("line.auto", "自动", "自動", "Auto", "Auto");
+        MindI18n.AddEntry("line.bezier", "曲线", "曲線", "Curve", "Curva");
+        MindI18n.AddEntry("line.tapered", "渐细", "漸細", "Tapered", "Ahusada");
+        MindI18n.AddEntry("line.elbow", "圆折", "圓折", "Elbow", "Codo");
+        MindI18n.AddEntry("line.straight", "直线", "直線", "Straight", "Recta");
+
+        // Inspector
+        MindI18n.AddEntry("insp.title", "格式检查器", "格式檢查器", "Inspector", "Inspector");
+        MindI18n.AddEntry("insp.mode_topic", "节点属性", "節點屬性", "Topic", "Tema");
+        MindI18n.AddEntry("insp.mode_sheet", "画布设置", "畫布設定", "Sheet", "Hoja");
+        MindI18n.AddEntry("insp.structure", "导图结构", "導圖結構", "Map Structure", "Estructura");
+        MindI18n.AddEntry("insp.branch_structure", "子分支结构", "子分支結構", "Branch Structure", "Subestructura");
+        MindI18n.AddEntry("insp.themes", "商业主题", "商業主題", "Themes", "Temas");
+        MindI18n.AddEntry("insp.node_style", "节点样式", "節點樣式", "Topic Style", "Estilo de Tema");
+        MindI18n.AddEntry("insp.line_style", "连线样式", "連線樣式", "Branch Line", "Línea de Rama");
+        MindI18n.AddEntry("insp.font_size", "字号", "字級", "Font Size", "Tamaño");
+        MindI18n.AddEntry("insp.black_text", "黑字", "黑字", "Dark", "Oscuro");
+        MindI18n.AddEntry("insp.white_text", "白字", "白字", "Light", "Claro");
+        MindI18n.AddEntry("insp.reset", "重置", "重設", "Reset", "Restab.");
+        MindI18n.AddEntry("insp.copy_style", "复制样式", "複製樣式", "Copy Style", "Copiar Est.");
+        MindI18n.AddEntry("insp.paste_style", "粘贴样式", "貼上樣式", "Paste Style", "Pegar Est.");
+        MindI18n.AddEntry("insp.markers_labels", "标记与标签", "標記與標籤", "Markers & Labels", "Marcadores y Etiquetas");
+        MindI18n.AddEntry("insp.add_label_ph", "添加标签后回车...", "新增標籤後按 Enter...", "Add label & Enter...", "Añadir etiqueta y Enter...");
+        MindI18n.AddEntry("insp.structure_notes", "结构与媒体", "結構與媒體", "Elements & Media", "Elementos y Medios");
+        MindI18n.AddEntry("insp.note", "备注", "備註", "Notes", "Notas");
+        MindI18n.AddEntry("insp.note_ph", "输入备注回车保存...", "輸入備註按 Enter 儲存...", "Type note & Enter...", "Escribir nota y Enter...");
+        MindI18n.AddEntry("insp.edit_note_full", "多行编辑", "多行編輯", "Full Editor", "Editor");
+        MindI18n.AddEntry("insp.href", "超链接", "超連結", "Hyperlink", "Enlace");
+        MindI18n.AddEntry("insp.open_href", "打开", "開啟", "Open", "Abrir");
+        MindI18n.AddEntry("insp.insert_image", "插入图片", "插入圖片", "Insert Image", "Insertar Img.");
+        MindI18n.AddEntry("insp.remove_image", "移除图片", "移除圖片", "Remove Image", "Quitar Img.");
+        MindI18n.AddEntry("insp.grid_on", "网格：开", "格線：開", "Grid: On", "Rejilla: Sí");
+        MindI18n.AddEntry("insp.grid_off", "网格：关", "格線：關", "Grid: Off", "Rejilla: No");
+        MindI18n.AddEntry("insp.minimap_on", "小地图：开", "小地圖：開", "Minimap: On", "Mapa: Sí");
+        MindI18n.AddEntry("insp.minimap_off", "小地图：关", "小地圖：關", "Minimap: Off", "Mapa: No");
+        MindI18n.AddEntry("insp.select_hint", "在画布或大纲中选中主题以编辑样式", "在畫布或大綱中選取主題以編輯樣式", "Select a topic to edit style", "Selecciona un tema para editar");
+        MindI18n.AddEntry("insp.linking", "连线中...", "連線中...", "Linking...", "Conectando...");
+        MindI18n.AddEntry("insp.add_child_btn", "+ 子主题", "+ 子主題", "+ Subtopic", "+ Subtema");
+        MindI18n.AddEntry("insp.add_sibling_btn", "+ 同级", "+ 同層", "+ Topic", "+ Tema");
+        MindI18n.AddEntry("insp.delete_btn", "删除", "刪除", "Delete", "Eliminar");
+        MindI18n.AddEntry("insp.callout_btn", "标注气泡", "標註氣泡", "Callout", "Globo");
+        MindI18n.AddEntry("insp.floating_btn", "自由主题", "自由主題", "Floating", "Flotante");
+
+        // Outline
+        MindI18n.AddEntry("outline.title", "大纲视图", "大綱視圖", "Outline", "Esquema");
+        MindI18n.AddEntry("outline.search_ph", "搜索主题、备注、标签...", "搜尋主題、備註、標籤...", "Filter topics, notes, labels...", "Filtrar temas, notas, etiquetas...");
+        MindI18n.AddEntry("outline.no_match", "无匹配主题", "無符合主題", "No matching topics", "Sin resultados");
+        MindI18n.AddEntry("outline.empty", "暂无主题", "尚無主題", "No topics", "Sin temas");
+        MindI18n.AddEntry("outline.floating_tag", "自由", "自由", "Float", "Flot.");
+        MindI18n.AddEntry("outline.unnamed", "未命名主题", "未命名主題", "Untitled Topic", "Tema sin título");
+
+        // Context Menu
+        MindI18n.AddEntry("ctx.edit", "编辑主题", "編輯主題", "Edit Topic", "Editar tema");
+        MindI18n.AddEntry("ctx.add_child", "添加子主题", "新增子主題", "Add Subtopic", "Añadir subtema");
+        MindI18n.AddEntry("ctx.add_sibling", "添加同级主题", "新增同層主題", "Add Sibling Topic", "Añadir tema hermano");
+        MindI18n.AddEntry("ctx.insert_parent", "插入父主题", "插入父主題", "Insert Parent Topic", "Insertar tema padre");
+        MindI18n.AddEntry("ctx.add_callout", "添加/编辑标注气泡", "新增/編輯標註氣泡", "Add / Edit Callout", "Añadir / Editar globo");
+        MindI18n.AddEntry("ctx.add_floating", "在此新建自由主题", "在此建立自由主題", "New Floating Topic Here", "Nuevo tema flotante aquí");
+        MindI18n.AddEntry("ctx.edit_note", "编辑多行备注", "編輯多行備註", "Edit Notes", "Editar notas");
+        MindI18n.AddEntry("ctx.open_href", "打开超链接", "開啟超連結", "Open Hyperlink", "Abrir enlace");
+        MindI18n.AddEntry("ctx.focus_branch", "仅显示此分支", "僅顯示此分支", "Show Branch Only", "Enfocar esta rama");
+        MindI18n.AddEntry("ctx.exit_focus", "退出分支专注", "退出分支專注", "Exit Branch Focus", "Salir del enfoque");
+        MindI18n.AddEntry("ctx.copy_style", "复制样式", "複製樣式", "Copy Style", "Copiar estilo");
+        MindI18n.AddEntry("ctx.paste_style", "粘贴样式", "貼上樣式", "Paste Style", "Pegar estilo");
+        MindI18n.AddEntry("ctx.duplicate", "复制副本", "建立副本", "Duplicate", "Duplicar");
+        MindI18n.AddEntry("ctx.copy", "复制", "複製", "Copy", "Copiar");
+        MindI18n.AddEntry("ctx.cut", "剪切", "剪下", "Cut", "Cortar");
+        MindI18n.AddEntry("ctx.paste", "粘贴", "貼上", "Paste", "Pegar");
+        MindI18n.AddEntry("ctx.delete", "删除主题", "刪除主題", "Delete Topic", "Eliminar tema");
+        MindI18n.AddEntry("ctx.delete_selected", "删除所选 ({0})", "刪除所選 ({0})", "Delete Selected ({0})", "Eliminar selección ({0})");
+        MindI18n.AddEntry("ctx.fit_view", "适应视图", "適應視圖", "Fit to View", "Ajustar vista");
+        MindI18n.AddEntry("ctx.reset_zoom", "缩放 100%", "縮放 100%", "Zoom 100%", "Zoom 100%");
+        MindI18n.AddEntry("ctx.edit_annotation", "重命名注释对象", "重新命名註釋", "Rename Annotation", "Renombrar anotación");
+        MindI18n.AddEntry("ctx.delete_annotation", "删除注释对象", "刪除註釋物件", "Delete Annotation", "Eliminar anotación");
+
+        // Canvas Status & Default Names
+        MindI18n.AddEntry("topic.root_default", "中心主题", "中心主題", "Central Topic", "Tema Central");
+        MindI18n.AddEntry("topic.branch_default", "分支主题", "分支主題", "Main Topic", "Tema Principal");
+        MindI18n.AddEntry("topic.parent_default", "父主题", "父主題", "Parent Topic", "Tema Padre");
+        MindI18n.AddEntry("topic.floating_default", "自由主题", "自由主題", "Floating Topic", "Tema Flotante");
+        MindI18n.AddEntry("topic.callout_default", "标注说明", "標註說明", "Callout", "Globo");
+        MindI18n.AddEntry("topic.boundary_default", "外框分组", "外框分組", "Boundary", "Marco");
+        MindI18n.AddEntry("topic.summary_default", "概要", "摘要", "Summary", "Resumen");
+        MindI18n.AddEntry("topic.relationship_default", "联系", "關聯", "Relationship", "Relación");
+        MindI18n.AddEntry("status.editing", "正在编辑（Enter 确认 / Esc 取消）", "編輯中（Enter 確認 / Esc 取消）", "Editing (Enter to commit / Esc to cancel)", "Editando (Enter confirmar / Esc cancelar)");
+        MindI18n.AddEntry("status.link_mode", "连线模式：点击目标主题创建联系（Esc 取消）", "連線模式：點擊目標主題建立關聯（Esc 取消）", "Link mode: click target topic (Esc to cancel)", "Modo enlace: clic en tema destino (Esc cancelar)");
+        MindI18n.AddEntry("status.style_copied", "已复制当前节点样式", "已複製目前節點樣式", "Topic style copied", "Estilo copiado");
+        MindI18n.AddEntry("status.style_pasted", "已应用复制的样式", "已套用複製的樣式", "Copied style applied", "Estilo aplicado");
+        MindI18n.AddEntry("status.no_copied_style", "尚未复制任何节点样式", "尚未複製任何節點樣式", "No copied style yet", "Ningún estilo copiado");
+        MindI18n.AddEntry("status.marquee_selected", "已框选 {0} 个主题", "已框選 {0} 個主題", "Selected {0} topics", "{0} temas seleccionados");
+        MindI18n.AddEntry("status.pasted_outline", "已从剪贴板导入 {0} 个主题节点", "已從剪貼簿匯入 {0} 個主題節點", "Pasted {0} topics from clipboard", "{0} temas pegados del portapapeles");
+        MindI18n.AddEntry("status.href_opened", "已在系统浏览器中打开链接", "已在系統瀏覽器開啟連結", "Opened hyperlink in default browser", "Enlace abierto en el navegador");
+        MindI18n.AddEntry("status.href_invalid", "仅支持打开 http/https/mailto 链接", "僅支援開啟 http/https/mailto 連結", "Only http/https/mailto links can be opened", "Solo enlaces http/https/mailto");
+        MindI18n.AddEntry("status.image_inserted", "已插入节点图片", "已插入節點圖片", "Image inserted into topic", "Imagen insertada");
+        MindI18n.AddEntry("status.image_removed", "已移除节点图片", "已移除節點圖片", "Image removed from topic", "Imagen eliminada");
+        MindI18n.AddEntry("status.image_failed", "无法解析所选图片文件", "無法解析所選圖片檔案", "Failed to decode selected image", "Error al decodificar la imagen");
+
+        // Dialogs
+        MindI18n.AddEntry("dlg.close", "关闭", "關閉", "Close", "Cerrar");
+        MindI18n.AddEntry("dlg.cancel", "取消", "取消", "Cancel", "Cancelar");
+        MindI18n.AddEntry("dlg.apply", "应用", "套用", "Apply", "Aplicar");
+        MindI18n.AddEntry("dlg.save", "保存", "儲存", "Save", "Guardar");
+        MindI18n.AddEntry("dlg.ok", "确定", "確定", "OK", "Aceptar");
+        MindI18n.AddEntry("dlg.rename", "重命名", "重新命名", "Rename", "Renombrar");
+        MindI18n.AddEntry("dlg.delete", "删除", "刪除", "Delete", "Eliminar");
+        MindI18n.AddEntry("dlg.settings_title", "偏好设置与 AI 配置", "偏好設定與 AI 組態", "Preferences & AI Settings", "Preferencias y Ajustes IA");
+        MindI18n.AddEntry("dlg.language_label", "界面语言（即时生效）", "介面語言（即時生效）", "Interface Language (Instant)", "Idioma de interfaz (inmediato)");
+        MindI18n.AddEntry("dlg.skin_label", "工作台皮肤", "工作台主題", "Workbench Skin", "Apariencia");
+        MindI18n.AddEntry("dlg.skin_light", "浅色工作台", "淺色工作台", "Light Workbench", "Claro");
+        MindI18n.AddEntry("dlg.skin_dark", "深色工作台", "深色工作台", "Dark Workbench", "Oscuro");
+        MindI18n.AddEntry("dlg.ai_section", "AI 服务配置（留空则读取环境变量）", "AI 服務設定（留空時讀取環境變數）", "AI Provider (empty falls back to env vars)", "Proveedor IA (vacío usa variables de entorno)");
+        MindI18n.AddEntry("dlg.ai_url", "API Base URL（OpenAI 兼容，如 https://api.openai.com/v1）", "API Base URL（OpenAI 相容，如 https://.../v1）", "API Base URL (OpenAI-compatible, e.g. https://.../v1)", "URL Base API (compatible OpenAI)");
+        MindI18n.AddEntry("dlg.ai_model", "模型名称（如 gpt-4o-mini / deepseek-chat）", "模型名稱（如 gpt-4o-mini / deepseek-chat）", "Model Name (e.g. gpt-4o-mini)", "Nombre del modelo (ej. gpt-4o-mini)");
+        MindI18n.AddEntry("dlg.ai_key", "API Key（仅保存在本机用户目录）", "API Key（僅儲存在本機使用者目錄）", "API Key (stored locally only)", "Clave API (solo almacenamiento local)");
+        MindI18n.AddEntry("dlg.settings_saved", "设置已保存并立即生效", "設定已儲存並立即生效", "Preferences saved and applied", "Preferencias guardadas y aplicadas");
+
+        MindI18n.AddEntry("dlg.search_title", "全局查找与替换", "全域搜尋與取代", "Find & Replace", "Buscar y Reemplazar");
+        MindI18n.AddEntry("dlg.search_ph", "输入查找关键词...", "輸入搜尋關鍵字...", "Find text...", "Texto a buscar...");
+        MindI18n.AddEntry("dlg.replace_ph", "替换为...", "取代為...", "Replace with...", "Reemplazar con...");
+        MindI18n.AddEntry("dlg.search_prev", "上一个", "上一個", "Prev", "Anterior");
+        MindI18n.AddEntry("dlg.search_next", "下一个", "下一個", "Next", "Siguiente");
+        MindI18n.AddEntry("dlg.replace_one", "替换当前", "取代目前", "Replace", "Reemplazar");
+        MindI18n.AddEntry("dlg.replace_all", "全部替换", "全部取代", "Replace All", "Reemplazar todo");
+        MindI18n.AddEntry("dlg.search_count", "匹配 {0} 处（第 {1} 项）", "符合 {0} 處（第 {1} 項）", "{0} matches (#{1})", "{0} coincidencias (#{1})");
+        MindI18n.AddEntry("dlg.search_none", "未找到匹配项", "找不到符合項目", "No matches found", "Sin coincidencias");
+        MindI18n.AddEntry("dlg.replaced_count", "已替换 {0} 处内容", "已取代 {0} 處內容", "Replaced {0} occurrences", "{0} reemplazos realizados");
+
+        MindI18n.AddEntry("dlg.note_title", "主题备注 — {0}", "主題備註 — {0}", "Topic Notes — {0}", "Notas del tema — {0}");
+        MindI18n.AddEntry("dlg.note_hint", "支持多行文本与要点整理，保存后可一次撤销。", "支援多行文字與重點整理，儲存後可單步復原。", "Multi-line notes supported. Undoable in one step.", "Admite varias líneas. Deshacer en un paso.");
+
+        MindI18n.AddEntry("dlg.templates_title", "从商业模板新建", "從商業範本建立", "New from Template", "Nuevo desde Plantilla");
+        MindI18n.AddEntry("dlg.recent_title", "最近打开的导图", "最近開啟的心智圖", "Recent Mind Maps", "Mapas Recientes");
+        MindI18n.AddEntry("dlg.recent_empty", "暂无最近打开记录", "尚無最近開啟紀錄", "No recent files yet", "No hay archivos recientes");
+        MindI18n.AddEntry("dlg.recent_clear", "清空记录", "清除紀錄", "Clear History", "Borrar historial");
+
+        MindI18n.AddEntry("dlg.export_title", "导出中心", "匯出中心", "Export Center", "Centro de Exportación");
+        MindI18n.AddEntry("dlg.export_png", "高清 PNG 图片 (2x)", "高畫質 PNG 圖片 (2x)", "High-DPI PNG Image (2x)", "Imagen PNG Alta Res. (2x)");
+        MindI18n.AddEntry("dlg.export_svg", "纯矢量 SVG 图形", "純向量 SVG 圖形", "Vector SVG Graphic", "Gráfico Vectorial SVG");
+        MindI18n.AddEntry("dlg.export_pdf_single", "PDF 单页自适应 (A4)", "PDF 單頁自適應 (A4)", "PDF Single-Page Fit (A4)", "PDF Una Página (A4)");
+        MindI18n.AddEntry("dlg.export_pdf_tiled", "PDF 多页高清海报分页 (A4)", "PDF 多頁高畫質海報分頁 (A4)", "PDF Multi-Page Poster Tiled (A4)", "PDF Póster Multipágina (A4)");
+        MindI18n.AddEntry("dlg.export_html", "交互式单文件 HTML（可缩放/大纲）", "互動式單檔 HTML（可縮放/大綱）", "Interactive Single-File HTML (Zoom & Outline)", "HTML Interactivo (Zoom y Esquema)");
+        MindI18n.AddEntry("dlg.export_md", "Markdown 大纲 (.md)", "Markdown 大綱 (.md)", "Markdown Outline (.md)", "Esquema Markdown (.md)");
+        MindI18n.AddEntry("dlg.export_opml", "OPML 2.0 大纲 (.opml)", "OPML 2.0 大綱 (.opml)", "OPML 2.0 Outline (.opml)", "Esquema OPML 2.0 (.opml)");
+        MindI18n.AddEntry("dlg.export_mm", "FreeMind 思维导图 (.mm)", "FreeMind 心智圖 (.mm)", "FreeMind Map (.mm)", "Mapa FreeMind (.mm)");
+
+        MindI18n.AddEntry("dlg.sheet_title", "工作表管理", "工作表管理", "Manage Sheets", "Gestionar Hojas");
+        MindI18n.AddEntry("dlg.sheet_name_ph", "输入当前工作表新名称", "輸入目前工作表新名稱", "New sheet name", "Nuevo nombre de hoja");
+        MindI18n.AddEntry("dlg.sheet_duplicate", "复制当前画布", "複製目前畫布", "Duplicate Sheet", "Duplicar Hoja");
+
+        MindI18n.AddEntry("dlg.batch_title", "批量编辑主题（共 {0} 项）", "批次編輯主題（共 {0} 項）", "Batch Edit Topics ({0})", "Edición por lotes ({0})");
+        MindI18n.AddEntry("dlg.batch_bold_on", "设为粗体", "設為粗體", "Bold On", "Negrita Sí");
+        MindI18n.AddEntry("dlg.batch_bold_off", "取消粗体", "取消粗體", "Bold Off", "Negrita No");
+        MindI18n.AddEntry("dlg.batch_italic_on", "设为斜体", "設為斜體", "Italic On", "Cursiva Sí");
+        MindI18n.AddEntry("dlg.batch_strike", "切换删除线", "切換刪除線", "Strike", "Tachado");
+        MindI18n.AddEntry("dlg.batch_delete", "批量删除", "批次刪除", "Delete All", "Eliminar todo");
+        MindI18n.AddEntry("dlg.batch_label_ph", "为选中主题统一添加标签...", "為所選主題統一新增標籤...", "Add label to selected...", "Añadir etiqueta a selección...");
+
+        MindI18n.AddEntry("dlg.present_title", "演说模式 — {0}", "簡報模式 — {0}", "Pitch Mode — {0}", "Presentación — {0}");
+        MindI18n.AddEntry("dlg.present_prev", "上一页 (←)", "上一頁 (←)", "Prev (←)", "Anterior (←)");
+        MindI18n.AddEntry("dlg.present_next", "下一页 (→)", "下一頁 (→)", "Next (→)", "Siguiente (→)");
+        MindI18n.AddEntry("dlg.present_sync", "画布同步定位", "畫布同步定位", "Sync Canvas", "Sincronizar");
+
+        MindI18n.AddEntry("dlg.ai_title", "AI 导图工作台 — {0}", "AI 心智圖工作台 — {0}", "AI Mind Studio — {0}", "Estudio IA — {0}");
+        MindI18n.AddEntry("dlg.ai_mode_text", "文本转分支", "文字轉分支", "Text to Branch", "Texto a Rama");
+        MindI18n.AddEntry("dlg.ai_mode_expand", "头脑风暴扩写", "腦力激盪擴寫", "Brainstorm Expand", "Lluvia de Ideas");
+        MindI18n.AddEntry("dlg.ai_mode_summary", "提炼总结", "提煉總結", "Summarize Branch", "Resumir Rama");
+        MindI18n.AddEntry("dlg.ai_mode_translate", "翻译为当前语言", "翻譯為目前語言", "Translate Subtree", "Traducir Rama");
+        MindI18n.AddEntry("dlg.ai_send", "生成预览", "產生預覽", "Generate", "Generar");
+        MindI18n.AddEntry("dlg.ai_insert", "插入分支", "插入分支", "Insert Branch", "Insertar Rama");
+        MindI18n.AddEntry("dlg.ai_config_missing", "请先在「设置」中配置 AI Base URL 和模型，或设置环境变量", "請先於「設定」組態 AI Base URL 與模型，或設定環境變數", "Configure AI Base URL & Model in Settings (or env vars)", "Configura URL Base y Modelo de IA en Ajustes");
+
+        MindI18n.AddEntry("dlg.unsaved_title", "未保存的更改", "未儲存的變更", "Unsaved Changes", "Cambios sin guardar");
+        MindI18n.AddEntry("dlg.unsaved_msg", "“{0}”有未保存的更改，{1}前要保存吗？", "「{0}」有未儲存的變更，{1}前要儲存嗎？", "\"{0}\" has unsaved changes. Save before {1}?", "\"{0}\" tiene cambios sin guardar. ¿Guardar antes de {1}?");
+        MindI18n.AddEntry("dlg.save_and", "保存并{0}", "儲存並{0}", "Save & {0}", "Guardar y {0}");
+        MindI18n.AddEntry("dlg.dont_save", "不保存", "不儲存", "Don't Save", "No guardar");
+        MindI18n.AddEntry("act.new", "新建", "新增", "New", "crear nuevo");
+        MindI18n.AddEntry("act.open", "打开", "開啟", "Open", "abrir");
+        MindI18n.AddEntry("act.close", "关闭", "關閉", "Close", "cerrar");
+
+        // v2.0 Commercial Power Features
+        MindI18n.AddEntry("bar.filter", "筛选", "篩選", "Filter", "Filtro");
+        MindI18n.AddEntry("bar.board", "看板", "看板", "Board", "Tablero");
+        MindI18n.AddEntry("bar.snapshots", "快照", "快照", "History", "Historial");
+        MindI18n.AddEntry("bar.zen", "禅模式", "禪模式", "Zen", "Zen");
+        MindI18n.AddEntry("bar.commands", "命令", "命令", "Cmd", "Cmd");
+
+        MindI18n.AddEntry("cmd.title", "命令面板（Ctrl+K）", "命令面板（Ctrl+K）", "Command Palette (Ctrl+K)", "Paleta de Comandos (Ctrl+K)");
+        MindI18n.AddEntry("cmd.search_ph", "输入命令关键字，回车快速执行...", "輸入命令關鍵字，按 Enter 快速執行...", "Type a command to search & run...", "Escribe un comando para buscar y ejecutar...");
+        MindI18n.AddEntry("cmd.empty", "没有匹配的命令", "沒有符合的命令", "No matching commands", "No hay comandos coincidentes");
+        MindI18n.AddEntry("cmd.run", "执行", "執行", "Run", "Ejecutar");
+
+        MindI18n.AddEntry("flt.title", "聚光灯筛选与待办清单（Ctrl+Shift+F）", "聚光燈篩選與待辦清單（Ctrl+Shift+F）", "Spotlight Filter & Action List", "Filtro Foco y Lista de Tareas");
+        MindI18n.AddEntry("flt.query_ph", "按关键词筛选主题、备注或标签...", "依關鍵字篩選主題、備註或標籤...", "Filter by keyword, note or label...", "Filtrar por palabra clave, nota o etiqueta...");
+        MindI18n.AddEntry("flt.all_tasks", "全部任务", "全部任務", "All Tasks", "Todas");
+        MindI18n.AddEntry("flt.open_tasks", "未完成", "未完成", "Open", "Pendientes");
+        MindI18n.AddEntry("flt.done_tasks", "已完成", "已完成", "Done", "Hechas");
+        MindI18n.AddEntry("flt.all_nodes", "全部节点", "全部節點", "All Topics", "Todos");
+        MindI18n.AddEntry("flt.apply_spotlight", "画布聚光灯高亮", "畫布聚光燈高亮", "Spotlight on Canvas", "Resaltar en Lienzo");
+        MindI18n.AddEntry("flt.clear_spotlight", "清除聚光灯", "清除聚光燈", "Clear Spotlight", "Quitar Foco");
+        MindI18n.AddEntry("flt.count", "命中 {0} 个主题", "符合 {0} 個主題", "{0} matched topics", "{0} temas encontrados");
+        MindI18n.AddEntry("flt.status_active", "聚光灯筛选已开启：命中 {0} 项（按 Esc 退出）", "聚光燈篩選已開啟：符合 {0} 項（按 Esc 退出）", "Spotlight active: {0} matches (Esc to clear)", "Filtro activo: {0} resultados (Esc para quitar)");
+        MindI18n.AddEntry("flt.status_cleared", "已退出聚光灯筛选", "已退出聚光燈篩選", "Spotlight filter cleared", "Filtro de foco desactivado");
+
+        MindI18n.AddEntry("kanban.title", "任务看板视图（与导图实时双向同步）", "任務看板視圖（與心智圖即時雙向同步）", "Task Kanban Board (Live Sync)", "Tablero Kanban (Sincronización en vivo)");
+        MindI18n.AddEntry("kanban.col_backlog", "未排期", "未排期", "Backlog", "Sin planificar");
+        MindI18n.AddEntry("kanban.col_todo", "待办", "待辦", "To Do", "Por hacer");
+        MindI18n.AddEntry("kanban.col_doing", "进行中", "進行中", "In Progress", "En curso");
+        MindI18n.AddEntry("kanban.col_done", "已完成", "已完成", "Done", "Hecho");
+        MindI18n.AddEntry("kanban.only_tasks", "仅任务/优先级", "僅任務/優先級", "Tasks Only", "Solo Tareas");
+        MindI18n.AddEntry("kanban.show_all", "显示全部分支", "顯示全部分支", "All Topics", "Todos los Temas");
+        MindI18n.AddEntry("kanban.locate", "定位", "定位", "Go", "Ir");
+
+        MindI18n.AddEntry("link.title", "绑定内部主题双链", "綁定內部主題雙鏈", "Link to Internal Topic", "Enlazar a Tema Interno");
+        MindI18n.AddEntry("link.search_ph", "搜索目标画布或主题...", "搜尋目標畫布或主題...", "Search target sheet or topic...", "Buscar hoja o tema destino...");
+        MindI18n.AddEntry("link.bound", "已创建内部双链 → {0}", "已建立內部雙鏈 → {0}", "Linked to topic → {0}", "Enlazado al tema → {0}");
+        MindI18n.AddEntry("link.jumped", "已跳转到双链主题：{0}", "已跳轉至雙鏈主題：{0}", "Jumped to linked topic: {0}", "Saltado al tema: {0}");
+        MindI18n.AddEntry("link.missing", "未找到双链目标主题（可能已被删除）", "找不到雙鏈目標主題（可能已被刪除）", "Linked target topic not found", "No se encontró el tema destino");
+        MindI18n.AddEntry("insp.link_topic", "内部双链", "內部雙鏈", "Topic Link", "Enlace Int.");
+        MindI18n.AddEntry("insp.rollup_on", "汇总徽标：开", "彙總徽標：開", "Rollup: On", "Resumen: Sí");
+        MindI18n.AddEntry("insp.rollup_off", "汇总徽标：关", "彙總徽標：關", "Rollup: Off", "Resumen: No");
+        MindI18n.AddEntry("insp.sketch_on", "手绘风：开", "手繪風：開", "Sketch: On", "Boceto: Sí");
+        MindI18n.AddEntry("insp.sketch_off", "手绘风：关", "手繪風：關", "Sketch: Off", "Boceto: No");
+
+        MindI18n.AddEntry("snap.title", "本地历史版本快照（时间机器）", "本機歷史版本快照（時間機器）", "Local Version Snapshots (Time Machine)", "Instantáneas Locales (Historial)");
+        MindI18n.AddEntry("snap.note_ph", "输入快照说明（如：评审前定稿）...", "輸入快照說明（如：評審前定稿）...", "Snapshot label (e.g. Before review)...", "Etiqueta de instantánea...");
+        MindI18n.AddEntry("snap.take", "立即打快照", "立即建立快照", "Take Snapshot", "Crear Instantánea");
+        MindI18n.AddEntry("snap.restore", "恢复此版本", "還原此版本", "Restore", "Restaurar");
+        MindI18n.AddEntry("snap.empty", "暂无历史快照。点击“立即打快照”或保存文档时自动留档。", "尚無歷史快照。點擊「立即建立快照」即可留存版本。", "No snapshots yet. Take one manually or save your map.", "Sin instantáneas aún. Crea una manualmente.");
+        MindI18n.AddEntry("snap.saved", "已保存版本快照：{0}", "已儲存版本快照：{0}", "Snapshot saved: {0}", "Instantánea guardada: {0}");
+        MindI18n.AddEntry("snap.restored", "已恢复快照版本：{0}", "已還原快照版本：{0}", "Restored snapshot: {0}", "Instantánea restaurada: {0}");
+
+        MindI18n.AddEntry("zen.entered", "已进入禅模式（按 F11 退出）", "已進入禪模式（按 F11 退出）", "Zen Mode active (Press F11 to exit)", "Modo Zen activo (Pulsa F11 para salir)");
+        MindI18n.AddEntry("zen.exited", "已退出禅模式", "已退出禪模式", "Exited Zen Mode", "Modo Zen desactivado");
+        MindI18n.AddEntry("zen.pomo_start", "专注番茄钟已启动（25 分钟）", "專注番茄鐘已啟動（25 分鐘）", "Focus Pomodoro started (25 min)", "Pomodoro iniciado (25 min)");
+        MindI18n.AddEntry("zen.pomo_done", "专注番茄钟已完成！", "專注番茄鐘已完成！", "Focus Pomodoro complete!", "¡Pomodoro completado!");
+        MindI18n.AddEntry("zen.pomo_stop", "已停止专注计时", "已停止專注計時", "Focus timer stopped", "Temporizador detenido");
+
+        MindI18n.AddEntry("keys.title", "快捷键速查表（F1）", "快速鍵速查表（F1）", "Keyboard Shortcuts (F1)", "Atajos de Teclado (F1)");
+        MindI18n.AddEntry("dlg.export_mermaid", "Mermaid 思维导图 (.mmd)", "Mermaid 心智圖 (.mmd)", "Mermaid Mindmap (.mmd)", "Mapa Mermaid (.mmd)");
+        MindI18n.AddEntry("dlg.export_csv", "Excel / 表格数据 (.csv)", "Excel / 表格資料 (.csv)", "Spreadsheet Table (.csv)", "Tabla Excel / CSV (.csv)");
+        MindI18n.AddEntry("dlg.ai_mode_critique", "红队质疑", "紅隊質疑", "Red-Team Critique", "Crítica y Riesgos");
+        MindI18n.AddEntry("dlg.ai_mode_swot", "SWOT/5W2H拆解", "SWOT/5W2H拆解", "SWOT / 5W2H", "FODA / 5W2H");
+        MindI18n.AddEntry("dlg.ai_new_sheet", "生成为新画布", "產生為新畫布", "Insert as New Sheet", "Crear Nueva Hoja");
+        MindI18n.AddEntry("status.fit_view", "已适应画布视图", "已適應畫布視圖", "Fitted map to view", "Vista ajustada al mapa");
+        MindI18n.AddEntry("status.task_updated", "已更新任务状态", "已更新任務狀態", "Task status updated", "Estado de tarea actualizado");
+    }
+}
