@@ -99,6 +99,7 @@ partial class ZanMindApp : Form {
         canvas.ImageRequested.Add(BeginInsertImage);
         canvas.AnnotationEditRequested.Add(OnQuickEditSelectedAnnotation);
         canvas.TopicLinkRequested.Add(OpenInternalLinkPickerModal);
+        canvas.ActionFeedback.Add(OnCanvasFeedback);
 
         sheetTabs = (Tabs)ui.Ctl("SheetTabs");
         sheetTabs.SetHostModel(true);
@@ -449,6 +450,7 @@ partial class ZanMindApp : Form {
                 }
                 if (err != "" || loaded == null) {
                     transientStatus = "打开失败: " + (err != "" ? err : path);
+                    ShowToast("error", transientStatus);
                     RefreshStatusBar();
                     return;
                 }
@@ -458,6 +460,7 @@ partial class ZanMindApp : Form {
                     : "已打开: " + path;
                 LoadWorkbookOnUi(loaded, openPath, false);
                 RecordRecentFile(path);
+                ShowToast("success", isOutline ? ("已导入：" + Path.GetFileName(path)) : ("已打开：" + Path.GetFileName(path)));
                 if (isOutline) {
                     // 导入的大纲需要另存为导图，关窗时应提示保存。
                     canvas.SetDirty(true);
@@ -492,6 +495,7 @@ partial class ZanMindApp : Form {
                 saveInProgress = false;
                 if (err != "") {
                     transientStatus = "保存失败: " + err;
+                    ShowToast("error", transientStatus);
                     RefreshStatusBar();
                     return;
                 }
@@ -510,6 +514,9 @@ partial class ZanMindApp : Form {
                 transientStatus = "已保存: " + targetPath;
                 if (!docUnchanged) {
                     transientStatus = "已保存旧版本，当前文档仍有未保存的更改";
+                    ShowToast("warning", transientStatus);
+                } else {
+                    ShowToast("success", "已保存：" + Path.GetFileName(targetPath));
                 }
                 if (continuation != null && docUnchanged) { continuation(); }
                 RefreshStatusBar();
@@ -522,6 +529,7 @@ partial class ZanMindApp : Form {
         transientStatus = ok
             ? "已导出 2x PNG: " + targetPath
             : "导出 PNG 失败: " + targetPath;
+        ShowToast(ok ? "success" : "error", ok ? ("已导出 2x PNG：" + Path.GetFileName(targetPath)) : "导出 PNG 失败");
         RefreshStatusBar();
     }
 
@@ -550,6 +558,7 @@ partial class ZanMindApp : Form {
                 transientStatus = err == ""
                     ? "已导出 SVG: " + targetPath
                     : "导出 SVG 失败: " + err;
+                ShowToast(err == "" ? "success" : "error", err == "" ? ("已导出 SVG：" + Path.GetFileName(targetPath)) : transientStatus);
                 RefreshStatusBar();
             });
         });
@@ -575,6 +584,7 @@ partial class ZanMindApp : Form {
                 transientStatus = err == ""
                     ? "已导出 Markdown: " + targetPath
                     : "导出 Markdown 失败: " + err;
+                ShowToast(err == "" ? "success" : "error", err == "" ? ("已导出 Markdown：" + Path.GetFileName(targetPath)) : transientStatus);
                 RefreshStatusBar();
             });
         });
@@ -765,6 +775,9 @@ partial class ZanMindApp : Form {
     static void OnViewportChanged() {
         RefreshZoomControls();
         RefreshStatusBar();
+        if (ui != null && ui.GetApp() != null) {
+            ui.GetApp().RequestRedraw();
+        }
     }
 
     static void OnStatusChanged() {
@@ -903,13 +916,61 @@ partial class ZanMindApp : Form {
         MindHistory hist = canvas.History();
         Button undoBtn = tb.ItemAt(6);
         Button redoBtn = tb.ItemAt(7);
-        if (undoBtn != null) { undoBtn.Disabled = hist == null || !hist.CanUndo(); }
-        if (redoBtn != null) { redoBtn.Disabled = hist == null || !hist.CanRedo(); }
+        if (undoBtn != null) {
+            bool canU = hist != null && hist.CanUndo();
+            undoBtn.Disabled = !canU;
+            string uLbl = canU ? hist.UndoLabel() : "";
+            undoBtn.Tip = uLbl.Length > 0 ? ("撤销「" + uLbl + "」(Ctrl+Z)") : "撤销 (Ctrl+Z)";
+        }
+        if (redoBtn != null) {
+            bool canR = hist != null && hist.CanRedo();
+            redoBtn.Disabled = !canR;
+            string rLbl = canR ? hist.RedoLabel() : "";
+            redoBtn.Tip = rLbl.Length > 0 ? ("重做「" + rLbl + "」(Ctrl+Y)") : "重做 (Ctrl+Y)";
+        }
+
+        SetButtonTip(tb.ItemAt(0), "Ctrl+N");
+        SetButtonTip(tb.ItemAt(1), "Ctrl+T");
+        SetButtonTip(tb.ItemAt(2), "Ctrl+O");
+        SetButtonTip(tb.ItemAt(4), "Ctrl+S");
+        SetButtonTip(tb.ItemAt(9), "Tab");
+        SetButtonTip(tb.ItemAt(10), "Enter");
+        SetButtonTip(tb.ItemAt(16), "Ctrl+F / Ctrl+H");
+        SetButtonTip(tb.ItemAt(17), "F6");
+        SetButtonTip(tb.ItemAt(19), "Ctrl+,");
 
         SetButtonChecked(tb.ItemAt(13), canvas.IsLinkMode());
         SetButtonChecked(tb.ItemAt(17), canvas.IsFocusedBranch());
         SetButtonChecked(tb.ItemAt(21), showOutline);
         SetButtonChecked(tb.ItemAt(22), showInspector);
+    }
+
+    static void SetButtonTip(Button btn, string tip) {
+        if (btn != null) { btn.Tip = tip != null ? tip : ""; }
+    }
+
+    static void OnCanvasFeedback() {
+        if (canvas == null) { return; }
+        ShowToast(canvas.lastFeedbackKind, canvas.lastFeedbackMessage);
+    }
+
+    static void ShowToast(string kind, string text) {
+        if (ui == null || text == null || text.Length == 0) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
+        if (kind == "undo") {
+            Message.Undo(app, text, () => {
+                if (canvas != null) { canvas.Undo(); }
+            });
+        } else if (kind == "success") {
+            Message.Success(app, text);
+        } else if (kind == "warning") {
+            Message.Warning(app, text);
+        } else if (kind == "error") {
+            Message.Error(app, text);
+        } else {
+            Message.Info(app, text);
+        }
     }
 
     static void SetButtonChecked(Button btn, bool on) {
@@ -961,7 +1022,12 @@ partial class ZanMindApp : Form {
             if (sheet.rootTopic != null) { count = sheet.rootTopic.CountSubtree(); }
             stName = MindEnumCodec.StructureDisplayName(sheet.EffectiveStructure());
         }
-        sb.SetText(1, MindI18n.TFmt2("app.nodes_status", Convert.ToString(count), stName));
+        string nodesInfo = MindI18n.TFmt2("app.nodes_status", Convert.ToString(count), stName);
+        int selCount = canvas.SelectedTopicIds().Count;
+        if (selCount > 1) {
+            nodesInfo = "已选 " + Convert.ToString(selCount) + " 个主题 · " + nodesInfo;
+        }
+        sb.SetText(1, nodesInfo);
 
         int pct = ZoomPercent();
         sb.SetText(2, MindI18n.TFmt("app.zoom_status", Convert.ToString(pct)));

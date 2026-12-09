@@ -636,7 +636,10 @@ public class MindMapTests {
         MindMapTests.Assert(history.Undo(wb, t3.id) != null && MindAnalytics.TopicTaskStatus(wb.ActiveSheet().FindTopic(t3.id)) == 1,
             "undo restores previous task status");
         sheet = wb.ActiveSheet();
+        b1 = sheet.rootTopic.children[0];
         t1 = sheet.FindTopic(t1.id);
+        t2 = sheet.FindTopic(t2.id);
+        t3 = sheet.FindTopic(t3.id);
 
         // Mermaid roundtrip & CSV export
         t1.style.shape = MindNodeShape.Rect;
@@ -653,6 +656,30 @@ public class MindMapTests {
         MindMapTests.Assert(csv.IndexOf("Path,Depth,Title,TaskStatus,Priority,Labels,MetricsRollup,Note,Href", 0) >= 0
             && csv.IndexOf("1/3 (50%)", 0) >= 0 && csv.IndexOf("工时:12", 0) >= 0 && csv.IndexOf("P1", 0) >= 0,
             "CSV export includes rollup stats, priorities and metrics");
+
+        // Sibling reorder (Alt+Up / Alt+Down), fold all, exclusive priority, batch task cycle
+        MindMapTests.Assert(MindEditorOps.ReorderSibling(wb, history, t2.id, -1) && b1.children[0].id == t2.id,
+            "reorder sibling moves topic up");
+        MindMapTests.Assert(MindEditorOps.ReorderSibling(wb, history, t2.id, 1) && b1.children[1].id == t2.id,
+            "reorder sibling moves topic back down");
+        MindMapTests.Assert(!MindEditorOps.ReorderSibling(wb, history, t1.id, -1),
+            "reorder sibling rejects out-of-bounds move");
+        MindMapTests.Assert(MindEditorOps.SetFoldAll(wb, history, sheet.rootTopic.id, true) && b1.folded,
+            "collapse all folds non-root branches");
+        MindMapTests.Assert(MindEditorOps.SetFoldAll(wb, history, sheet.rootTopic.id, false) && !b1.folded,
+            "expand all unfolds branches");
+        MindMapTests.Assert(MindEditorOps.SetTopicsPriority(wb, history, t2.id, new List<string> { t2.id, t3.id }, 2)
+            && t2.markers.Contains("priority-2") && t3.markers.Contains("priority-2"),
+            "set priority applies P2 to selected topics");
+        MindMapTests.Assert(MindEditorOps.SetTopicsPriority(wb, history, t2.id, new List<string> { t2.id }, 4)
+            && t2.markers.Contains("priority-4") && !t2.markers.Contains("priority-2"),
+            "set priority replaces prior priority marker exclusively");
+        MindMapTests.Assert(MindEditorOps.SetTopicsPriority(wb, history, t2.id, new List<string> { t2.id }, 4)
+            && !t2.markers.Contains("priority-4"),
+            "repeating same priority toggles it off");
+        MindMapTests.Assert(MindEditorOps.CycleTopicsTaskStatus(wb, history, t2.id, new List<string> { t2.id, t3.id })
+            && MindAnalytics.TopicTaskStatus(t2) == 3 && MindAnalytics.TopicTaskStatus(t3) == 3,
+            "batch task cycle advances all selected topics together");
     }
 
     public static int Main() {

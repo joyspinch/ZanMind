@@ -662,4 +662,132 @@ public partial class MindEditorOps {
         else { next = 0; }
         return MindEditorOps.SetTopicTaskStatus(wb, history, topicId, next);
     }
+
+    public static bool CycleTopicsTaskStatus(MindWorkbook wb, MindHistory history, string selectedId, List<string> topicIds) {
+        if (wb == null || topicIds == null || topicIds.Count == 0) { return false; }
+        if (topicIds.Count == 1) {
+            return MindEditorOps.CycleTopicTaskStatus(wb, history, topicIds[0]);
+        }
+        MindSheet sheet = wb.ActiveSheet();
+        if (sheet == null) { return false; }
+        MindTopic primary = sheet.FindTopic(selectedId);
+        if (primary == null) { primary = sheet.FindTopic(topicIds[0]); }
+        if (primary == null) { return false; }
+
+        int cur = MindAnalytics.TopicTaskStatus(primary);
+        int next = cur == 0 ? 1 : (cur == 1 ? 2 : (cur == 2 ? 3 : 0));
+        string wantMarker = next == 1 ? "task-0" : (next == 2 ? "task-50" : (next == 3 ? "task-done" : ""));
+
+        MindEditorOps.Record(wb, history, selectedId, "批量更新任务状态");
+        bool changed = false;
+        for (int i = 0; i < topicIds.Count; i = i + 1) {
+            MindTopic t = sheet.FindTopic(topicIds[i]);
+            if (t == null) { continue; }
+            List<string> kept = new List<string>();
+            if (t.markers != null) {
+                for (int m = 0; m < t.markers.Count; m = m + 1) {
+                    string mk = t.markers[m];
+                    if (mk != null && !mk.StartsWith("task-")) { kept.Add(mk); }
+                }
+            }
+            if (wantMarker.Length > 0) { kept.Add(wantMarker); }
+            t.markers = kept;
+            changed = true;
+        }
+        if (changed) { wb.dirty = true; }
+        return changed;
+    }
+
+    // ==================== 同级节点上/下移排序（Alt+↑ / Alt+↓） ====================
+    public static bool ReorderSibling(MindWorkbook wb, MindHistory history, string topicId, int delta) {
+        if (wb == null || topicId == null || topicId.Length == 0 || delta == 0) { return false; }
+        MindSheet sheet = wb.ActiveSheet();
+        if (sheet == null || sheet.rootTopic == null || topicId == sheet.rootTopic.id) { return false; }
+
+        MindTopic parent = sheet.FindParent(topicId);
+        if (parent == null || parent.children == null || parent.children.Count < 2) { return false; }
+        int idx = parent.IndexOfChild(topicId);
+        if (idx < 0) { return false; }
+        int target = idx + (delta < 0 ? -1 : 1);
+        if (target < 0 || target >= parent.children.Count) { return false; }
+
+        MindEditorOps.Record(wb, history, topicId, delta < 0 ? "上移同级分支" : "下移同级分支");
+        MindTopic item = parent.children[idx];
+        parent.children[idx] = parent.children[target];
+        parent.children[target] = item;
+        wb.dirty = true;
+        return true;
+    }
+
+    // ==================== 一键展开/折叠全部分支 ====================
+    public static bool SetFoldAll(MindWorkbook wb, MindHistory history, string selectedId, bool folded) {
+        if (wb == null) { return false; }
+        MindSheet sheet = wb.ActiveSheet();
+        if (sheet == null || sheet.rootTopic == null) { return false; }
+        if (!MindEditorOps.HasAnyFoldChange(sheet.rootTopic, true, folded)) { return false; }
+
+        MindEditorOps.Record(wb, history, selectedId, folded ? "折叠全部分支" : "展开全部分支");
+        MindEditorOps.ApplyFoldAll(sheet.rootTopic, true, folded);
+        wb.dirty = true;
+        return true;
+    }
+
+    private static bool HasAnyFoldChange(MindTopic topic, bool isRoot, bool folded) {
+        if (topic == null) { return false; }
+        if (!isRoot && topic.children != null && topic.children.Count > 0 && topic.folded != folded) {
+            return true;
+        }
+        if (topic.children != null) {
+            for (int i = 0; i < topic.children.Count; i = i + 1) {
+                if (MindEditorOps.HasAnyFoldChange(topic.children[i], false, folded)) { return true; }
+            }
+        }
+        return false;
+    }
+
+    private static void ApplyFoldAll(MindTopic topic, bool isRoot, bool folded) {
+        if (topic == null) { return; }
+        if (isRoot) {
+            if (!folded) { topic.folded = false; }
+        } else if (topic.children != null && topic.children.Count > 0) {
+            topic.folded = folded;
+        }
+        if (topic.children != null) {
+            for (int i = 0; i < topic.children.Count; i = i + 1) {
+                MindEditorOps.ApplyFoldAll(topic.children[i], false, folded);
+            }
+        }
+    }
+
+    // ==================== 互斥优先级快捷设置（Ctrl+1..5） ====================
+    public static bool SetTopicsPriority(MindWorkbook wb, MindHistory history, string selectedId, List<string> topicIds, int level) {
+        if (wb == null || topicIds == null || topicIds.Count == 0 || level < 1 || level > 5) { return false; }
+        MindSheet sheet = wb.ActiveSheet();
+        if (sheet == null) { return false; }
+
+        string want = "priority-" + Convert.ToString(level);
+        MindTopic primary = sheet.FindTopic(selectedId);
+        if (primary == null) { primary = sheet.FindTopic(topicIds[0]); }
+        if (primary == null) { return false; }
+
+        bool toggleOff = primary.markers != null && primary.markers.Contains(want);
+        MindEditorOps.Record(wb, history, selectedId, toggleOff ? "清除优先级" : ("设置优先级 P" + Convert.ToString(level)));
+        bool changed = false;
+        for (int i = 0; i < topicIds.Count; i = i + 1) {
+            MindTopic t = sheet.FindTopic(topicIds[i]);
+            if (t == null) { continue; }
+            List<string> kept = new List<string>();
+            if (t.markers != null) {
+                for (int m = 0; m < t.markers.Count; m = m + 1) {
+                    string mk = t.markers[m];
+                    if (mk != null && !mk.StartsWith("priority-")) { kept.Add(mk); }
+                }
+            }
+            if (!toggleOff) { kept.Add(want); }
+            t.markers = kept;
+            changed = true;
+        }
+        if (changed) { wb.dirty = true; }
+        return changed;
+    }
 }

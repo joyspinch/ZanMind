@@ -127,9 +127,15 @@ partial class ZanMindApp {
         list.Add(new PaletteActionItem("View", MindI18n.T("insp.sketch_on") + " / Sketchy Style", "", () => { canvas.ToggleSketchyMode(); inspector.Refresh(); }));
         list.Add(new PaletteActionItem("View", MindI18n.T("insp.rollup_on") + " / Rollup Badges", "", () => { canvas.ToggleRollupBadges(); inspector.Refresh(); }));
         list.Add(new PaletteActionItem("View", MindI18n.T("tb.fit"), "", () => { canvas.FitToView(); }));
+        list.Add(new PaletteActionItem("View", "Jump to Root / 定位到中心主题", "Home", () => { canvas.SelectRootAndCenter(); }));
+        list.Add(new PaletteActionItem("View", "Expand All Branches / 展开全部分支", "Ctrl+Alt+E", () => { canvas.ExpandAllTopics(); }));
+        list.Add(new PaletteActionItem("View", "Collapse All Branches / 折叠全部分支", "Ctrl+Alt+C", () => { canvas.CollapseAllTopics(); }));
         list.Add(new PaletteActionItem("View", MindI18n.T("tb.outline"), "", () => { ToggleOutline(); }));
         list.Add(new PaletteActionItem("View", MindI18n.T("tb.inspector"), "", () => { ToggleInspector(); }));
 
+        list.Add(new PaletteActionItem("Edit", "Move Branch Up / 上移同级分支", "Alt+↑", () => { canvas.ReorderSelectedSibling(-1); }));
+        list.Add(new PaletteActionItem("Edit", "Move Branch Down / 下移同级分支", "Alt+↓", () => { canvas.ReorderSelectedSibling(1); }));
+        list.Add(new PaletteActionItem("Edit", "Select All Topics / 全选当前画布主题", "Ctrl+A", () => { canvas.SelectAllTopics(); }));
         list.Add(new PaletteActionItem("Edit", MindI18n.T("link.title"), "", () => { OpenInternalLinkPickerModal(); }));
         list.Add(new PaletteActionItem("Edit", MindI18n.T("dlg.search_title"), "Ctrl+F", () => { OnOpenFindReplace(); }));
         list.Add(new PaletteActionItem("Edit", MindI18n.T("status.task_updated") + " (Cycle Task)", "Ctrl+Shift+Space", () => { canvas.CycleSelectedTaskStatus(); }));
@@ -285,18 +291,18 @@ partial class ZanMindApp {
         Flex col = Flex.Column();
         col.ClassName = "column gap-small";
         List<string> lines = new List<string> {
-            "Tab / Enter / Shift+Enter — Subtopic / Sibling / Insert Parent",
-            "F2 / Double-Click / Space — Inline Edit / Cycle Task Status (Outline)",
-            "Ctrl+Shift+Space — Cycle Task Status (Todo → Doing → Done)",
-            "Ctrl+K — Command Palette / 全局命令面板",
-            "Ctrl+F / Ctrl+H — Find & Replace / 查找与替换",
-            "Ctrl+Shift+F — Spotlight Filter & Action Checklist / 聚光灯筛选",
-            "F5 / F6 / F11 — Pitch Presentation / Focus Branch / Zen Mode",
-            "Ctrl+Shift+C / Ctrl+Shift+V — Copy Style / Paste Style (Format Painter)",
-            "Shift + Left Drag — Marquee Multi-Select / 框选多个主题",
-            "Ctrl+N / Ctrl+O / Ctrl+S / Ctrl+T / Ctrl+, — New / Open / Save / Templates / Settings",
-            "Ctrl+Z / Ctrl+Y / Ctrl+C / Ctrl+X / Ctrl+V / Ctrl+D — Undo / Redo / Clipboard / Duplicate",
-            "Esc — Exit Edit / Cancel Link / Exit Focus / Clear Spotlight"
+            "直接打字 / F2 / 双击 — 选中即打字原位编辑（编辑态 Tab 续建子主题 · Ctrl+Enter 续建同级）",
+            "Tab / Enter / Shift+Enter — 新建子主题 / 同级主题 / 插入父主题",
+            "Alt+↑ / Alt+↓ — 同级分支快速上下排序；拖拽节点支持磁吸落点提示",
+            "双击空白画布 — 原地创建自由主题；Shift+左键拖拽 — 框选多节点批量改色/加粗",
+            "Shift+Space / Ctrl+1~5 — 循环切换任务状态 / 快速设置优先级 P1–P5",
+            "Ctrl+B / Ctrl+I / Ctrl+A — 加粗 / 斜体 / 全选当前画布主题",
+            "Home / Ctrl+Alt+E / Ctrl+Alt+C — 回到中心主题 / 展开全部 / 折叠全部",
+            "滚轮 / Shift+滚轮 / Alt+滚轮 — 鼠标中心缩放 / 横向平移 / 纵向平移",
+            "Ctrl+K / Ctrl+F / Ctrl+Shift+F — 全局命令面板 / 查找替换 / 聚光灯筛选",
+            "F5 / F6 / F11 — 演说模式 / 分支专注 / 禅模式（含番茄计时）",
+            "Ctrl+Shift+C / Ctrl+Shift+V — 格式刷复制样式 / 粘贴样式",
+            "Ctrl+Z / Ctrl+Y / Ctrl+C / Ctrl+V / Ctrl+D / Esc — 撤销 / 重做 / 剪贴板 / 副本 / 取消"
         };
         for (int i = 0; i < lines.Count; i = i + 1) {
             Label l = new Label(lines[i]);
