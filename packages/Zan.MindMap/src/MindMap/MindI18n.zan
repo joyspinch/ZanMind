@@ -692,5 +692,52 @@ public class MindI18n {
         MindI18n.AddEntry("undo.expand_all", "展开全部分支", "展開全部分支", "Expand all branches", "Expandir todas las ramas");
         MindI18n.AddEntry("undo.clear_priority", "清除优先级", "清除優先順序", "Clear priority", "Quitar prioridad");
         MindI18n.AddEntry("undo.set_priority", "设置优先级 P{0}", "設定優先順序 P{0}", "Set priority P{0}", "Establecer prioridad P{0}");
+
+        // Action Categories, Shortcuts, Annotations & Local Collaboration Demo
+        MindI18n.AddEntry("cat.view", "视图", "檢視", "View", "Vista");
+        MindI18n.AddEntry("cat.edit", "编辑", "編輯", "Edit", "Edición");
+        MindI18n.AddEntry("cat.file", "文件", "檔案", "File", "Archivo");
+        MindI18n.AddEntry("cat.help", "帮助", "說明", "Help", "Ayuda");
+        MindI18n.AddEntry("act.pomo_stop", "停止番茄钟", "停止番茄鐘", "Stop Pomodoro", "Detener Pomodoro");
+        MindI18n.AddEntry("act.pomo_start", "番茄钟 · 专注 25 分钟", "番茄鐘 · 專注 25 分鐘", "Pomodoro · 25 min focus", "Pomodoro · 25 min de concentración");
+        MindI18n.AddEntry("act.jump_root", "定位到中心主题", "定位到中心主題", "Go to root topic", "Ir al tema central");
+        MindI18n.AddEntry("act.expand_all", "展开全部分支", "展開所有分支", "Expand all branches", "Expandir todas las ramas");
+        MindI18n.AddEntry("act.collapse_all", "折叠全部分支", "摺疊所有分支", "Collapse all branches", "Contraer todas las ramas");
+        MindI18n.AddEntry("act.branch_up", "上移同级分支", "上移同層分支", "Move branch up", "Subir rama");
+        MindI18n.AddEntry("act.branch_down", "下移同级分支", "下移同層分支", "Move branch down", "Bajar rama");
+        MindI18n.AddEntry("act.select_all", "全选画布主题", "全選畫布主題", "Select all topics", "Seleccionar todos los temas");
+        MindI18n.AddEntry("act.cycle_task", "切换任务状态", "切換工作狀態", "Cycle task status", "Cambiar estado de la tarea");
+        MindI18n.AddEntry("keys.wheel", "滚轮", "滾輪", "Wheel", "Rueda");
+        MindI18n.AddEntry("keys.edit_topic", "编辑主题，也可直接打字或双击", "編輯主題，也可直接輸入或按兩下", "Edit a topic by pressing F2, typing or double-clicking", "Editar tema con F2, al escribir o al hacer doble clic");
+        MindI18n.AddEntry("keys.add_child_suffix", "（编辑时先确认）", "（編輯時先確認）", " (also confirms edits)", " (también confirma la edición)");
+        MindI18n.AddEntry("keys.ctrl_enter", "编辑时确认并新建同级主题", "編輯時確認並新增同層主題", "While editing, confirm and add a sibling", "Al editar, confirmar y añadir un tema del mismo nivel");
+        MindI18n.AddEntry("keys.dblclick_blank", "双击空白处", "按兩下空白處", "Double-click blank space", "Doble clic en el fondo");
+        MindI18n.AddEntry("keys.shift_drag", "Shift+拖拽", "Shift+拖曳", "Shift+drag", "Shift+arrastrar");
+        MindI18n.AddEntry("keys.marquee_select", "框选多个主题", "框選多個主題", "Select topics in a rectangle", "Seleccionar temas en un recuadro");
+        MindI18n.AddEntry("keys.zoom_pointer", "以鼠标为中心缩放", "以游標為中心縮放", "Zoom at pointer", "Zoom en el puntero");
+        MindI18n.AddEntry("keys.pan_h", "横向平移", "水平移動", "Pan horizontally", "Desplazar horizontalmente");
+        MindI18n.AddEntry("keys.pan_v", "纵向平移", "垂直移動", "Pan vertically", "Desplazar verticalmente");
+        MindI18n.AddEntry("keys.toggle_fold", "展开或折叠分支", "展開或摺疊分支", "Expand or collapse branch", "Expandir o contraer rama");
+        MindI18n.AddEntry("keys.toggle_priority", "切换优先级 P1–P5", "切換優先順序 P1–P5", "Toggle priority P1–P5", "Alternar prioridad P1–P5");
+        MindI18n.AddEntry("keys.toggle_bold", "切换粗体", "切換粗體", "Toggle bold", "Alternar negrita");
+        MindI18n.AddEntry("keys.toggle_italic", "切换斜体", "切換斜體", "Toggle italic", "Alternar cursiva");
+        MindI18n.AddEntry("annot.title", "当前主题的注释对象", "目前主題的註釋物件", "Topic annotations", "Anotaciones del tema");
+        MindI18n.AddEntry("annot.missing_topic", "缺失主题", "找不到主題", "Missing topic", "Tema no encontrado");
+        MindI18n.AddEntry("annot.title_hint", "标题", "標題", "Title", "Título");
+        MindI18n.AddEntry("annot.apply_range", "应用选区", "套用選取範圍", "Use selection", "Usar selección");
+        MindI18n.AddEntry("annot.empty", "当前主题没有联系线、外框或概要", "目前主題沒有關聯線、外框或概要", "This topic has no relationships, boundaries or summaries.", "Este tema no tiene relaciones, límites ni resúmenes.");
+        MindI18n.AddEntry("annot.stale", "导图已变化，请重新打开注释对象列表", "心智圖已變更，請重新開啟註釋物件清單", "The map changed. Reopen topic annotations.", "El mapa cambió. Vuelve a abrir las anotaciones.");
+        MindI18n.AddEntry("annot.range_invalid", "请选择同一父主题下连续的子主题，且范围需有变化", "請選取同一父主題下連續的子主題，且範圍需有變化", "Select a different range of consecutive siblings.", "Elige otro rango de temas consecutivos del mismo nivel y padre.");
+        MindI18n.AddEntry("annot.unchanged", "标题未变化", "標題未變更", "Title unchanged", "El título no cambió");
+        MindI18n.AddEntry("collab.local_only", "仅限本机", "僅限本機", "Local only", "Solo local");
+        MindI18n.AddEntry("collab.notice", "三个客户端在本机模拟协作。修改只保留在临时副本中，不联网，也不更改原导图。", "三個用戶端在本機模擬協作。變更只保留在暫存副本中，不連線，也不會修改原心智圖。", "Three simulated clients share a temporary copy on this device. No network access or changes to your map.", "Tres clientes simulados comparten una copia temporal local. No se usa la red ni se modifica el mapa original.");
+        MindI18n.AddEntry("collab.role_viewer", "只读", "唯讀", "Viewer", "Lector");
+        MindI18n.AddEntry("collab.role_editor", "编辑者", "編輯者", "Editor", "Editor");
+        MindI18n.AddEntry("collab.client_prefix", "客户端 ", "用戶端 ", "Client ", "Cliente ");
+        MindI18n.AddEntry("collab.title_hint", "输入主题新标题", "輸入主題新標題", "New topic title", "Nuevo título del tema");
+        MindI18n.AddEntry("collab.refresh", "读取最新版本", "讀取最新版本", "Load latest version", "Cargar última versión");
+        MindI18n.AddEntry("collab.revision", "版本", "版本", "Version", "Versión");
+        MindI18n.AddEntry("collab.conflict", "版本冲突。请刷新后重试，草稿已保留。", "版本衝突。請重新整理後再試，已保留草稿。", "Conflict. Load the latest version and retry. Draft kept.", "Conflicto. Carga la última versión y reintenta. Borrador conservado.");
+        MindI18n.AddEntry("collab.empty_title", "请输入非空标题。", "請輸入非空白標題。", "Enter a non-empty title.", "Escribe un título no vacío.");
     }
 }

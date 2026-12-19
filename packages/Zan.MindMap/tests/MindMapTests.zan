@@ -1478,7 +1478,17 @@ public class MindMapTests {
             "undo.set_font_size", "undo.toggle_strike", "undo.set_line_style", "undo.paste_style", "undo.batch_edit",
             "undo.batch_delete", "undo.paste_outline", "undo.find_replace", "undo.update_task", "undo.batch_update_task",
             "undo.move_sibling_up", "undo.move_sibling_down", "undo.collapse_all", "undo.expand_all",
-            "undo.clear_priority", "undo.set_priority"
+            "undo.clear_priority", "undo.set_priority",
+            "cat.view", "cat.edit", "cat.file", "cat.help", "act.pomo_stop", "act.pomo_start",
+            "act.jump_root", "act.expand_all", "act.collapse_all", "act.branch_up", "act.branch_down",
+            "act.select_all", "act.cycle_task", "keys.wheel", "keys.edit_topic", "keys.add_child_suffix",
+            "keys.ctrl_enter", "keys.dblclick_blank", "keys.shift_drag", "keys.marquee_select",
+            "keys.zoom_pointer", "keys.pan_h", "keys.pan_v", "keys.toggle_fold", "keys.toggle_priority",
+            "keys.toggle_bold", "keys.toggle_italic", "annot.title", "annot.missing_topic", "annot.title_hint",
+            "annot.apply_range", "annot.empty", "annot.stale", "annot.range_invalid", "annot.unchanged",
+            "collab.local_only", "collab.notice", "collab.role_viewer", "collab.role_editor",
+            "collab.client_prefix", "collab.title_hint", "collab.refresh", "collab.revision",
+            "collab.conflict", "collab.empty_title"
         };
         List<string> langs = MindI18n.SupportedLanguages();
         for (int li = 0; li < langs.Count; li = li + 1) {
