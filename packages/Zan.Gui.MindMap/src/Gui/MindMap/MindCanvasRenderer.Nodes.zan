@@ -380,13 +380,23 @@ public partial class MindCanvasRenderer {
 
         // 任务自动 Rollup 与数值公式汇总微徽章（悬浮于父节点右上沿，HiDPI 清晰缩放 + 外描边分离）
         if (st.showRollupBadges && !isSpotDimmed && zoom >= 0.45 && topic != null) {
-            MindTaskRollup tRoll;
-            MindMetricRollup mRoll;
+            MindTaskRollup? tRoll = null;
+            MindMetricRollup? mRoll = null;
             Dict<string, MindTaskRollup>? tasks = st.taskRollups;
-            bool hasTR = tasks != null && tasks.TryGetValue(node.topicId, out tRoll) && tRoll != null && tRoll.totalCount > 0;
+            if (tasks != null) {
+                MindTaskRollup foundT;
+                if (tasks.TryGetValue(node.topicId, out foundT) && foundT != null && foundT.totalCount > 0) {
+                    tRoll = foundT;
+                }
+            }
             Dict<string, MindMetricRollup>? metrics = st.metricRollups;
-            bool hasMR = metrics != null && metrics.TryGetValue(node.topicId, out mRoll) && mRoll != null && mRoll.count > 0;
-            if (hasTR || hasMR) {
+            if (metrics != null) {
+                MindMetricRollup foundM;
+                if (metrics.TryGetValue(node.topicId, out foundM) && foundM != null && foundM.count > 0) {
+                    mRoll = foundM;
+                }
+            }
+            if (tRoll != null || mRoll != null) {
                 int rFs = MindCanvasRenderer.ClampI(MindCanvasRenderer.RoundInt(10.0 * zoom), 9, 22);
                 int rPadY = MindCanvasRenderer.MaxI(4, MindCanvasRenderer.RoundInt(4.0 * zoom));
                 int rPadX = MindCanvasRenderer.MaxI(10, MindCanvasRenderer.RoundInt(11.0 * zoom));
@@ -397,7 +407,7 @@ public partial class MindCanvasRenderer {
                 int ringCol = canvasBgArgb;
                 int ringW = MindCanvasRenderer.MaxI(1, MindCanvasRenderer.RoundInt(1.2 * zoom));
 
-                if (hasMR) {
+                if (mRoll != null) {
                     string mTxt = mRoll.BadgeText();
                     int mTw = Canvas.MeasureText(mTxt, rFs);
                     if (mTw <= 0) { mTw = mTxt.Length * rFs; }
@@ -408,7 +418,7 @@ public partial class MindCanvasRenderer {
                     c.DrawTextCentered(mX, rY + 1, mW, rH, mTxt, (int)0xFFFFFFFF, rFs);
                     rightCur = mX - MindCanvasRenderer.MaxI(4, MindCanvasRenderer.RoundInt(4.0 * zoom));
                 }
-                if (hasTR) {
+                if (tRoll != null) {
                     string tTxt = tRoll.BadgeText();
                     int tTw = Canvas.MeasureText(tTxt, rFs);
                     if (tTw <= 0) { tTw = tTxt.Length * rFs; }

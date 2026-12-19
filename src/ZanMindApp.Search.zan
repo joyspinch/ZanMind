@@ -115,6 +115,7 @@ partial class ZanMindApp {
                 findIn.Change.Clear(); findIn.Submit.Clear();
                 prevBtn.Click.Clear(); nextBtn.Click.Clear();
                 repOneBtn.Click.Clear(); repAllBtn.Click.Clear();
+                matches.Clear();
                 dialog.Close.Clear();
             });
         });

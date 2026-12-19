@@ -107,7 +107,7 @@ public partial class MindInspector : Control {
     private const int HIT_TOGGLE_ROLLUP = 32;
     private const int HIT_TOGGLE_SKETCH = 33;
 
-    private weak MindCanvas canvas;
+    private weak MindCanvas? canvas;
     private int scrollY;
     private int contentHeight;
     private List<InspectorHit> hits;
@@ -126,6 +126,7 @@ public partial class MindInspector : Control {
     public MindInspector() {
         this.InitControl("mindinspector");
         this.wiresOwnEvents = true;
+        this.canvas = null;
         this.scrollY = 0;
         this.contentHeight = 0;
         this.hits = new List<InspectorHit>();
@@ -185,7 +186,7 @@ public partial class MindInspector : Control {
     }
 
     public void BindCanvas(MindCanvas target) {
-        MindCanvas oldCv = this.canvas;
+        MindCanvas? oldCv = this.canvas;
         if (oldCv != null) {
             if (this.docChangedHandler != null) { oldCv.DocumentChanged.Remove(this.docChangedHandler); }
             if (this.selChangedHandler != null) { oldCv.SelectionChanged.Remove(this.selChangedHandler); }
@@ -225,7 +226,7 @@ public partial class MindInspector : Control {
 
     internal void CommitLabelInput() {
         if (this.syncingInputs || this.labelInput == null) { return; }
-        MindCanvas cv = this.canvas;
+        MindCanvas? cv = this.canvas;
         if (cv == null) { return; }
         string txt = this.labelInput.GetText();
         string trimmed = txt != null ? txt.Trim() : "";
@@ -241,7 +242,7 @@ public partial class MindInspector : Control {
 
     internal void CommitNoteInput() {
         if (this.syncingInputs || this.noteInput == null) { return; }
-        MindCanvas cv = this.canvas;
+        MindCanvas? cv = this.canvas;
         if (cv == null) { return; }
         MindTopic? topic = cv.SelectedTopic();
         if (topic == null) { return; }
@@ -255,7 +256,7 @@ public partial class MindInspector : Control {
 
     internal void CommitHrefInput() {
         if (this.syncingInputs || this.hrefInput == null) { return; }
-        MindCanvas cv = this.canvas;
+        MindCanvas? cv = this.canvas;
         if (cv == null) { return; }
         MindTopic? topic = cv.SelectedTopic();
         if (topic == null) { return; }
@@ -276,7 +277,7 @@ public partial class MindInspector : Control {
     }
 
     private void SyncInputsFromSelection() {
-        MindCanvas cv = this.canvas;
+        MindCanvas? cv = this.canvas;
         MindTopic? topic = cv != null ? cv.SelectedTopic() : null;
         string tid = (topic != null && topic.id != null) ? topic.id : "";
         bool topicSwitched = tid != this.lastSyncedTopicId;
@@ -399,7 +400,7 @@ public partial class MindInspector : Control {
     }
 
     private void ExecuteHit(InspectorHit hit) {
-        MindCanvas cv = this.canvas;
+        MindCanvas? cv = this.canvas;
         if (cv == null || hit == null) { return; }
 
         if (hit.kind == MindInspector.HIT_STRUCTURE) {

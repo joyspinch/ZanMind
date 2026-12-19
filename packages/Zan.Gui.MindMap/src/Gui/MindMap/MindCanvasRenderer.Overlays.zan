@@ -12,6 +12,9 @@ namespace Gui.MindMap;
 
 // 画布交互浮层（拖拽幽灵、快捷工具条、角标预览、连线预览、小地图）
 public partial class MindCanvasRenderer {
+    private static List<string> s_quickLabels = new List<string>();
+    private static List<int> s_quickActs = new List<int>();
+    private static List<int> s_quickWidths = new List<int>();
     // ==================== 8. 拖拽幽灵卡片 ====================
 
     private static void RenderDragGhost(
@@ -26,7 +29,8 @@ public partial class MindCanvasRenderer {
         int selectionArgb
     ) {
         MindLayoutNode? dragged = layout.FindNode(st.dragTopicId);
-        MindTopic? topic = sheet != null ? sheet.FindTopic(st.dragTopicId) : null;
+        MindTopic? topic = layout.FindTopic(st.dragTopicId);
+        if (topic == null && sheet != null) { topic = sheet.FindTopic(st.dragTopicId); }
         double gwWorld = dragged != null ? dragged.w : 124.0;
         double ghWorld = dragged != null ? dragged.h : 34.0;
 
@@ -61,8 +65,9 @@ public partial class MindCanvasRenderer {
                 double ty = (double)vy + (dstNode.y + dstNode.h * 0.5 + st.panY) * zoom;
                 if (st.dropMode == 2) { ty = (double)vy + (dstNode.y + st.panY) * zoom - 5.0; }
                 else if (st.dropMode == 3) { ty = (double)vy + (dstNode.y + dstNode.h + st.panY) * zoom + 5.0; }
-                List<double> lpx = new List<double>();
-                List<double> lpy = new List<double>();
+                List<double> lpx = MindCanvasRenderer.s_relPtsX;
+                List<double> lpy = MindCanvasRenderer.s_relPtsY;
+                lpx.Clear(); lpy.Clear();
                 lpx.Add((double)cx); lpy.Add((double)cy);
                 lpx.Add(tx); lpy.Add(ty);
                 int guideCol = st.dropMode == 1 ? selectionArgb : (int)0xFF10B981;
@@ -196,8 +201,10 @@ public partial class MindCanvasRenderer {
         bool isRoot = sheet != null && sheet.rootTopic != null && sn.topicId == sheet.rootTopic.id;
         int multiCount = 1 + st.additionalSelection.Count;
 
-        List<string> labels = new List<string>();
-        List<int> acts = new List<int>();
+        List<string> labels = MindCanvasRenderer.s_quickLabels;
+        List<int> acts = MindCanvasRenderer.s_quickActs;
+        labels.Clear();
+        acts.Clear();
         if (multiCount > 1) {
             labels.Add(MindI18n.TFmt("quick.selection", Convert.ToString(multiCount))); acts.Add(0);
             labels.Add("✓ " + MindI18n.T("quick.task")); acts.Add(3);
@@ -224,7 +231,8 @@ public partial class MindCanvasRenderer {
         int btnPadX = MindCanvasRenderer.RoundInt(12.0 * uiDpi);
         int minBtnW = MindCanvasRenderer.RoundInt(24.0 * uiDpi);
 
-        List<int> widths = new List<int>();
+        List<int> widths = MindCanvasRenderer.s_quickWidths;
+        widths.Clear();
         int totalW = barPadX * 2;
         for (int i = 0; i < labels.Count; i = i + 1) {
             int tw = Canvas.MeasureText(labels[i], bfs);
@@ -394,9 +402,12 @@ public partial class MindCanvasRenderer {
         c.FillRoundRect(px, py, cw, ch, rad, bg);
         c.DrawRoundRect(px, py, cw, ch, rad, bd, 1);
         c.PushClip(px + pad, py + pad, cw - pad * 2, ch - pad * 2);
-        c.DrawText(px + pad, py + pad, Ellipsis.Fit(header, contentW, hfs), selectionArgb, hfs);
-        c.DrawText(px + pad, py + pad + hh + gap, Ellipsis.Fit(body, contentW, bfs), fg, bfs);
-        c.PopClip();
+        try {
+            c.DrawText(px + pad, py + pad, Ellipsis.Fit(header, contentW, hfs), selectionArgb, hfs);
+            c.DrawText(px + pad, py + pad + hh + gap, Ellipsis.Fit(body, contentW, bfs), fg, bfs);
+        } finally {
+            c.PopClip();
+        }
     }
 
     // ==================== 9. 实时连线预览 ====================
@@ -417,8 +428,9 @@ public partial class MindCanvasRenderer {
         double x1 = (double)vx + (st.cursorWorldX + st.panX) * zoom;
         double y1 = (double)vy + (st.cursorWorldY + st.panY) * zoom;
 
-        List<double> px = new List<double>();
-        List<double> py = new List<double>();
+        List<double> px = MindCanvasRenderer.s_relPtsX;
+        List<double> py = MindCanvasRenderer.s_relPtsY;
+        px.Clear(); py.Clear();
         px.Add(x0); py.Add(y0);
         px.Add(x1); py.Add(y1);
         MindCanvasRenderer.DrawDashedScreenPolyline(c, px, py, selectionArgb, 2, 7.0, 4.0);
@@ -473,6 +485,7 @@ public partial class MindCanvasRenderer {
         double oy = (double)my + (double)pad + (innerH - bh * mScale) * 0.5 - layout.minY * mScale;
 
         c.PushClip(mx + 2, my + 2, mw - 4, mh - 4);
+        try {
 
         int rootFillArgb = MindTheme.ParseHexArgb(theme.rootFill, 0xFF0F172A);
         int cellCount = mw * mh;
@@ -530,6 +543,8 @@ public partial class MindCanvasRenderer {
         c.FillRect(vx0, vy0, vrw, vrh, MindCanvasRenderer.WithAlpha(selectionArgb, 35));
         c.DrawRect(vx0, vy0, vrw, vrh, selectionArgb, 1);
 
-        c.PopClip();
+        } finally {
+            c.PopClip();
+        }
     }
 }

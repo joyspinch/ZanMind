@@ -28,7 +28,7 @@ public partial class MindInspector : Control {
             return;
         }
 
-        MindCanvas cv = this.canvas;
+        MindCanvas? cv = this.canvas;
         MindSheet sheet = cv != null ? cv.ActiveSheet() : null;
         MindTheme theme = sheet != null ? sheet.ResolveTheme() : null;
         MindTopic? topic = cv != null ? cv.SelectedTopic() : null;

@@ -17,6 +17,8 @@ public partial class MindLayoutEngine {
         MindLayoutResult result
     ) {
         if (parent.children.Count == 0) { return; }
+        if (parent.topic.boundaries.Count == 0 && parent.topic.summaries.Count == 0) { return; }
+        double[] box = new double[4];
 
         // 1. 外框分组
         for (int b = 0; b < parent.topic.boundaries.Count; b = b + 1) {
@@ -27,7 +29,6 @@ public partial class MindLayoutEngine {
             if (re >= parent.children.Count) { re = parent.children.Count - 1; }
             if (rs > re) { continue; }
 
-            double[] box = new double[4];
             if (!MindLayoutEngine.ComputeSubtreeRangeBox(parent, rs, re, box)) { continue; }
 
             double topPad = MindLayoutEngine.BOUNDARY_PAD + (bnd.title.Length > 0 ? MindLayoutEngine.BOUNDARY_TITLE_H : 0.0);
@@ -53,7 +54,6 @@ public partial class MindLayoutEngine {
             if (re >= parent.children.Count) { re = parent.children.Count - 1; }
             if (rs > re) { continue; }
 
-            double[] box = new double[4];
             if (!MindLayoutEngine.ComputeSubtreeRangeBox(parent, rs, re, box)) { continue; }
 
             int side = parent.children[rs].side;
@@ -130,7 +130,7 @@ public partial class MindLayoutEngine {
         double maxY = 0.0;
 
         for (int i = rs; i <= re; i = i + 1) {
-            MindLayoutEngine.AccumulateSubtreeBounds(parent.children[i], ref hasAny, ref minX, ref minY, ref maxX, ref maxY);
+            MindLayoutEngine.AccumulateSubtreeBounds(parent.children[i], ref hasAny, ref minX, ref minY, ref maxX, ref maxY, 0);
         }
         if (!hasAny) { return false; }
         outBox[0] = minX;
@@ -146,8 +146,10 @@ public partial class MindLayoutEngine {
         ref double minX,
         ref double minY,
         ref double maxX,
-        ref double maxY
+        ref double maxY,
+        int depth
     ) {
+        if (depth > MindLayoutEngine.MAX_LAYOUT_DEPTH) { return; }
         MindLayoutNode n = item.node;
         if (!hasAny) {
             minX = n.x;
@@ -162,7 +164,7 @@ public partial class MindLayoutEngine {
             if (n.y + n.h > maxY) { maxY = n.y + n.h; }
         }
         for (int i = 0; i < item.children.Count; i = i + 1) {
-            MindLayoutEngine.AccumulateSubtreeBounds(item.children[i], ref hasAny, ref minX, ref minY, ref maxX, ref maxY);
+            MindLayoutEngine.AccumulateSubtreeBounds(item.children[i], ref hasAny, ref minX, ref minY, ref maxX, ref maxY, depth + 1);
         }
     }
 

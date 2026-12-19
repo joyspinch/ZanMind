@@ -20,6 +20,7 @@ public class MindHistoryEntry {
         this.sheetIndex = sheetIndex;
         this.sheetSnapshot = sheetSnapshot;
         this.selectedTopicId = selectedTopicId != null ? selectedTopicId : "";
+        this.previousSheetId = "";
     }
 }
 

@@ -175,10 +175,6 @@ public partial class MindCanvas : Control {
     private bool hoverMinimap;
 
     public MindCanvas() {
-        this.InitMindCanvas();
-    }
-
-    private void InitMindCanvas() {
         this.InitControl("mindcanvas");
 
         this.SelectionChanged = new UiEvent();
@@ -194,6 +190,7 @@ public partial class MindCanvas : Control {
         this.lastFeedbackMessage = "";
 
         this.workbook = MindWorkbook.CreateDemo();
+        this.layout = new MindLayoutResult();
         this.history = new MindHistory(100);
         this.measurer = new CanvasTextMeasurer();
         this.renderState = new MindRenderState();

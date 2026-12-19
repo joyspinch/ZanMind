@@ -5,31 +5,37 @@ namespace MindMap.Layout;
 
 // 布局按子树连续登记节点。按区间二分建立包围盒，查询时整组排除远处的分支。
 internal class MindObstacleIndex {
-    private MindObstacleIndex left;
-    private MindObstacleIndex right;
-    private MindLayoutNode node;
+    private MindObstacleIndex? left;
+    private MindObstacleIndex? right;
+    private MindLayoutNode? node;
     private double x0;
     private double y0;
     private double x1;
     private double y1;
 
     public MindObstacleIndex(List<MindLayoutNode> nodes, int start, int end) {
+        this.left = null;
+        this.right = null;
+        this.node = null;
         if (nodes == null || end <= start) { return; }
         if (end - start == 1) {
-            this.node = nodes[start];
-            this.x0 = this.node.x;
-            this.y0 = this.node.y;
-            this.x1 = this.x0 + this.node.w;
-            this.y1 = this.y0 + this.node.h;
+            MindLayoutNode leaf = nodes[start];
+            this.node = leaf;
+            this.x0 = leaf.x;
+            this.y0 = leaf.y;
+            this.x1 = this.x0 + leaf.w;
+            this.y1 = this.y0 + leaf.h;
             return;
         }
         int mid = (start + end) / 2;
-        this.left = new MindObstacleIndex(nodes, start, mid);
-        this.right = new MindObstacleIndex(nodes, mid, end);
-        this.x0 = Math.Min(this.left.x0, this.right.x0);
-        this.y0 = Math.Min(this.left.y0, this.right.y0);
-        this.x1 = Math.Max(this.left.x1, this.right.x1);
-        this.y1 = Math.Max(this.left.y1, this.right.y1);
+        MindObstacleIndex l = new MindObstacleIndex(nodes, start, mid);
+        MindObstacleIndex r = new MindObstacleIndex(nodes, mid, end);
+        this.left = l;
+        this.right = r;
+        this.x0 = Math.Min(l.x0, r.x0);
+        this.y0 = Math.Min(l.y0, r.y0);
+        this.x1 = Math.Max(l.x1, r.x1);
+        this.y1 = Math.Max(l.y1, r.y1);
     }
 
     // 逐轴裁剪参数区间。端点可触及本节点的边框，但回穿本节点也视为碰撞。
@@ -47,16 +53,21 @@ internal class MindObstacleIndex {
         MindLayoutNode? fromNode, MindLayoutNode? toNode, double gap) {
         if ((ax < this.x0 - gap && bx < this.x0 - gap) || (ax > this.x1 + gap && bx > this.x1 + gap)
             || (ay < this.y0 - gap && by < this.y0 - gap) || (ay > this.y1 + gap && by > this.y1 + gap)) { return null; }
-        if (this.node == null) {
-            MindLayoutNode? hit = this.left.Blocker(ax, ay, bx, by, fromNode, toNode, gap);
-            if (hit != null) { return hit; }
-            return this.right.Blocker(ax, ay, bx, by, fromNode, toNode, gap);
+        MindLayoutNode? curNode = this.node;
+        if (curNode == null) {
+            MindObstacleIndex? l = this.left;
+            if (l != null) {
+                MindLayoutNode? hit = l.Blocker(ax, ay, bx, by, fromNode, toNode, gap);
+                if (hit != null) { return hit; }
+            }
+            MindObstacleIndex? r = this.right;
+            return r != null ? r.Blocker(ax, ay, bx, by, fromNode, toNode, gap) : null;
         }
-        double pad = (this.node == fromNode || this.node == toNode) ? -0.001 : gap;
+        double pad = (curNode == fromNode || curNode == toNode) ? -0.001 : gap;
         double enter = 0.0;
         double leave = 1.0;
         if (MindObstacleIndex.Clip(ax, bx, this.x0 - pad, this.x1 + pad, ref enter, ref leave)
-            && MindObstacleIndex.Clip(ay, by, this.y0 - pad, this.y1 + pad, ref enter, ref leave)) { return this.node; }
+            && MindObstacleIndex.Clip(ay, by, this.y0 - pad, this.y1 + pad, ref enter, ref leave)) { return curNode; }
         return null;
     }
 
@@ -77,8 +88,10 @@ internal class MindObstacleIndex {
             || Math.Max(Math.Max(ay, by), Math.Max(cy, dy)) < this.y0 - gap
             || Math.Min(Math.Min(ay, by), Math.Min(cy, dy)) > this.y1 + gap) { return true; }
         if (this.node == null) {
-            return this.left.ClearCubic(ax, ay, bx, by, cx, cy, dx, dy, a, b, depth)
-                && this.right.ClearCubic(ax, ay, bx, by, cx, cy, dx, dy, a, b, depth);
+            MindObstacleIndex? l = this.left;
+            MindObstacleIndex? r = this.right;
+            bool lOk = l == null || l.ClearCubic(ax, ay, bx, by, cx, cy, dx, dy, a, b, depth);
+            return lOk && (r == null || r.ClearCubic(ax, ay, bx, by, cx, cy, dx, dy, a, b, depth));
         }
         if (depth == 0) { return false; }
         double abx = (ax + bx) * 0.5;

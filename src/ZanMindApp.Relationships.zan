@@ -10,7 +10,7 @@ internal class AnnotationEntry {
     public string id;
     public bool summary;
     public string draft;
-    public string ownerTitle;
+    public string ownerTitle = "";
     public string sourceTitle = "";
     public string targetTitle = "";
     public MindRelationship? link;

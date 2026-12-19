@@ -58,6 +58,7 @@ public class MindTopic {
         this.boundaries = new List<MindBoundary>();
         this.summaries = new List<MindSummary>();
         this.callout = null;
+        this.additionalCallouts = new List<MindTopic>();
         this.rawExtra = null;
     }
 
