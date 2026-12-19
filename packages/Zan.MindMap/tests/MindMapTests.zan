@@ -1885,6 +1885,28 @@ public class MindMapTests {
             "Mermaid import/export caps pathological nesting depth <= 256");
         MindMapTests.Assert(mdDepth <= 256 && MindMarkdownExporter.ExportSheet(mdDeepSheet).Length > 0,
             "Markdown import/export caps pathological nesting depth <= 256");
+
+        // SVG color injection & HTML outline depth guard
+        MindWorkbook svgWb = MindWorkbook.CreateBlank("SVG Guard");
+        MindSheet svgSheet = svgWb.ActiveSheet();
+        svgSheet.rootTopic.style.fillColor = "url(https://evil.example/a#b)";
+        svgSheet.rootTopic.style.borderColor = "javascript:alert(1)";
+        svgSheet.rootTopic.style.textColor = "expression(1)";
+        MindRelationship svgRel = new MindRelationship();
+        svgRel.id = MindIdGen.Next();
+        svgRel.end1Id = svgSheet.rootTopic.id;
+        svgRel.end2Id = svgSheet.rootTopic.children[0].id;
+        svgRel.lineColor = "url(https://evil.example/rel#x)";
+        svgSheet.relationships.Add(svgRel);
+        MindLayoutResult svgLay = MindLayoutEngine.Compute(svgSheet, new ApproxTextMeasurer());
+        string safeSvg = MindSvgExporter.ExportSheetWithWorkbook(svgSheet, svgLay, 24.0, svgWb);
+        MindMapTests.Assert(safeSvg.IndexOf("url(https://evil.example", 0) < 0
+            && safeSvg.IndexOf("javascript:alert", 0) < 0
+            && safeSvg.IndexOf("expression(1)", 0) < 0,
+            "SVG exporter rejects url()/javascript:/expression() color injections");
+        string deepHtml = MindHtmlExporter.ExportSheet(mdDeepSheet, MindLayoutEngine.Compute(mdDeepSheet, new ApproxTextMeasurer()), svgWb);
+        MindMapTests.Assert(deepHtml.IndexOf("<!doctype html>", 0) >= 0,
+            "HTML exporter handles 256-level deep tree safely");
     }
 
     private static int RunTests() {

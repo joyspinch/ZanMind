@@ -7,6 +7,8 @@ namespace MindMap.Export;
 
 // 单文件交互式 HTML 导出器（内嵌矢量 SVG + 滚轮缩放拖拽 + 可搜索大纲侧栏）
 public class MindHtmlExporter {
+    private const int MaxDepth = 256;
+
     public static string ExportSheet(MindSheet sheet, MindLayoutResult layout, MindWorkbook wb) {
         if (sheet == null) { return ""; }
         MindLayoutResult useLayout = layout != null
@@ -84,10 +86,10 @@ public class MindHtmlExporter {
         sb.Append("    <input id=\"q\" class=\"search\" placeholder=\"Filter...\" oninput=\"filterTree(this.value)\">\n");
         sb.Append("    <div class=\"tree\" id=\"tree\"><ul>\n");
         if (sheet.rootTopic != null) {
-            MindHtmlExporter.WriteOutlineHtml(sb, sheet.rootTopic);
+            MindHtmlExporter.WriteOutlineHtml(sb, sheet.rootTopic, 0);
             if (sheet.rootTopic.detachedChildren != null) {
                 for (int i = 0; i < sheet.rootTopic.detachedChildren.Count; i = i + 1) {
-                    MindHtmlExporter.WriteOutlineHtml(sb, sheet.rootTopic.detachedChildren[i]);
+                    MindHtmlExporter.WriteOutlineHtml(sb, sheet.rootTopic.detachedChildren[i], 1);
                 }
             }
         }
@@ -112,8 +114,8 @@ public class MindHtmlExporter {
         return sb.ToString();
     }
 
-    private static void WriteOutlineHtml(StringBuilder sb, MindTopic topic) {
-        if (topic == null) { return; }
+    private static void WriteOutlineHtml(StringBuilder sb, MindTopic topic, int depth) {
+        if (topic == null || depth > MindHtmlExporter.MaxDepth) { return; }
         sb.Append("<li>");
         if (MindHtmlExporter.IsSafeWebHref(topic.href)) {
             sb.Append("<a href=\"");
@@ -129,10 +131,10 @@ public class MindHtmlExporter {
             sb.Append(MindHtmlExporter.Esc(topic.note));
             sb.Append("</span>");
         }
-        if (topic.children != null && topic.children.Count > 0) {
+        if (depth < MindHtmlExporter.MaxDepth && topic.children != null && topic.children.Count > 0) {
             sb.Append("<ul>");
             for (int i = 0; i < topic.children.Count; i = i + 1) {
-                MindHtmlExporter.WriteOutlineHtml(sb, topic.children[i]);
+                MindHtmlExporter.WriteOutlineHtml(sb, topic.children[i], depth + 1);
             }
             sb.Append("</ul>");
         }
