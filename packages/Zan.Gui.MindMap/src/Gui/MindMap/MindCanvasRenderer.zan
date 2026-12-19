@@ -175,6 +175,18 @@ public class MindRenderState {
 
 // 商业级抗锯齿思维导图画布渲染器
 public partial class MindCanvasRenderer {
+    // 复用每帧折线绘制缓冲，避免万级节点渲染时每帧产生数万次 List 分配
+    private static List<int> s_summaryXs = new List<int>();
+    private static List<int> s_summaryYs = new List<int>();
+    private static List<int> s_edgeFxs = new List<int>();
+    private static List<int> s_edgeFys = new List<int>();
+    private static List<int> s_sketchXs = new List<int>();
+    private static List<int> s_sketchYs = new List<int>();
+    private static List<double> s_relPtsX = new List<double>();
+    private static List<double> s_relPtsY = new List<double>();
+    private static List<int> s_relFxs = new List<int>();
+    private static List<int> s_relFys = new List<int>();
+
     public static int WorldToScreenX(double wx, int vx, double panX, double zoom) {
         return vx + MindCanvasRenderer.RoundInt((wx + panX) * zoom);
     }
@@ -212,13 +224,14 @@ public partial class MindCanvasRenderer {
         MindRenderState st = state != null ? state : new MindRenderState();
         double zoom = st.zoom > 0.05 ? st.zoom : 1.0;
 
-        MindTheme theme = sheet != null ? sheet.ResolveTheme() : MindTheme.ClassicLight();
+        MindTheme theme = sheet != null ? sheet.ResolveTheme() : MindTheme.ById("");
         int canvasBgArgb = MindTheme.ParseHexArgb(theme.canvasBg, 0xFFF8FAFC);
         int selectionArgb = MindTheme.ParseHexArgb(theme.selectionColor, 0xFF2563EB);
         int hoverArgb = MindTheme.ParseHexArgb(theme.hoverColor, 0xFF60A5FA);
 
-        // 1. 裁剪视口并填充背景
+        // 1. 裁剪视口并填充背景（try/finally 保证异常安全配对 PopClip）
         c.PushClip(vx, vy, vw, vh);
+        try {
         c.FillRect(vx, vy, vw, vh, canvasBgArgb);
 
         // 2. 缩放自适应点阵网格
@@ -227,7 +240,6 @@ public partial class MindCanvasRenderer {
         }
 
         if (layout == null) {
-            c.PopClip();
             return;
         }
 
@@ -365,7 +377,9 @@ public partial class MindCanvasRenderer {
             c.DrawTextCentered(zx, zy, zw, zh, st.zoomHudText, (int)0xFFFFFFFF, zfs);
         }
 
-        c.PopClip();
+        } finally {
+            c.PopClip();
+        }
     }
 
     // ==================== 2. 点阵网格 ====================
@@ -508,8 +522,10 @@ public partial class MindCanvasRenderer {
         double ctrlX = bx + dir * 6.0;
 
         // 上下两段三次贝塞尔采样为一条连续抗锯齿花括号（DrawPolylineFx 使用 24.8 定点数）
-        List<int> xs = new List<int>();
-        List<int> ys = new List<int>();
+        List<int> xs = MindCanvasRenderer.s_summaryXs;
+        List<int> ys = MindCanvasRenderer.s_summaryYs;
+        xs.Clear();
+        ys.Clear();
         int halfSegs = 10;
         for (int i = 0; i <= halfSegs; i = i + 1) {
             double t = (double)i / (double)halfSegs;
@@ -596,8 +612,10 @@ public partial class MindCanvasRenderer {
         if (dimmed) { strokeArgb = MindCanvasRenderer.WithAlpha(strokeArgb, 42); }
         int thick = MindCanvasRenderer.MaxI(1, MindCanvasRenderer.RoundInt((edge.width > 0.0 ? edge.width : 2.0) * zoom));
 
-        List<int> fxs = new List<int>();
-        List<int> fys = new List<int>();
+        List<int> fxs = MindCanvasRenderer.s_edgeFxs;
+        List<int> fys = MindCanvasRenderer.s_edgeFys;
+        fxs.Clear();
+        fys.Clear();
 
         int minX = 2147483647;
         int minY = 2147483647;
@@ -651,8 +669,10 @@ public partial class MindCanvasRenderer {
 
         // 手绘风模式：叠加轻微有机偏移双笔触，呈现出白板手绘质感
         if (sketchy && !dimmed && fxs.Count >= 2) {
-            List<int> sxs = new List<int>();
-            List<int> sys = new List<int>();
+            List<int> sxs = MindCanvasRenderer.s_sketchXs;
+            List<int> sys = MindCanvasRenderer.s_sketchYs;
+            sxs.Clear();
+            sys.Clear();
             int seed = (edge.toId != null ? edge.toId.Length * 13 : 7) + fxs.Count * 5;
             for (int i = 0; i < fxs.Count; i = i + 1) {
                 int jx = ((i == 0 || i == fxs.Count - 1) ? 0 : (((seed + i * 29) % 5) - 2)) * 120;
@@ -687,8 +707,10 @@ public partial class MindCanvasRenderer {
 
         // 使用布局的避障路径，虚线、箭头和命中检测共享同一组世界坐标。
         if (rel.sampleX.Count < 2 || rel.sampleX.Count != rel.sampleY.Count) { return; }
-        List<double> ptsX = new List<double>();
-        List<double> ptsY = new List<double>();
+        List<double> ptsX = MindCanvasRenderer.s_relPtsX;
+        List<double> ptsY = MindCanvasRenderer.s_relPtsY;
+        ptsX.Clear();
+        ptsY.Clear();
         for (int i = 0; i < rel.sampleX.Count; i = i + 1) {
             ptsX.Add((double)vx + (rel.sampleX[i] + panX) * zoom);
             ptsY.Add((double)vy + (rel.sampleY[i] + panY) * zoom);
@@ -699,8 +721,10 @@ public partial class MindCanvasRenderer {
             double gapLen = MindCanvasRenderer.MaxD(3.5, 4.5 * zoom);
             MindCanvasRenderer.DrawDashedScreenPolyline(c, ptsX, ptsY, color, thick, dashLen, gapLen);
         } else {
-            List<int> fxs = new List<int>();
-            List<int> fys = new List<int>();
+            List<int> fxs = MindCanvasRenderer.s_relFxs;
+            List<int> fys = MindCanvasRenderer.s_relFys;
+            fxs.Clear();
+            fys.Clear();
             for (int i = 0; i < ptsX.Count; i = i + 1) {
                 fxs.Add(MindCanvasRenderer.RoundInt(ptsX[i] * 256.0));
                 fys.Add(MindCanvasRenderer.RoundInt(ptsY[i] * 256.0));
@@ -759,10 +783,14 @@ public partial class MindCanvasRenderer {
         double gapLen
     ) {
         if (ptsX == null || ptsY == null || ptsX.Count < 2) { return; }
+        double dl = dashLen > 0.5 ? dashLen : 0.5;
+        double gl = gapLen > 0.5 ? gapLen : 0.5;
         bool drawing = true;
-        double remain = dashLen;
+        double remain = dl;
+        int maxDashSteps = 4096;
+        int totalSteps = 0;
 
-        for (int i = 1; i < ptsX.Count; i = i + 1) {
+        for (int i = 1; i < ptsX.Count && totalSteps < maxDashSteps; i = i + 1) {
             double x0 = ptsX[i - 1];
             double y0 = ptsY[i - 1];
             double x1 = ptsX[i];
@@ -770,13 +798,14 @@ public partial class MindCanvasRenderer {
             double dx = x1 - x0;
             double dy = y1 - y0;
             double segLen = MindCanvasRenderer.SqrtD(dx * dx + dy * dy);
-            if (segLen < 0.001) { continue; }
+            if (segLen != segLen || segLen < 0.001 || segLen > 10000000.0) { continue; }
 
             double ux = dx / segLen;
             double uy = dy / segLen;
             double walked = 0.0;
 
-            while (walked < segLen - 0.001) {
+            while (walked < segLen - 0.001 && totalSteps < maxDashSteps) {
+                totalSteps = totalSteps + 1;
                 double step = segLen - walked;
                 if (step > remain) { step = remain; }
 
@@ -799,7 +828,7 @@ public partial class MindCanvasRenderer {
                 remain = remain - step;
                 if (remain <= 0.001) {
                     drawing = !drawing;
-                    remain = drawing ? dashLen : gapLen;
+                    remain = drawing ? dl : gl;
                 }
             }
         }

@@ -10,11 +10,24 @@ namespace MindMap.Codec;
 // XMind 8 经典版 (content.xml) 解析器
 public class XMindLegacyXmlCodec {
     private static int MaxTopicDepth = 256;
+    private static int MaxXmlBytes = 32 * 1024 * 1024;
+
+    private static int ClampImgDim(int v) {
+        if (v < 0) { return 0; }
+        if (v > 8192) { return 8192; }
+        return v;
+    }
+
+    private static double SafeCoord(double v) {
+        if (v != v) { return 0.0; }
+        if (v > 10000000.0 || v < -10000000.0) { return 0.0; }
+        return v;
+    }
 
     public static MindWorkbook ParseContentXml(string xmlText) {
         MindWorkbook wb = new MindWorkbook();
         wb.sourceFormat = "xmind-8";
-        if (xmlText == null || xmlText.Length == 0) { return wb; }
+        if (xmlText == null || xmlText.Length == 0 || xmlText.Length > XMindLegacyXmlCodec.MaxXmlBytes) { return wb; }
         string clean = File.StripBom(xmlText).Trim();
         if (clean.Length == 0) { return wb; }
 
@@ -119,8 +132,8 @@ public class XMindLegacyXmlCodec {
             if (sy.Length == 0) { sy = posEl.AttrOr("y", ""); }
             if (sx.Length > 0 || sy.Length > 0) {
                 topic.hasCustomPos = true;
-                topic.posX = sx.Length > 0 ? sx.ToDouble(0.0) : 0.0;
-                topic.posY = sy.Length > 0 ? sy.ToDouble(0.0) : 0.0;
+                topic.posX = XMindLegacyXmlCodec.SafeCoord(sx.Length > 0 ? sx.ToDouble(0.0) : 0.0);
+                topic.posY = XMindLegacyXmlCodec.SafeCoord(sy.Length > 0 ? sy.ToDouble(0.0) : 0.0);
             }
         }
 
@@ -169,8 +182,8 @@ public class XMindLegacyXmlCodec {
                 if (sw.Length == 0) { sw = imgEl.AttrOr("width", ""); }
                 string sh = imgEl.AttrOr("svg:height", "");
                 if (sh.Length == 0) { sh = imgEl.AttrOr("height", ""); }
-                img.width = sw.Length > 0 ? sw.ToInt32(0) : 0;
-                img.height = sh.Length > 0 ? sh.ToInt32(0) : 0;
+                img.width = XMindLegacyXmlCodec.ClampImgDim(sw.Length > 0 ? sw.ToInt32(0) : 0);
+                img.height = XMindLegacyXmlCodec.ClampImgDim(sh.Length > 0 ? sh.ToInt32(0) : 0);
                 topic.image = img;
             }
         }
@@ -275,8 +288,8 @@ public class XMindLegacyXmlCodec {
                     if (sx.Length == 0) { sx = posEl.AttrOr("x", "0"); }
                     string sy = posEl.AttrOr("svg:y", "");
                     if (sy.Length == 0) { sy = posEl.AttrOr("y", "0"); }
-                    double dx = sx.ToDouble(0.0);
-                    double dy = sy.ToDouble(0.0);
+                    double dx = XMindLegacyXmlCodec.SafeCoord(sx.ToDouble(0.0));
+                    double dy = XMindLegacyXmlCodec.SafeCoord(sy.ToDouble(0.0));
                     if (idxStr == "0") {
                         rel.ctrl1Dx = dx;
                         rel.ctrl1Dy = dy;
