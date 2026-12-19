@@ -118,12 +118,18 @@ public partial class MindEditorOps {
         MindTopic? topic = sheet != null ? sheet.FindTopic(topicId) : null;
         if (topic == null) { return false; }
 
-        MindEditorOps.Record(wb, history, topicId, MindI18n.T("undo.insert_image"));
-        string cleanKey = resourceKey.Replace("\\", "/");
+        string cleanKey = resourceKey.Replace("\\", "/").Trim();
+        if (cleanKey.IndexOf("..", 0) >= 0) { return false; }
+        for (int i = 0; i < cleanKey.Length; i = i + 1) {
+            int b = cleanKey[i] & 255;
+            if (b < 32 || b == 127) { return false; }
+        }
         while (cleanKey.StartsWith("/")) { cleanKey = cleanKey.Substring(1); }
+        if (cleanKey.Length == 0) { return false; }
         if (!cleanKey.StartsWith("resources/")) {
             cleanKey = "resources/" + cleanKey;
         }
+        MindEditorOps.Record(wb, history, topicId, MindI18n.T("undo.insert_image"));
         wb.PutResource(cleanKey, imageBytes);
 
         MindImageRef img = new MindImageRef();
@@ -288,11 +294,11 @@ public partial class MindEditorOps {
         MindSheet sheet = wb.ActiveSheet();
         if (sheet == null || sheet.rootTopic == null) { return ""; }
 
+        List<MindTopic> foundTopics = sheet.FindTopics(ids, false);
         List<string> valid = new List<string>();
-        for (int i = 0; i < ids.Count; i = i + 1) {
-            string id = ids[i];
-            if (id == null || id.Length == 0 || id == sheet.rootTopic.id) { continue; }
-            if (sheet.FindTopic(id) != null && !valid.Contains(id)) {
+        for (int i = 0; i < foundTopics.Count; i = i + 1) {
+            string id = foundTopics[i].id;
+            if (id != null && id.Length > 0 && id != sheet.rootTopic.id) {
                 valid.Add(id);
             }
         }
@@ -351,9 +357,13 @@ public partial class MindEditorOps {
 
     // ==================== 智能剪贴板多行文本/Markdown 粘贴建树 ====================
 
+    private const int MaxPasteChars = 262144;
+    private const int MaxPasteNodes = 2000;
+
     public static int InsertTopicsFromOutlineText(MindWorkbook wb, MindHistory? history, string parentId, string rawText) {
         if (wb == null || rawText == null) { return 0; }
-        string norm = rawText.Replace("\r\n", "\n").Replace("\r", "\n");
+        string bounded = rawText.Length > MindEditorOps.MaxPasteChars ? rawText.Substring(0, MindEditorOps.MaxPasteChars) : rawText;
+        string norm = bounded.Replace("\r\n", "\n").Replace("\r", "\n");
         string trimmedAll = norm.Trim();
         if (trimmedAll.Length == 0) { return 0; }
 
@@ -366,7 +376,7 @@ public partial class MindEditorOps {
         List<string> lines = norm.Split("\n");
         List<string> nonEmpty = new List<string>();
         bool hasMarkdownHeading = false;
-        for (int i = 0; i < lines.Count; i = i + 1) {
+        for (int i = 0; i < lines.Count && nonEmpty.Count < MindEditorOps.MaxPasteNodes; i = i + 1) {
             string lt = lines[i].Trim();
             if (lt.Length > 0) {
                 nonEmpty.Add(lines[i]);
@@ -416,7 +426,7 @@ public partial class MindEditorOps {
         topicStack.Add(parent);
 
         int count = 0;
-        for (int i = 0; i < nonEmpty.Count; i = i + 1) {
+        for (int i = 0; i < nonEmpty.Count && count < MindEditorOps.MaxPasteNodes; i = i + 1) {
             string rawLine = nonEmpty[i];
             int indent = MindEditorOps.CountLeadingIndent(rawLine);
             string label = MindEditorOps.StripBulletPrefix(rawLine.Trim());
@@ -428,8 +438,10 @@ public partial class MindEditorOps {
             }
             MindTopic curParent = topicStack[topicStack.Count - 1];
             MindTopic child = curParent.AddChild(label);
-            indentStack.Add(indent);
-            topicStack.Add(child);
+            if (indentStack.Count < MindEditorOps.MaxDepth) {
+                indentStack.Add(indent);
+                topicStack.Add(child);
+            }
             count = count + 1;
         }
 
@@ -487,14 +499,14 @@ public partial class MindEditorOps {
         for (int si = start; si <= end; si = si + 1) {
             MindSheet s = wb.sheets[si];
             if (s == null || s.rootTopic == null) { continue; }
-            MindEditorOps.SearchTopicTree(si, s.title, s.rootTopic, q, results);
+            MindEditorOps.SearchTopicTree(si, s.title, s.rootTopic, q, results, 0);
         }
         return results;
     }
 
     private static void SearchTopicTree(int sheetIdx, string sheetTitle, MindTopic topic,
-        string qLower, List<MindSearchMatch> results) {
-        if (topic == null) { return; }
+        string qLower, List<MindSearchMatch> results, int depth) {
+        if (topic == null || depth > MindEditorOps.MaxDepth) { return; }
         string title = topic.title != null ? topic.title : "";
         bool matched = false;
         if (title.ToLower().IndexOf(qLower, 0) >= 0) {
@@ -517,19 +529,20 @@ public partial class MindEditorOps {
                 }
             }
         }
-
+        if (depth >= MindEditorOps.MaxDepth) { return; }
+        int nextDepth = depth + 1;
         for (int i = 0; i < topic.children.Count; i = i + 1) {
-            MindEditorOps.SearchTopicTree(sheetIdx, sheetTitle, topic.children[i], qLower, results);
+            MindEditorOps.SearchTopicTree(sheetIdx, sheetTitle, topic.children[i], qLower, results, nextDepth);
         }
         for (int i = 0; i < topic.detachedChildren.Count; i = i + 1) {
-            MindEditorOps.SearchTopicTree(sheetIdx, sheetTitle, topic.detachedChildren[i], qLower, results);
+            MindEditorOps.SearchTopicTree(sheetIdx, sheetTitle, topic.detachedChildren[i], qLower, results, nextDepth);
         }
         for (int i = 0; i < topic.summaryTopics.Count; i = i + 1) {
-            MindEditorOps.SearchTopicTree(sheetIdx, sheetTitle, topic.summaryTopics[i], qLower, results);
+            MindEditorOps.SearchTopicTree(sheetIdx, sheetTitle, topic.summaryTopics[i], qLower, results, nextDepth);
         }
         MindTopic? bubble = topic.callout;
         if (bubble != null) {
-            MindEditorOps.SearchTopicTree(sheetIdx, sheetTitle, bubble, qLower, results);
+            MindEditorOps.SearchTopicTree(sheetIdx, sheetTitle, bubble, qLower, results, nextDepth);
         }
     }
 
@@ -541,38 +554,40 @@ public partial class MindEditorOps {
         string rep = replaceText != null ? replaceText : "";
 
         // 先探测是否有命中，避免无变化时污染撤销栈
-        int probe = MindEditorOps.CountReplaceMatches(sheet.rootTopic, findText, onlyTopicId);
+        int probe = MindEditorOps.CountReplaceMatches(sheet.rootTopic, findText, onlyTopicId, 0);
         if (probe == 0) { return 0; }
 
         MindEditorOps.Record(wb, history, selectedId, MindI18n.T("undo.find_replace"));
-        int count = MindEditorOps.ApplyReplaceTree(sheet.rootTopic, findText, rep, onlyTopicId);
+        int count = MindEditorOps.ApplyReplaceTree(sheet.rootTopic, findText, rep, onlyTopicId, 0);
         if (count > 0) { wb.dirty = true; }
         return count;
     }
 
-    private static int CountReplaceMatches(MindTopic topic, string needle, string onlyTopicId) {
-        if (topic == null) { return 0; }
+    private static int CountReplaceMatches(MindTopic topic, string needle, string onlyTopicId, int depth) {
+        if (topic == null || depth > MindEditorOps.MaxDepth) { return 0; }
         int total = 0;
         bool checkThis = onlyTopicId == null || onlyTopicId.Length == 0 || topic.id == onlyTopicId;
         if (checkThis) {
             if (topic.title != null && topic.title.IndexOf(needle, 0) >= 0) { total = total + 1; }
             if (topic.note != null && topic.note.IndexOf(needle, 0) >= 0) { total = total + 1; }
         }
+        if (depth >= MindEditorOps.MaxDepth) { return total; }
+        int nextDepth = depth + 1;
         for (int i = 0; i < topic.children.Count; i = i + 1) {
-            total = total + MindEditorOps.CountReplaceMatches(topic.children[i], needle, onlyTopicId);
+            total = total + MindEditorOps.CountReplaceMatches(topic.children[i], needle, onlyTopicId, nextDepth);
         }
         for (int i = 0; i < topic.detachedChildren.Count; i = i + 1) {
-            total = total + MindEditorOps.CountReplaceMatches(topic.detachedChildren[i], needle, onlyTopicId);
+            total = total + MindEditorOps.CountReplaceMatches(topic.detachedChildren[i], needle, onlyTopicId, nextDepth);
         }
         MindTopic? bubble = topic.callout;
         if (bubble != null) {
-            total = total + MindEditorOps.CountReplaceMatches(bubble, needle, onlyTopicId);
+            total = total + MindEditorOps.CountReplaceMatches(bubble, needle, onlyTopicId, nextDepth);
         }
         return total;
     }
 
-    private static int ApplyReplaceTree(MindTopic topic, string needle, string rep, string onlyTopicId) {
-        if (topic == null) { return 0; }
+    private static int ApplyReplaceTree(MindTopic topic, string needle, string rep, string onlyTopicId, int depth) {
+        if (topic == null || depth > MindEditorOps.MaxDepth) { return 0; }
         int total = 0;
         bool checkThis = onlyTopicId == null || onlyTopicId.Length == 0 || topic.id == onlyTopicId;
         if (checkThis) {
@@ -585,15 +600,17 @@ public partial class MindEditorOps {
                 total = total + 1;
             }
         }
+        if (depth >= MindEditorOps.MaxDepth) { return total; }
+        int nextDepth = depth + 1;
         for (int i = 0; i < topic.children.Count; i = i + 1) {
-            total = total + MindEditorOps.ApplyReplaceTree(topic.children[i], needle, rep, onlyTopicId);
+            total = total + MindEditorOps.ApplyReplaceTree(topic.children[i], needle, rep, onlyTopicId, nextDepth);
         }
         for (int i = 0; i < topic.detachedChildren.Count; i = i + 1) {
-            total = total + MindEditorOps.ApplyReplaceTree(topic.detachedChildren[i], needle, rep, onlyTopicId);
+            total = total + MindEditorOps.ApplyReplaceTree(topic.detachedChildren[i], needle, rep, onlyTopicId, nextDepth);
         }
         MindTopic? bubble = topic.callout;
         if (bubble != null) {
-            total = total + MindEditorOps.ApplyReplaceTree(bubble, needle, rep, onlyTopicId);
+            total = total + MindEditorOps.ApplyReplaceTree(bubble, needle, rep, onlyTopicId, nextDepth);
         }
         return total;
     }
@@ -690,38 +707,38 @@ public partial class MindEditorOps {
         if (wb == null) { return false; }
         MindSheet sheet = wb.ActiveSheet();
         if (sheet == null || sheet.rootTopic == null) { return false; }
-        if (!MindEditorOps.HasAnyFoldChange(sheet.rootTopic, true, folded)) { return false; }
+        if (!MindEditorOps.HasAnyFoldChange(sheet.rootTopic, true, folded, 0)) { return false; }
 
         MindEditorOps.Record(wb, history, selectedId, folded ? MindI18n.T("undo.collapse_all") : MindI18n.T("undo.expand_all"));
-        MindEditorOps.ApplyFoldAll(sheet.rootTopic, true, folded);
+        MindEditorOps.ApplyFoldAll(sheet.rootTopic, true, folded, 0);
         wb.dirty = true;
         return true;
     }
 
-    private static bool HasAnyFoldChange(MindTopic topic, bool isRoot, bool folded) {
-        if (topic == null) { return false; }
+    private static bool HasAnyFoldChange(MindTopic topic, bool isRoot, bool folded, int depth) {
+        if (topic == null || depth > MindEditorOps.MaxDepth) { return false; }
         if (isRoot && topic.folded && !folded) { return true; }
         if (!isRoot && topic.children != null && topic.children.Count > 0 && topic.folded != folded) {
             return true;
         }
-        if (topic.children != null) {
+        if (topic.children != null && depth < MindEditorOps.MaxDepth) {
             for (int i = 0; i < topic.children.Count; i = i + 1) {
-                if (MindEditorOps.HasAnyFoldChange(topic.children[i], false, folded)) { return true; }
+                if (MindEditorOps.HasAnyFoldChange(topic.children[i], false, folded, depth + 1)) { return true; }
             }
         }
         return false;
     }
 
-    private static void ApplyFoldAll(MindTopic topic, bool isRoot, bool folded) {
-        if (topic == null) { return; }
+    private static void ApplyFoldAll(MindTopic topic, bool isRoot, bool folded, int depth) {
+        if (topic == null || depth > MindEditorOps.MaxDepth) { return; }
         if (isRoot) {
             if (!folded) { topic.folded = false; }
         } else if (topic.children != null && topic.children.Count > 0) {
             topic.folded = folded;
         }
-        if (topic.children != null) {
+        if (topic.children != null && depth < MindEditorOps.MaxDepth) {
             for (int i = 0; i < topic.children.Count; i = i + 1) {
-                MindEditorOps.ApplyFoldAll(topic.children[i], false, folded);
+                MindEditorOps.ApplyFoldAll(topic.children[i], false, folded, depth + 1);
             }
         }
     }

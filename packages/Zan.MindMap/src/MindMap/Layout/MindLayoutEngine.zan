@@ -50,6 +50,8 @@ public partial class MindLayoutEngine {
     private const double SUMMARY_BRACE_GAP = 12.0;
     private const double SUMMARY_BRACE_W = 16.0;
     private const double FOLD_BTN_RADIUS = 8.0;
+    private const int MAX_LAYOUT_DEPTH = 256;
+    private const int MAX_WRAP_LINES = 64;
 
     public static MindLayoutResult Compute(MindSheet sheet, ITextMeasurer measurer) {
         return MindLayoutEngine.ComputeFocused(sheet, "", measurer);
@@ -176,12 +178,14 @@ public partial class MindLayoutEngine {
         item.branchIndex = branchIndex;
         item.structure = effStruct;
 
-        if (topic.folded) {
-            node.folded = true;
-            // 自身的自由主题仍会独立显示，仅统计随分支收起的后代。
-            node.hiddenChildCount = 0;
-            for (int i = 0; i < topic.children.Count; i = i + 1) {
-                node.hiddenChildCount = node.hiddenChildCount + topic.children[i].CountSubtree();
+        if (topic.folded || depth >= MindLayoutEngine.MAX_LAYOUT_DEPTH) {
+            if (topic.folded) {
+                node.folded = true;
+                // 自身的自由主题仍会独立显示，仅统计随分支收起的后代。
+                node.hiddenChildCount = 0;
+                for (int i = 0; i < topic.children.Count; i = i + 1) {
+                    node.hiddenChildCount = node.hiddenChildCount + topic.children[i].CountSubtree();
+                }
             }
             return item;
         }
@@ -394,13 +398,13 @@ public partial class MindLayoutEngine {
         }
         string normalized = text.Replace("\r\n", "\n").Replace("\r", "\n");
         List<string> paragraphs = normalized.Split("\n");
-        for (int p = 0; p < paragraphs.Count; p = p + 1) {
+        for (int p = 0; p < paragraphs.Count && result.Count < MindLayoutEngine.MAX_WRAP_LINES; p = p + 1) {
             string para = paragraphs[p];
             if (para.Length == 0) {
                 result.Add("");
                 continue;
             }
-            if (tm.MeasureWidth(para, fontSize, bold) <= maxW) {
+            if (maxW <= 0.0 || tm.MeasureWidth(para, fontSize, bold) <= maxW) {
                 result.Add(para);
                 continue;
             }
@@ -420,11 +424,15 @@ public partial class MindLayoutEngine {
         ITextMeasurer tm,
         List<string> outLines
     ) {
+        if (maxW <= 0.0) {
+            if (outLines.Count < MindLayoutEngine.MAX_WRAP_LINES) { outLines.Add(line); }
+            return;
+        }
         int n = line.Length;
         int start = 0;
         int[] cp = new int[1];
 
-        while (start < n) {
+        while (start < n && outLines.Count < MindLayoutEngine.MAX_WRAP_LINES) {
             int i = start;
             int lastSpaceStart = -1;
             int lastSpaceEnd = -1;

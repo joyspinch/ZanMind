@@ -184,6 +184,7 @@ public class MindHistory {
 
 // 商业级高阶编辑操作集（自动记录撤销历史、维护边界/概要/联系线一致性并置 dirty）
 public partial class MindEditorOps {
+    internal const int MaxDepth = 256;
     internal static void Record(MindWorkbook wb, MindHistory? history, string selectedTopicId, string label) {
         if (history != null) {
             history.PushUndo(wb, selectedTopicId, label);
@@ -256,28 +257,43 @@ public partial class MindEditorOps {
     }
 
     internal static void CollectSubtreeIds(MindTopic node, List<string> ids) {
-        if (node == null) { return; }
+        MindEditorOps.CollectSubtreeIdsAt(node, ids, 0);
+    }
+
+    private static void CollectSubtreeIdsAt(MindTopic node, List<string> ids, int depth) {
+        if (node == null || depth > MindEditorOps.MaxDepth) { return; }
         ids.Add(node.id);
+        if (depth >= MindEditorOps.MaxDepth) { return; }
+        int nextDepth = depth + 1;
         for (int i = 0; i < node.children.Count; i = i + 1) {
-            MindEditorOps.CollectSubtreeIds(node.children[i], ids);
+            MindEditorOps.CollectSubtreeIdsAt(node.children[i], ids, nextDepth);
         }
         for (int i = 0; i < node.detachedChildren.Count; i = i + 1) {
-            MindEditorOps.CollectSubtreeIds(node.detachedChildren[i], ids);
+            MindEditorOps.CollectSubtreeIdsAt(node.detachedChildren[i], ids, nextDepth);
         }
         for (int i = 0; i < node.summaryTopics.Count; i = i + 1) {
-            MindEditorOps.CollectSubtreeIds(node.summaryTopics[i], ids);
+            MindEditorOps.CollectSubtreeIdsAt(node.summaryTopics[i], ids, nextDepth);
         }
         MindTopic? bubble = node.callout;
         if (bubble != null) {
-            MindEditorOps.CollectSubtreeIds(bubble, ids);
+            MindEditorOps.CollectSubtreeIdsAt(bubble, ids, nextDepth);
+        }
+        if (node.additionalCallouts != null) {
+            foreach (MindTopic item in node.additionalCallouts) {
+                MindEditorOps.CollectSubtreeIdsAt(item, ids, nextDepth);
+            }
         }
     }
 
     internal static void CleanupDanglingRelationships(MindSheet sheet, List<string> deletedIds) {
-        if (sheet == null || deletedIds.Count == 0) { return; }
+        if (sheet == null || deletedIds.Count == 0 || sheet.relationships.Count == 0) { return; }
+        Dict<string, bool> removed = new Dict<string, bool>();
+        for (int i = 0; i < deletedIds.Count; i = i + 1) {
+            if (deletedIds[i] != null && deletedIds[i].Length > 0) { removed[deletedIds[i]] = true; }
+        }
         for (int i = sheet.relationships.Count - 1; i >= 0; i = i - 1) {
             MindRelationship rel = sheet.relationships[i];
-            if (deletedIds.Contains(rel.end1Id) || deletedIds.Contains(rel.end2Id)) {
+            if (removed.ContainsKey(rel.end1Id) || removed.ContainsKey(rel.end2Id)) {
                 sheet.relationships.RemoveAt(i);
             }
         }

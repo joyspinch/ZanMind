@@ -1922,6 +1922,46 @@ public class MindMapTests {
             && MindAnalytics.ComputeMetricRollups(mdDeepSheet) != null
             && MindAnalytics.CollectBoardItems(mdDeepSheet, false).Count > 0,
             "MindAnalytics handles 256-level deep tree safely");
+
+        // Round 18: SetTopicImage path traversal, deep-tree model/layout cap, outline paste cap, additionalCallouts relationship cleanup
+        byte[] dummyImg = new byte[] { 0x89, 80, 78, 71 };
+        MindMapTests.Assert(!MindEditorOps.SetTopicImage(svgWb, null, svgSheet.rootTopic.id, "../escape.png", dummyImg, 10, 10)
+            && !MindEditorOps.SetTopicImage(svgWb, null, svgSheet.rootTopic.id, "a\nb.png", dummyImg, 10, 10),
+            "SetTopicImage rejects path traversal and control characters");
+
+        MindWorkbook deepWb = MindWorkbook.CreateBlank("Deep300");
+        MindSheet deepSheet = deepWb.ActiveSheet();
+        deepSheet.rootTopic.children.Clear();
+        MindTopic cur300 = deepSheet.rootTopic;
+        for (int i = 0; i < 300; i = i + 1) {
+            cur300 = cur300.AddChild("L" + Convert.ToString(i));
+        }
+        MindLayoutResult deepLayout = MindLayoutEngine.Compute(deepSheet, new ApproxTextMeasurer());
+        MindMapTests.Assert(deepSheet.rootTopic.CountSubtree() <= 257
+            && deepSheet.rootTopic.CloneDeep(false).CountSubtree() <= 257
+            && deepLayout.nodes.Count <= 257,
+            "MindTopic and MindLayoutEngine cap 300-level deep tree safely");
+
+        StringBuilder hugePaste = new StringBuilder();
+        for (int i = 0; i < 2500; i = i + 1) {
+            hugePaste.Append("- Item ");
+            hugePaste.Append(Convert.ToString(i));
+            hugePaste.Append("\n");
+        }
+        MindWorkbook pasteWb = MindWorkbook.CreateBlank("PasteCap");
+        int pasted = MindEditorOps.InsertTopicsFromOutlineText(pasteWb, null, pasteWb.ActiveSheet().rootTopic.id, hugePaste.ToString());
+        MindMapTests.Assert(pasted == 2000, "InsertTopicsFromOutlineText caps oversized paste at 2000 nodes");
+
+        MindWorkbook calloutWb = MindWorkbook.CreateBlank("CalloutRel");
+        MindSheet calloutSheet = calloutWb.ActiveSheet();
+        MindTopic host = calloutSheet.rootTopic.children[0];
+        MindTopic extraCallout = new MindTopic(MindIdGen.Next(), "ExtraCallout");
+        host.additionalCallouts = new List<MindTopic>();
+        host.additionalCallouts.Add(extraCallout);
+        MindEditorOps.AddRelationship(calloutWb, null, extraCallout.id, calloutSheet.rootTopic.children[1].id, "ExtraLink");
+        MindMapTests.Assert(calloutSheet.relationships.Count == 1, "relationship to additionalCallout created");
+        MindEditorOps.DeleteTopic(calloutWb, null, host.id);
+        MindMapTests.Assert(calloutSheet.relationships.Count == 0, "deleting host cleans up relationship to additionalCallout");
     }
 
     private static int RunTests() {
