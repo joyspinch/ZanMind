@@ -1465,7 +1465,20 @@ public class MindMapTests {
             "status.grid_shown", "status.grid_hidden", "status.png_exported", "status.png_export_failed",
             "status.relationship_added", "status.topic_moved", "status.branch_moved_up", "status.branch_moved_down",
             "status.all_expanded", "status.all_collapsed", "status.priority_updated", "status.selected_all",
-            "status.centered_root", "undo.paste_topic", "undo.toggle_bold", "undo.toggle_italic", "undo.rename_sheet"
+            "status.centered_root", "undo.paste_topic", "undo.toggle_bold", "undo.toggle_italic", "undo.rename_sheet",
+            "topic.branch_numbered", "undo.add_child", "undo.insert_branch", "undo.add_sibling", "undo.insert_parent",
+            "undo.rename_topic", "undo.edit_note", "undo.edit_href", "undo.expand_branch", "undo.collapse_branch",
+            "undo.delete_topic", "undo.delete_floating", "undo.delete_summary", "undo.move_topic", "undo.reorder_topic",
+            "undo.set_colors", "undo.batch_bold", "undo.set_shape", "undo.toggle_marker", "undo.add_label",
+            "undo.remove_label", "undo.add_boundary", "undo.add_summary", "undo.rename_summary", "undo.delete_boundary",
+            "undo.rename_boundary", "undo.resize_summary", "undo.resize_boundary", "undo.add_relationship",
+            "undo.delete_relationship", "undo.rename_relationship", "undo.set_structure", "undo.set_theme",
+            "undo.duplicate_branch", "undo.add_floating", "undo.move_floating", "undo.edit_callout", "undo.add_callout",
+            "undo.delete_callout", "undo.insert_image", "undo.remove_image", "undo.set_branch_structure",
+            "undo.set_font_size", "undo.toggle_strike", "undo.set_line_style", "undo.paste_style", "undo.batch_edit",
+            "undo.batch_delete", "undo.paste_outline", "undo.find_replace", "undo.update_task", "undo.batch_update_task",
+            "undo.move_sibling_up", "undo.move_sibling_down", "undo.collapse_all", "undo.expand_all",
+            "undo.clear_priority", "undo.set_priority"
         };
         List<string> langs = MindI18n.SupportedLanguages();
         for (int li = 0; li < langs.Count; li = li + 1) {
