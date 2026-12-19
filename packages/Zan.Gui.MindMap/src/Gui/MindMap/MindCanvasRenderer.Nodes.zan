@@ -181,7 +181,7 @@ public partial class MindCanvasRenderer {
             c.FillRect(sx, sy + sh - barH, sw, barH, branchArgb);
         } else if (node.shape == MindNodeShape.Diamond) {
             ringRad = 6;
-            MindCanvasRenderer.RenderDiamondShape(c, sx, sy, sw, sh, fillArgb, borderArgb, bw > 0 ? bw : 1);
+            MindCanvasRenderer.RenderDiamondShape(c, sx, sy, sw, sh, vy, vh, fillArgb, borderArgb, bw > 0 ? bw : 1);
         } else if (node.shape == MindNodeShape.Rect) {
             ringRad = 2;
             c.FillRect(sx, sy, sw, sh, fillArgb);
@@ -268,6 +268,7 @@ public partial class MindCanvasRenderer {
 
         // Keep content inside the node even at fractional zoom and with fallback fonts.
         c.PushClip(sx, sy, sw, sh);
+        try {
         // 节点内置标记徽章 (Markers)
         if (topic != null && topic.markers != null && topic.markers.Count > 0) {
             int mkFs = MindCanvasRenderer.ClampI(MindCanvasRenderer.RoundInt(10.0 * zoom), 8, 22);
@@ -297,7 +298,7 @@ public partial class MindCanvasRenderer {
                 int lx = MindCanvasRenderer.WorldToScreenX(node.textX, vx, st.panX, zoom);
 
                 int right = sx + sw - MindCanvasRenderer.MaxI(1, MindCanvasRenderer.RoundInt((padH * 0.45) * zoom));
-                if (topic != null && (topic.note.Length > 0 || topic.href.Length > 0)) { right = right - MindCanvasRenderer.RoundInt(18.0 * zoom); }
+                if (topic != null && ((topic.note != null && topic.note.Length > 0) || (topic.href != null && topic.href.Length > 0))) { right = right - MindCanvasRenderer.RoundInt(18.0 * zoom); }
                 for (int li = 0; li < lineCount; li = li + 1) {
                     string line = node.wrappedLines[li];
                     if (line == null || line.Length == 0) { continue; }
@@ -373,7 +374,9 @@ public partial class MindCanvasRenderer {
             }
         }
 
-        c.PopClip();
+        } finally {
+            c.PopClip();
+        }
 
         // 任务自动 Rollup 与数值公式汇总微徽章（悬浮于父节点右上沿，HiDPI 清晰缩放 + 外描边分离）
         if (st.showRollupBadges && !isSpotDimmed && zoom >= 0.45 && topic != null) {
@@ -456,12 +459,17 @@ public partial class MindCanvasRenderer {
         }
     }
 
+    private static List<int> s_diamondXs = new List<int>();
+    private static List<int> s_diamondYs = new List<int>();
+
     private static void RenderDiamondShape(
         Canvas c,
         int sx,
         int sy,
         int sw,
         int sh,
+        int vy,
+        int vh,
         int fillArgb,
         int borderArgb,
         int bw
@@ -471,15 +479,22 @@ public partial class MindCanvasRenderer {
         int halfW = sw / 2;
         int halfH = sh / 2;
         if (halfW > 0 && halfH > 0) {
-            for (int dy = 0 - halfH; dy <= halfH; dy = dy + 1) {
-                int spanW = (halfW * (halfH - (dy < 0 ? (0 - dy) : dy))) / halfH;
+            int dyMin = 0 - halfH;
+            int dyMax = halfH;
+            if (midY + dyMin < vy) { dyMin = vy - midY; }
+            if (midY + dyMax > vy + vh) { dyMax = vy + vh - midY; }
+            for (int dy = dyMin; dy <= dyMax; dy = dy + 1) {
+                int absDy = dy < 0 ? (0 - dy) : dy;
+                int spanW = (int)((long)halfW * (long)(halfH - absDy) / (long)halfH);
                 if (spanW > 0) {
                     c.FillRect(midX - spanW, midY + dy, spanW * 2, 1, fillArgb);
                 }
             }
         }
-        List<int> xs = new List<int>();
-        List<int> ys = new List<int>();
+        List<int> xs = MindCanvasRenderer.s_diamondXs;
+        List<int> ys = MindCanvasRenderer.s_diamondYs;
+        xs.Clear();
+        ys.Clear();
         xs.Add(midX * 256);         ys.Add(sy * 256);
         xs.Add((sx + sw) * 256);    ys.Add(midY * 256);
         xs.Add(midX * 256);         ys.Add((sy + sh) * 256);

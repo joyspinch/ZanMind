@@ -9,6 +9,17 @@ namespace Gui.MindMap;
 
 // 格式检查器布局测量、热区重建与矢量绘制
 public partial class MindInspector : Control {
+    private static MindStyle s_defaultStyle = new MindStyle();
+    private static List<string> s_swatches = new List<string>{
+        "#2563EB", "#059669", "#EA580C", "#7C3AED", "#DC2626", "#0891B2",
+        "#F59E0B", "#DB2777", "#4F46E5", "#15803D", "#334155", "#FEF3C7"
+    };
+    private static List<string> s_markers = new List<string>{
+        "priority-1", "priority-2", "priority-3", "priority-4", "priority-5",
+        "task-0", "task-25", "task-50", "task-75", "task-done",
+        "star-yellow", "flag-red", "symbol-warn", "symbol-question"
+    };
+
     private void LayoutOrPaint(App app, Canvas? c, bool paint) {
         if (this.bw <= 0 || this.bh <= 0) {
             if (this.labelInput != null) { this.labelInput.Visible = false; }
@@ -53,7 +64,7 @@ public partial class MindInspector : Control {
         }
 
         // 先根据上一帧或估算修正 scrollY 上界，绘制时先计算真实总高
-        this.hits = new List<InspectorHit>();
+        if (this.hits == null) { this.hits = new List<InspectorHit>(); } else { this.hits.Clear(); }
 
         int labelInX = innerX; int labelInY = -10000; int labelInW = innerW; int labelInH = 0;
         int noteInX = innerX; int noteInY = -10000; int noteInW = innerW; int noteInH = 0;
@@ -213,7 +224,7 @@ public partial class MindInspector : Control {
                 }
                 curY = curY + emptyH + gap12;
             } else {
-                MindStyle st = topic.style != null ? topic.style : new MindStyle();
+                MindStyle st = topic.style != null ? topic.style : MindInspector.s_defaultStyle;
 
                 // 子分支混合结构覆盖（仅对非根节点显示）
                 if (sheet != null && sheet.rootTopic != null && topic.id != sheet.rootTopic.id) {
@@ -397,10 +408,7 @@ public partial class MindInspector : Control {
                 curY = curY + btnH + gap8;
 
                 // 12 个精选商业填充色板（两行 6 列）
-                List<string> swatches = new List<string>{
-                    "#2563EB", "#059669", "#EA580C", "#7C3AED", "#DC2626", "#0891B2",
-                    "#F59E0B", "#DB2777", "#4F46E5", "#15803D", "#334155", "#FEF3C7"
-                };
+                List<string> swatches = MindInspector.s_swatches;
                 int swSize = this.Sc(app, 22);
                 int swCols = 6;
                 int swStep = (innerW - swSize) / (swCols - 1);
@@ -445,11 +453,7 @@ public partial class MindInspector : Control {
                 }
                 curY = curY + this.Sc(app, 20);
 
-                List<string> markers = new List<string>{
-                    "priority-1", "priority-2", "priority-3", "priority-4", "priority-5",
-                    "task-0", "task-25", "task-50", "task-75", "task-done",
-                    "star-yellow", "flag-red", "symbol-warn", "symbol-question"
-                };
+                List<string> markers = MindInspector.s_markers;
                 int mkSize = this.Sc(app, 22);
                 int mkGap = this.Sc(app, 5);
                 int mkCols = (innerW + mkGap) / (mkSize + mkGap);
