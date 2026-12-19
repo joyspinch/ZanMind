@@ -989,6 +989,7 @@ public class MindMapTests {
             MindLayoutResult res = MindLayoutEngine.Compute(sheet, meas);
             MindMapTests.Assert(res.nodes.Count >= 16, "layout nodes count for " + MindEnumCodec.StructureDisplayName(st));
             MindMapTests.Assert(res.edges.Count >= 15, "layout edges count for " + MindEnumCodec.StructureDisplayName(st));
+            MindMapTests.Assert(res.nodes[0].fillArgb != 0 && res.nodes[0].textArgb != 0 && res.nodes[0].branchArgb != 0 && res.edges[0].colorArgb != 0, "layout pre-parses ARGB colors for " + MindEnumCodec.StructureDisplayName(st));
 
             MindMapTests.CheckConnectors(res, MindEnumCodec.StructureDisplayName(st));
             if (st == MindStructure.FishboneLeftHeaded) {
