@@ -1444,7 +1444,27 @@ public class MindMapTests {
         List<string> canvasKeys = new List<string> {
             "canvas.edit_placeholder", "drag.move_topic", "drag.as_child", "drag.insert_above", "drag.insert_below",
             "badge.note_edit", "badge.internal_link", "badge.hyperlink_open",
-            "ctx.cycle_task", "ctx.move_up", "ctx.move_down", "ctx.create_relationship", "ctx.expand_all", "ctx.collapse_all"
+            "ctx.cycle_task", "ctx.move_up", "ctx.move_down", "ctx.create_relationship", "ctx.expand_all", "ctx.collapse_all",
+            "status.sheet_prefix", "status.editing_topic", "status.topic_updated", "status.edit_cancelled",
+            "status.link_mode", "status.link_cancelled", "status.child_added", "status.branch_inserted",
+            "status.sibling_added", "status.root_no_parent", "status.parent_inserted", "status.deleted_multi",
+            "status.root_no_delete", "status.topic_fallback", "status.deleted_topic", "status.deleted_topic_toast",
+            "status.branch_folded", "status.branch_expanded", "status.nothing_to_undo", "status.undone_fmt",
+            "status.undone", "status.nothing_to_redo", "status.redone_fmt", "status.redone",
+            "status.copied_topic", "status.root_no_cut", "status.cut_topic", "status.clipboard_empty",
+            "status.pasted_topic", "status.root_no_duplicate", "status.duplicated_branch",
+            "status.structure_set", "status.theme_set", "status.batch_shape_updated", "status.shape_updated",
+            "status.batch_fill_updated", "status.fill_updated", "status.batch_text_color_updated", "status.text_color_updated",
+            "status.annotation_deleted", "status.annotation_renamed", "status.relationship_deleted", "status.relationship_renamed",
+            "status.annotation_range_updated", "status.batch_bold_updated", "status.batch_bold_on", "status.batch_bold_off",
+            "status.bold_on", "status.bold_off", "status.batch_italic_on", "status.batch_italic_off",
+            "status.italic_on", "status.italic_off", "status.batch_marker_updated", "status.marker_updated",
+            "status.label_added", "status.label_removed", "status.note_updated", "status.href_updated",
+            "status.boundary_added", "status.summary_added", "status.minimap_shown", "status.minimap_hidden",
+            "status.grid_shown", "status.grid_hidden", "status.png_exported", "status.png_export_failed",
+            "status.relationship_added", "status.topic_moved", "status.branch_moved_up", "status.branch_moved_down",
+            "status.all_expanded", "status.all_collapsed", "status.priority_updated", "status.selected_all",
+            "status.centered_root", "undo.paste_topic", "undo.toggle_bold", "undo.toggle_italic", "undo.rename_sheet"
         };
         List<string> langs = MindI18n.SupportedLanguages();
         for (int li = 0; li < langs.Count; li = li + 1) {

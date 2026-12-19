@@ -242,7 +242,7 @@ public partial class MindCanvas {
         MindWorkbook wb = this.Workbook();
         if (wb == null) { return false; }
         if (newTitle == null || newTitle.Length == 0 || wb.ActiveSheet().title == newTitle) { return false; }
-        this.history.PushUndo(wb, this.selectedTopicId, "重命名画布");
+        this.history.PushUndo(wb, this.selectedTopicId, MindI18n.T("undo.rename_sheet"));
         MindEditorOps.RenameSheet(wb, wb.activeSheetIndex, newTitle);
         this.dirty = true;
         this.DocumentChanged.Raise(this);
@@ -413,7 +413,7 @@ public partial class MindCanvas {
         string selId = this.EnsureSelectionOrRoot();
         if (selId.Length == 0) { return; }
         if (MindEditorOps.ReorderSibling(this.Workbook(), this.history, selId, delta)) {
-            this.AfterDocumentMutation(selId, true, delta < 0 ? "已上移分支" : "已下移分支");
+            this.AfterDocumentMutation(selId, true, delta < 0 ? MindI18n.T("status.branch_moved_up") : MindI18n.T("status.branch_moved_down"));
         }
     }
 
@@ -421,8 +421,8 @@ public partial class MindCanvas {
         this.CommitEditIfActive();
         string selId = this.EnsureSelectionOrRoot();
         if (MindEditorOps.SetFoldAll(this.Workbook(), this.history, selId, false)) {
-            this.AfterDocumentMutation(selId, false, "已展开全部分支");
-            this.EmitFeedback("info", "已展开全部分支");
+            this.AfterDocumentMutation(selId, false, MindI18n.T("status.all_expanded"));
+            this.EmitFeedback("info", MindI18n.T("status.all_expanded"));
         }
     }
 
@@ -431,8 +431,8 @@ public partial class MindCanvas {
         MindSheet sheet = this.ActiveSheet();
         string rootId = (sheet != null && sheet.rootTopic != null) ? sheet.rootTopic.id : this.selectedTopicId;
         if (MindEditorOps.SetFoldAll(this.Workbook(), this.history, rootId, true)) {
-            this.AfterDocumentMutation(rootId, true, "已折叠全部分支");
-            this.EmitFeedback("info", "已折叠全部分支");
+            this.AfterDocumentMutation(rootId, true, MindI18n.T("status.all_collapsed"));
+            this.EmitFeedback("info", MindI18n.T("status.all_collapsed"));
         }
     }
 
@@ -442,7 +442,7 @@ public partial class MindCanvas {
         if (selId.Length == 0) { return; }
         List<string> ids = this.SelectedTopicIds();
         if (MindEditorOps.SetTopicsPriority(this.Workbook(), this.history, selId, ids, level)) {
-            this.AfterDocumentMutation(selId, false, "已更新优先级 P" + Convert.ToString(level));
+            this.AfterDocumentMutation(selId, false, MindI18n.TFmt("status.priority_updated", Convert.ToString(level)));
         }
     }
 
@@ -467,7 +467,7 @@ public partial class MindCanvas {
             this.selectedTopicId = firstId;
             this.renderState.selectedTopicId = firstId;
             this.SelectionChanged.Raise(this);
-            this.SetStatus("已全选 " + Convert.ToString(count) + " 个主题");
+            this.SetStatus(MindI18n.TFmt("status.selected_all", Convert.ToString(count)));
             this.RequestRedraw();
         }
     }
@@ -476,7 +476,7 @@ public partial class MindCanvas {
         MindSheet sheet = this.ActiveSheet();
         if (sheet == null || sheet.rootTopic == null) { return; }
         this.SelectTopic(sheet.rootTopic.id, true);
-        this.SetStatus("已定位到中心主题");
+        this.SetStatus(MindI18n.T("status.centered_root"));
     }
 
     internal void ShowZoomHud(string label) {

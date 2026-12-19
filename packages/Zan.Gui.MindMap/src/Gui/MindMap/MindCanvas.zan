@@ -393,7 +393,7 @@ public partial class MindCanvas : Control {
 
         MindSheet active = this.ActiveSheet();
         string sheetTitle = active != null ? active.title : "";
-        this.SetStatus("画布：" + sheetTitle);
+        this.SetStatus(MindI18n.TFmt("status.sheet_prefix", sheetTitle));
         this.DocumentChanged.Raise(this);
         this.SelectionChanged.Raise(this);
         this.ViewportChanged.Raise(this);
@@ -607,7 +607,7 @@ public partial class MindCanvas : Control {
         this.ArrangeInlineEdit();
         this.inlineEdit.Focus();
 
-        this.SetStatus("正在编辑主题（Enter 确认 · Tab 续建子主题 · Esc 取消）");
+        this.SetStatus(MindI18n.T("status.editing_topic"));
         this.RequestRedraw();
     }
 
@@ -641,7 +641,7 @@ public partial class MindCanvas : Control {
                 this.dirty = true;
                 this.RecomputeLayoutInternal();
                 this.DocumentChanged.Raise(this);
-                this.SetStatus("已更新主题：" + trimmed);
+                this.SetStatus(MindI18n.TFmt("status.topic_updated", trimmed));
                 this.RequestRedraw();
                 return;
             }
@@ -664,7 +664,7 @@ public partial class MindCanvas : Control {
             this.Focus(app);
         }
 
-        this.SetStatus("已取消编辑");
+        this.SetStatus(MindI18n.T("status.edit_cancelled"));
         this.RequestRedraw();
     }
 
@@ -686,7 +686,7 @@ public partial class MindCanvas : Control {
             }
         }
 
-        this.SetStatus("连线模式：点击目标主题创建联系（Esc 取消）");
+        this.SetStatus(MindI18n.T("status.link_mode"));
         this.RequestRedraw();
     }
 
@@ -696,7 +696,7 @@ public partial class MindCanvas : Control {
         this.linkSourceId = "";
         this.renderState.linkMode = false;
         this.renderState.linkSourceId = "";
-        this.SetStatus("已取消连线");
+        this.SetStatus(MindI18n.T("status.link_cancelled"));
         this.RequestRedraw();
     }
 
@@ -712,7 +712,7 @@ public partial class MindCanvas : Control {
         string childId = MindEditorOps.AddChildTopic(this.Workbook(), this.history, parentId, MindI18n.T("topic.branch_default"));
         if (childId.Length == 0) { return; }
 
-        this.AfterDocumentMutation(childId, true, "已添加子主题");
+        this.AfterDocumentMutation(childId, true, MindI18n.T("status.child_added"));
         this.BeginInlineEdit(childId);
     }
 
@@ -737,7 +737,7 @@ public partial class MindCanvas : Control {
         if (this.IsEditing()) { return false; }
         if (!MindEditorOps.InsertBranch(this.Workbook(), this.history, parentId, branch)) { return false; }
         this.CancelLinkMode();
-        this.AfterDocumentMutation(parentId, true, "已插入分支");
+        this.AfterDocumentMutation(parentId, true, MindI18n.T("status.branch_inserted"));
         return true;
     }
 
@@ -751,7 +751,7 @@ public partial class MindCanvas : Control {
         string sibId = MindEditorOps.AddSiblingTopic(this.Workbook(), this.history, selId, MindI18n.T("topic.branch_default"));
         if (sibId.Length == 0) { return; }
 
-        this.AfterDocumentMutation(sibId, true, "已添加同级主题");
+        this.AfterDocumentMutation(sibId, true, MindI18n.T("status.sibling_added"));
         this.BeginInlineEdit(sibId);
     }
 
@@ -764,14 +764,14 @@ public partial class MindCanvas : Control {
 
         MindSheet sheet = this.ActiveSheet();
         if (sheet != null && sheet.rootTopic != null && selId == sheet.rootTopic.id) {
-            this.SetStatus("中心主题无法插入父主题");
+            this.SetStatus(MindI18n.T("status.root_no_parent"));
             return;
         }
 
         string newId = MindEditorOps.InsertParentTopic(this.Workbook(), this.history, selId, MindI18n.T("topic.parent_default"));
         if (newId.Length == 0) { return; }
 
-        this.AfterDocumentMutation(newId, true, "已插入父主题");
+        this.AfterDocumentMutation(newId, true, MindI18n.T("status.parent_inserted"));
         this.BeginInlineEdit(newId);
     }
 
@@ -792,7 +792,7 @@ public partial class MindCanvas : Control {
             string nextMulti = MindEditorOps.DeleteTopics(this.Workbook(), this.history, this.selectedTopicId, multi);
             if (nextMulti.Length > 0) {
                 this.renderState.additionalSelection.Clear();
-                string msg = "已删除 " + Convert.ToString(multi.Count) + " 个主题";
+                string msg = MindI18n.TFmt("status.deleted_multi", Convert.ToString(multi.Count));
                 this.AfterDocumentMutation(nextMulti, false, msg);
                 this.EmitFeedback("undo", msg);
             }
@@ -801,18 +801,18 @@ public partial class MindCanvas : Control {
 
         string selId = this.EnsureSelectionOrRoot();
         if (selId.Length == 0 || selId == sheet.rootTopic.id) {
-            this.SetStatus("中心主题不可删除");
-            this.EmitFeedback("warning", "中心主题不可删除");
+            this.SetStatus(MindI18n.T("status.root_no_delete"));
+            this.EmitFeedback("warning", MindI18n.T("status.root_no_delete"));
             return;
         }
 
         MindTopic? doomed = sheet.FindTopic(selId);
-        string doomedName = (doomed != null && doomed.title != null && doomed.title.Length > 0) ? doomed.title : "主题";
+        string doomedName = (doomed != null && doomed.title != null && doomed.title.Length > 0) ? doomed.title : MindI18n.T("status.topic_fallback");
         string nextId = MindEditorOps.DeleteTopic(this.Workbook(), this.history, selId);
         if (nextId.Length == 0) { return; }
 
-        this.AfterDocumentMutation(nextId, false, "已删除主题：" + doomedName);
-        this.EmitFeedback("undo", "已删除「" + doomedName + "」");
+        this.AfterDocumentMutation(nextId, false, MindI18n.TFmt("status.deleted_topic", doomedName));
+        this.EmitFeedback("undo", MindI18n.TFmt("status.deleted_topic_toast", doomedName));
     }
 
     public void ToggleFoldSelected() {
@@ -837,14 +837,14 @@ public partial class MindCanvas : Control {
             nextSel = topicId;
         }
 
-        this.AfterDocumentMutation(nextSel, false, foldedTopic != null && foldedTopic.folded ? "已折叠分支" : "已展开分支");
+        this.AfterDocumentMutation(nextSel, false, foldedTopic != null && foldedTopic.folded ? MindI18n.T("status.branch_folded") : MindI18n.T("status.branch_expanded"));
     }
 
     public void Undo() {
         this.CancelInlineEdit();
         this.CancelLinkMode();
         if (!this.history.CanUndo()) {
-            this.SetStatus("没有可撤销的操作");
+            this.SetStatus(MindI18n.T("status.nothing_to_undo"));
             return;
         }
 
@@ -855,7 +855,7 @@ public partial class MindCanvas : Control {
             nextSel = sheet.rootTopic != null ? sheet.rootTopic.id : "";
         }
 
-        string msg = actionLbl != null && actionLbl.Length > 0 ? ("已撤销：" + actionLbl) : "已撤销";
+        string msg = actionLbl != null && actionLbl.Length > 0 ? MindI18n.TFmt("status.undone_fmt", actionLbl) : MindI18n.T("status.undone");
         this.AfterDocumentMutation(nextSel, false, msg);
         this.EmitFeedback("info", msg);
     }
@@ -864,7 +864,7 @@ public partial class MindCanvas : Control {
         this.CancelInlineEdit();
         this.CancelLinkMode();
         if (!this.history.CanRedo()) {
-            this.SetStatus("没有可重做的操作");
+            this.SetStatus(MindI18n.T("status.nothing_to_redo"));
             return;
         }
 
@@ -875,7 +875,7 @@ public partial class MindCanvas : Control {
             nextSel = sheet.rootTopic != null ? sheet.rootTopic.id : "";
         }
 
-        string msg = actionLbl != null && actionLbl.Length > 0 ? ("已重做：" + actionLbl) : "已重做";
+        string msg = actionLbl != null && actionLbl.Length > 0 ? MindI18n.TFmt("status.redone_fmt", actionLbl) : MindI18n.T("status.redone");
         this.AfterDocumentMutation(nextSel, false, msg);
         this.EmitFeedback("info", msg);
     }
@@ -888,7 +888,7 @@ public partial class MindCanvas : Control {
         this.clipboardTopic = t.CloneDeep(true);
         string title = t.title != null ? t.title : "";
         Clipboard.SetText(title);
-        string msg = "已复制主题：" + title;
+        string msg = MindI18n.TFmt("status.copied_topic", title);
         this.SetStatus(msg);
         this.EmitFeedback("info", msg);
     }
@@ -901,8 +901,8 @@ public partial class MindCanvas : Control {
         MindTopic? t = this.SelectedTopic();
         if (t == null || sheet == null || sheet.rootTopic == null) { return; }
         if (t.id == sheet.rootTopic.id) {
-            this.SetStatus("中心主题不可剪切");
-            this.EmitFeedback("warning", "中心主题不可剪切");
+            this.SetStatus(MindI18n.T("status.root_no_cut"));
+            this.EmitFeedback("warning", MindI18n.T("status.root_no_cut"));
             return;
         }
 
@@ -911,7 +911,7 @@ public partial class MindCanvas : Control {
         Clipboard.SetText(title);
 
         string nextId = MindEditorOps.DeleteTopic(this.Workbook(), this.history, t.id);
-        string msg = "已剪切主题：" + title;
+        string msg = MindI18n.TFmt("status.cut_topic", title);
         this.AfterDocumentMutation(nextId, false, msg);
         this.EmitFeedback("undo", msg);
     }
@@ -940,7 +940,7 @@ public partial class MindCanvas : Control {
         }
         if (toInsert == null) {
             if (trimmedSys.Length == 0) {
-                this.SetStatus("剪贴板为空");
+                this.SetStatus(MindI18n.T("status.clipboard_empty"));
                 return;
             }
             int pasted = MindEditorOps.InsertTopicsFromOutlineText(this.Workbook(), this.history, parent.id, sysText);
@@ -951,10 +951,10 @@ public partial class MindCanvas : Control {
             return;
         }
 
-        this.history.PushUndo(this.Workbook(), parent.id, "粘贴主题");
+        this.history.PushUndo(this.Workbook(), parent.id, MindI18n.T("undo.paste_topic"));
         parent.folded = false;
         parent.children.Add(toInsert);
-        this.AfterDocumentMutation(toInsert.id, true, "已粘贴主题");
+        this.AfterDocumentMutation(toInsert.id, true, MindI18n.T("status.pasted_topic"));
     }
 
     public void DuplicateSelected() {
@@ -966,11 +966,11 @@ public partial class MindCanvas : Control {
 
         string dupId = MindEditorOps.DuplicateSubtree(this.Workbook(), this.history, selId);
         if (dupId.Length == 0) {
-            this.SetStatus("中心主题不可复制副本");
+            this.SetStatus(MindI18n.T("status.root_no_duplicate"));
             return;
         }
 
-        this.AfterDocumentMutation(dupId, true, "已创建分支副本");
+        this.AfterDocumentMutation(dupId, true, MindI18n.T("status.duplicated_branch"));
     }
 
     public void SetSheetStructure(int structure) {
@@ -985,7 +985,7 @@ public partial class MindCanvas : Control {
         else if (structure == 6) { st = MindStructure.FishboneLeftHeaded; }
 
         if (MindEditorOps.SetSheetStructure(this.Workbook(), this.history, st)) {
-            this.AfterDocumentMutation(this.selectedTopicId, false, "结构：" + MindEnumCodec.StructureDisplayName(st));
+            this.AfterDocumentMutation(this.selectedTopicId, false, MindI18n.TFmt("status.structure_set", MindEnumCodec.StructureDisplayName(st)));
             this.ApplyFitToView();
             this.ViewportChanged.Raise(this);
             this.RequestRedraw();
@@ -996,7 +996,7 @@ public partial class MindCanvas : Control {
         this.CommitEditIfActive();
         if (MindEditorOps.SetSheetTheme(this.Workbook(), this.history, themeId)) {
             MindTheme t = MindTheme.ById(themeId);
-            this.AfterDocumentMutation(this.selectedTopicId, false, "主题：" + t.name);
+            this.AfterDocumentMutation(this.selectedTopicId, false, MindI18n.TFmt("status.theme_set", t.DisplayName()));
         }
     }
 
@@ -1008,7 +1008,7 @@ public partial class MindCanvas : Control {
         List<string> multi = this.SelectedTopicIds();
         if (multi.Count > 1) {
             if (MindEditorOps.BatchUpdateTopics(this.Workbook(), this.history, selId, multi, 0, 0, 0, 0, shape, null, null, null, null)) {
-                this.AfterDocumentMutation(selId, false, "已批量更新节点形状");
+                this.AfterDocumentMutation(selId, false, MindI18n.T("status.batch_shape_updated"));
             }
             return;
         }
@@ -1021,7 +1021,7 @@ public partial class MindCanvas : Control {
         else if (shape == 5) { sh = MindNodeShape.Diamond; }
 
         if (MindEditorOps.SetTopicShape(this.Workbook(), this.history, selId, sh)) {
-            this.AfterDocumentMutation(selId, false, "已更新节点形状");
+            this.AfterDocumentMutation(selId, false, MindI18n.T("status.shape_updated"));
         }
     }
 
@@ -1034,12 +1034,12 @@ public partial class MindCanvas : Control {
         List<string> multi = this.SelectedTopicIds();
         if (multi.Count > 1) {
             if (MindEditorOps.BatchUpdateTopics(this.Workbook(), this.history, selId, multi, 0, 0, 0, 0, -1, col, null, null, null)) {
-                this.AfterDocumentMutation(selId, false, "已批量更新填充色");
+                this.AfterDocumentMutation(selId, false, MindI18n.T("status.batch_fill_updated"));
             }
             return;
         }
         if (MindEditorOps.SetTopicStyleColors(this.Workbook(), this.history, selId, col, null, null)) {
-            this.AfterDocumentMutation(selId, false, "已更新节点填充色");
+            this.AfterDocumentMutation(selId, false, MindI18n.T("status.fill_updated"));
         }
     }
 
@@ -1052,40 +1052,40 @@ public partial class MindCanvas : Control {
         List<string> multi = this.SelectedTopicIds();
         if (multi.Count > 1) {
             if (MindEditorOps.BatchUpdateTopics(this.Workbook(), this.history, selId, multi, 0, 0, 0, 0, -1, null, col, null, null)) {
-                this.AfterDocumentMutation(selId, false, "已批量更新文字颜色");
+                this.AfterDocumentMutation(selId, false, MindI18n.T("status.batch_text_color_updated"));
             }
             return;
         }
         if (MindEditorOps.SetTopicStyleColors(this.Workbook(), this.history, selId, null, col, null)) {
-            this.AfterDocumentMutation(selId, false, "已更新文字颜色");
+            this.AfterDocumentMutation(selId, false, MindI18n.T("status.text_color_updated"));
         }
     }
 
     public bool EditBranchAnnotation(string ownerId, string id, bool summary, string? title) {
         if (this.IsEditing()) { return false; }
         if (!MindEditorOps.EditBranchAnnotation(this.Workbook(), this.history, ownerId, id, summary, title)) { return false; }
-        this.AfterDocumentMutation(this.selectedTopicId, false, title == null ? "已删除注释对象" : "已修改注释标题");
+        this.AfterDocumentMutation(this.selectedTopicId, false, title == null ? MindI18n.T("status.annotation_deleted") : MindI18n.T("status.annotation_renamed"));
         return true;
     }
 
     public bool EditRelationship(string id, string? title) {
         if (this.IsEditing()) { return false; }
         if (!MindEditorOps.EditRelationship(this.Workbook(), this.history, this.selectedTopicId, id, title)) { return false; }
-        this.AfterDocumentMutation(this.selectedTopicId, false, title == null ? "已删除联系线" : "已修改联系线标题");
+        this.AfterDocumentMutation(this.selectedTopicId, false, title == null ? MindI18n.T("status.relationship_deleted") : MindI18n.T("status.relationship_renamed"));
         return true;
     }
 
     public bool SetBranchAnnotationRange(string ownerId, string id, bool summary, List<string> topicIds) {
         this.CommitEditIfActive();
         if (!MindEditorOps.SetBranchAnnotationRange(this.Workbook(), this.history, ownerId, id, summary, topicIds)) { return false; }
-        this.AfterDocumentMutation(this.selectedTopicId, false, "已调整注释范围");
+        this.AfterDocumentMutation(this.selectedTopicId, false, MindI18n.T("status.annotation_range_updated"));
         return true;
     }
 
     public bool SetTopicsBold(List<string> ids, bool bold) {
         if (this.IsEditing()) { return false; }
         if (!MindEditorOps.SetTopicsBold(this.Workbook(), this.history, this.selectedTopicId, ids, bold)) { return false; }
-        this.AfterDocumentMutation(this.selectedTopicId, false, "已设置选中主题的粗体样式");
+        this.AfterDocumentMutation(this.selectedTopicId, false, MindI18n.T("status.batch_bold_updated"));
         return true;
     }
 
@@ -1098,15 +1098,15 @@ public partial class MindCanvas : Control {
         List<string> multi = this.SelectedTopicIds();
         if (multi.Count > 1) {
             if (MindEditorOps.BatchUpdateTopics(this.Workbook(), this.history, t.id, multi, next ? 1 : 2, 0, 0, 0, -1, null, null, null, null)) {
-                this.AfterDocumentMutation(t.id, false, next ? "已批量加粗" : "已批量取消加粗");
+                this.AfterDocumentMutation(t.id, false, next ? MindI18n.T("status.batch_bold_on") : MindI18n.T("status.batch_bold_off"));
             }
             return;
         }
 
-        this.history.PushUndo(this.Workbook(), t.id, "切换加粗");
+        this.history.PushUndo(this.Workbook(), t.id, MindI18n.T("undo.toggle_bold"));
         if (t.style == null) { t.style = new MindStyle(); }
         t.style.fontBold = next;
-        this.AfterDocumentMutation(t.id, false, t.style.fontBold ? "已加粗" : "已取消加粗");
+        this.AfterDocumentMutation(t.id, false, t.style.fontBold ? MindI18n.T("status.bold_on") : MindI18n.T("status.bold_off"));
     }
 
     public void ToggleSelectedItalic() {
@@ -1118,15 +1118,15 @@ public partial class MindCanvas : Control {
         List<string> multi = this.SelectedTopicIds();
         if (multi.Count > 1) {
             if (MindEditorOps.BatchUpdateTopics(this.Workbook(), this.history, t.id, multi, 0, next ? 1 : 2, 0, 0, -1, null, null, null, null)) {
-                this.AfterDocumentMutation(t.id, false, next ? "已批量斜体" : "已批量取消斜体");
+                this.AfterDocumentMutation(t.id, false, next ? MindI18n.T("status.batch_italic_on") : MindI18n.T("status.batch_italic_off"));
             }
             return;
         }
 
-        this.history.PushUndo(this.Workbook(), t.id, "切换斜体");
+        this.history.PushUndo(this.Workbook(), t.id, MindI18n.T("undo.toggle_italic"));
         if (t.style == null) { t.style = new MindStyle(); }
         t.style.fontItalic = next;
-        this.AfterDocumentMutation(t.id, false, t.style.fontItalic ? "已斜体" : "已取消斜体");
+        this.AfterDocumentMutation(t.id, false, t.style.fontItalic ? MindI18n.T("status.italic_on") : MindI18n.T("status.italic_off"));
     }
 
     public void ToggleSelectedMarker(string markerId) {
@@ -1137,13 +1137,13 @@ public partial class MindCanvas : Control {
         List<string> multi = this.SelectedTopicIds();
         if (multi.Count > 1) {
             if (MindEditorOps.BatchUpdateTopics(this.Workbook(), this.history, selId, multi, 0, 0, 0, 0, -1, null, null, null, markerId)) {
-                this.AfterDocumentMutation(selId, false, "已批量更新标记图标");
+                this.AfterDocumentMutation(selId, false, MindI18n.T("status.batch_marker_updated"));
             }
             return;
         }
 
         if (MindEditorOps.ToggleMarker(this.Workbook(), this.history, selId, markerId)) {
-            this.AfterDocumentMutation(selId, false, "已更新标记图标");
+            this.AfterDocumentMutation(selId, false, MindI18n.T("status.marker_updated"));
         }
     }
 
@@ -1153,7 +1153,7 @@ public partial class MindCanvas : Control {
         if (selId.Length == 0) { return; }
 
         if (MindEditorOps.AddLabel(this.Workbook(), this.history, selId, label)) {
-            this.AfterDocumentMutation(selId, false, "已添加标签：" + label);
+            this.AfterDocumentMutation(selId, false, MindI18n.TFmt("status.label_added", label));
         }
     }
 
@@ -1163,7 +1163,7 @@ public partial class MindCanvas : Control {
         if (selId.Length == 0) { return; }
 
         if (MindEditorOps.RemoveLabel(this.Workbook(), this.history, selId, label)) {
-            this.AfterDocumentMutation(selId, false, "已移除标签：" + label);
+            this.AfterDocumentMutation(selId, false, MindI18n.TFmt("status.label_removed", label));
         }
     }
 
@@ -1173,7 +1173,7 @@ public partial class MindCanvas : Control {
         if (selId.Length == 0) { return; }
 
         if (MindEditorOps.SetTopicNote(this.Workbook(), this.history, selId, note)) {
-            this.AfterDocumentMutation(selId, false, "已更新备注");
+            this.AfterDocumentMutation(selId, false, MindI18n.T("status.note_updated"));
         }
     }
 
@@ -1183,7 +1183,7 @@ public partial class MindCanvas : Control {
         if (selId.Length == 0) { return; }
 
         if (MindEditorOps.SetTopicHref(this.Workbook(), this.history, selId, href)) {
-            this.AfterDocumentMutation(selId, false, "已更新超链接");
+            this.AfterDocumentMutation(selId, false, MindI18n.T("status.href_updated"));
         }
     }
 
@@ -1194,7 +1194,7 @@ public partial class MindCanvas : Control {
 
         string bid = MindEditorOps.AddBoundaryForTopic(this.Workbook(), this.history, selId, MindI18n.T("topic.boundary_default"));
         if (bid.Length > 0) {
-            this.AfterDocumentMutation(selId, false, "已添加外框分组");
+            this.AfterDocumentMutation(selId, false, MindI18n.T("status.boundary_added"));
         }
     }
 
@@ -1205,7 +1205,7 @@ public partial class MindCanvas : Control {
 
         string sid = MindEditorOps.AddSummaryForTopic(this.Workbook(), this.history, selId, MindI18n.T("topic.summary_default"));
         if (sid.Length > 0) {
-            this.AfterDocumentMutation(selId, false, "已添加分支概要");
+            this.AfterDocumentMutation(selId, false, MindI18n.T("status.summary_added"));
         }
     }
 
@@ -1239,7 +1239,7 @@ public partial class MindCanvas : Control {
     public void ToggleMinimap() {
         this.showMinimap = !this.showMinimap;
         this.renderState.showMinimap = this.showMinimap;
-        this.SetStatus(this.showMinimap ? "已显示迷你导航图" : "已隐藏迷你导航图");
+        this.SetStatus(this.showMinimap ? MindI18n.T("status.minimap_shown") : MindI18n.T("status.minimap_hidden"));
         this.ViewportChanged.Raise(this);
         this.RequestRedraw();
     }
@@ -1247,7 +1247,7 @@ public partial class MindCanvas : Control {
     public void ToggleGrid() {
         this.showGrid = !this.showGrid;
         this.renderState.showGrid = this.showGrid;
-        this.SetStatus(this.showGrid ? "已显示点阵网格" : "已隐藏点阵网格");
+        this.SetStatus(this.showGrid ? MindI18n.T("status.grid_shown") : MindI18n.T("status.grid_hidden"));
         this.ViewportChanged.Raise(this);
         this.RequestRedraw();
     }
@@ -1411,7 +1411,7 @@ public partial class MindCanvas : Control {
         this.CommitEditIfActive();
         MindSheet sheet = this.ActiveSheet();
         bool ok = MindPngExporter.ExportSheetToPngWithWorkbook(sheet, this.layout, this.Workbook(), path, scale);
-        this.SetStatus(ok ? ("已导出 PNG：" + path) : "导出 PNG 失败");
+        this.SetStatus(ok ? MindI18n.TFmt("status.png_exported", path) : MindI18n.T("status.png_export_failed"));
         return ok;
     }
 
@@ -1600,7 +1600,7 @@ public partial class MindCanvas : Control {
                 if (srcId.Length > 0 && hit.topicId != srcId) {
                     string relId = MindEditorOps.AddRelationship(this.Workbook(), this.history, srcId, hit.topicId, MindI18n.T("topic.relationship_default"));
                     if (relId.Length > 0) {
-                        this.AfterDocumentMutation(hit.topicId, false, "已创建联系线");
+                        this.AfterDocumentMutation(hit.topicId, false, MindI18n.T("status.relationship_added"));
                     }
                 }
                 e.Handle();
@@ -2657,7 +2657,7 @@ public partial class MindCanvas : Control {
         }
 
         if (moved) {
-            this.AfterDocumentMutation(dragId, false, "已移动主题节点");
+            this.AfterDocumentMutation(dragId, false, MindI18n.T("status.topic_moved"));
         } else {
             this.RequestRedraw();
         }
