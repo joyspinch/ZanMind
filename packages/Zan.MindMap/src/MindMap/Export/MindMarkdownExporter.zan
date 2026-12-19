@@ -175,9 +175,9 @@ public class MindMarkdownExporter {
 
             // 3) 无序/有序缩进列表 (- / * / + / 1. )
             int indent = MindMarkdownExporter.CountIndentColumns(raw);
-            string itemTitle = MindMarkdownExporter.ParseListItemText(trimmed);
+            string? itemTitle = MindMarkdownExporter.ParseListItemText(trimmed);
             if (itemTitle != null) {
-                if (itemTitle.Length == 0) { itemTitle = "未命名主题"; }
+                string titleText = itemTitle.Length == 0 ? "未命名主题" : itemTitle;
 
                 while (listIndents.Count > 0 && listIndents[listIndents.Count - 1] >= indent) {
                     listIndents.RemoveAt(listIndents.Count - 1);
@@ -185,7 +185,7 @@ public class MindMarkdownExporter {
                 }
                 MindTopic parent = listTopics.Count > 0 ? listTopics[listTopics.Count - 1] : currentHeadingParent;
                 if (parent == null) { parent = sheet.rootTopic; }
-                MindTopic node = parent.AddChild(itemTitle);
+                MindTopic node = parent.AddChild(titleText);
 
                 listIndents.Add(indent);
                 listTopics.Add(node);
@@ -221,7 +221,7 @@ public class MindMarkdownExporter {
         return cols;
     }
 
-    private static string ParseListItemText(string trimmed) {
+    private static string? ParseListItemText(string trimmed) {
         if (trimmed.Length >= 2) {
             int c0 = trimmed[0] & 255;
             int c1 = trimmed[1] & 255;

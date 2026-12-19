@@ -26,7 +26,7 @@ $outExe = (Join-Path $buildDir "ZanMind$ZanExeSuffix") -replace '\\', '/'
 $htmlEmbed = ((Join-Path $Root 'src/ZanMindApp.html') -replace '\\', '/') + '=ZanMindApp.html'
 
 $compilerDir = Split-Path -Parent $Zanc
-$iconsRelativePath = 'packages/Zan.Gui/src/Gui/icons/tabler.json'
+$iconsRelativePath = 'packages/Zan.Gui/src/Zan/Gui/icons/tabler.json'
 $iconsFile = @($compilerDir, (Split-Path -Parent $compilerDir)) |
     ForEach-Object { Join-Path $_ $iconsRelativePath } |
     Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } |

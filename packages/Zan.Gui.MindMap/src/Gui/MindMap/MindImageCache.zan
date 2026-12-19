@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing.Imaging.Codecs;
-using Gui;
-using Gui.Graphics.Vector;
+using Zan.Drawing.Imaging.Codecs;
+using Zan.Gui;
+using Zan.Gui.Graphics.Vector;
 using MindMap.Models;
 
 namespace Gui.MindMap;
@@ -44,14 +44,14 @@ public class MindImageCache {
         return false;
     }
 
-    private static MindCachedImage Resolve(MindWorkbook wb, string src) {
+    private static MindCachedImage? Resolve(MindWorkbook? wb, string src) {
         if (wb == null || src == null || src.Length == 0) { return null; }
         string key = src;
         if (key.StartsWith("xap:")) { key = key.Substring(4); }
-        byte[] raw = wb.GetResource(key);
+        byte[]? raw = wb.GetResource(key);
         if (raw == null || raw.Length == 0) { return null; }
 
-        MindCachedImage cached = null;
+        MindCachedImage cached;
         if (MindImageCache.s_cache.TryGetValue(key, out cached) && cached != null && cached.byteLen == raw.Length) {
             return cached;
         }
@@ -73,10 +73,10 @@ public class MindImageCache {
         }
     }
 
-    public static bool DrawTopicImage(Canvas c, MindWorkbook wb, string src,
+    public static bool DrawTopicImage(Canvas c, MindWorkbook? wb, string src,
         double dx, double dy, double dw, double dh, double radius) {
         if (c == null || dw < 2.0 || dh < 2.0) { return false; }
-        MindCachedImage img = MindImageCache.Resolve(wb, src);
+        MindCachedImage? img = MindImageCache.Resolve(wb, src);
         if (img == null || img.pixels == null || img.width <= 0 || img.height <= 0) { return false; }
 
         double r = radius > 0.0 ? radius : 4.0;

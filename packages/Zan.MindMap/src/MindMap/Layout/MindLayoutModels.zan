@@ -51,6 +51,14 @@ public class ApproxTextMeasurer : ITextMeasurer {
     }
 }
 
+// Relative to the node's left edge and the bottom of its title. Shared by canvas and exports.
+public class MindLayoutLabel {
+    public string text;
+    public double x;
+    public double y;
+    public double w;
+}
+
 // 布局后的单个主题节点（仅持 parentId 字符串，杜绝强引用环）
 public class MindLayoutNode {
     public string topicId;
@@ -67,6 +75,7 @@ public class MindLayoutNode {
     public double textW;
     public double textH;
     public List<string> wrappedLines;
+    public List<MindLayoutLabel> labelBoxes;
     public string fontFamily;
     public int fontSize;
     public bool bold;
@@ -165,6 +174,7 @@ public class MindLayoutEdge {
     public string color;
     public double width;
     public bool tapered;
+    public bool rerouted;
     public List<double> sampleX;
     public List<double> sampleY;
 
@@ -190,6 +200,7 @@ public class MindLayoutEdge {
 
 // 布局后的外框分组
 public class MindLayoutBoundary {
+    public bool alignTitleRight;
     public string id;
     public string ownerId;
     public string title;
@@ -266,6 +277,10 @@ public class MindLayoutRelationship {
     public double y1;
     public string color;
     public bool dashed;
+    public double labelX;
+    public double labelY;
+    public double labelHalfWidth;
+    public bool rerouted;
     public List<double> sampleX;
     public List<double> sampleY;
 
@@ -317,25 +332,45 @@ public class MindLayoutResult {
         this.maxY = 0.0;
     }
 
-    public MindTopic FindTopic(string topicId) {
+    // 已发布的布局几何只读，画布重新布局时会整体替换。后台导出须改用快照中的主题。
+    public MindLayoutResult WithSnapshotTopics(MindSheet sheet) {
+        MindLayoutResult view = new MindLayoutResult();
+        view.nodes = this.nodes;
+        view.nodeMap = this.nodeMap;
+        view.edges = this.edges;
+        view.boundaries = this.boundaries;
+        view.summaries = this.summaries;
+        view.relationships = this.relationships;
+        view.minX = this.minX;
+        view.minY = this.minY;
+        view.maxX = this.maxX;
+        view.maxY = this.maxY;
+        List<string> visible = new List<string>();
+        for (int i = 0; i < this.nodes.Count; i = i + 1) { visible.Add(this.nodes[i].topicId); }
+        List<MindTopic> topics = sheet.FindTopics(visible, false);
+        for (int i = 0; i < topics.Count; i = i + 1) { view.topicMap[topics[i].id] = topics[i]; }
+        return view;
+    }
+
+    public MindTopic? FindTopic(string topicId) {
         if (topicId == null || topicId.Length == 0) { return null; }
-        MindTopic found = null;
+        MindTopic found;
         if (this.topicMap.TryGetValue(topicId, out found)) {
             return found;
         }
         return null;
     }
 
-    public MindLayoutNode FindNode(string topicId) {
+    public MindLayoutNode? FindNode(string topicId) {
         if (topicId == null || topicId.Length == 0) { return null; }
-        MindLayoutNode found = null;
+        MindLayoutNode found;
         if (this.nodeMap.TryGetValue(topicId, out found)) {
             return found;
         }
         return null;
     }
 
-    public MindLayoutNode HitTestNode(double wx, double wy) {
+    public MindLayoutNode? HitTestNode(double wx, double wy) {
         for (int i = this.nodes.Count - 1; i >= 0; i = i - 1) {
             if (this.nodes[i].Contains(wx, wy)) {
                 return this.nodes[i];
@@ -344,7 +379,7 @@ public class MindLayoutResult {
         return null;
     }
 
-    public MindLayoutNode HitTestFoldButton(double wx, double wy) {
+    public MindLayoutNode? HitTestFoldButton(double wx, double wy) {
         for (int i = this.nodes.Count - 1; i >= 0; i = i - 1) {
             if (this.nodes[i].HitFoldButton(wx, wy)) {
                 return this.nodes[i];
@@ -370,15 +405,15 @@ public class MindLayoutResult {
     }
 
     // 联系线直接点选命中（采样线段距离 + 中点标签区域）
-    public MindLayoutRelationship HitTestRelationship(double wx, double wy, double tolerance) {
+    public MindLayoutRelationship? HitTestRelationship(double wx, double wy, double tolerance) {
         double tol = tolerance > 4.0 ? tolerance : 8.0;
         double tolSq = tol * tol;
         for (int i = this.relationships.Count - 1; i >= 0; i = i - 1) {
             MindLayoutRelationship r = this.relationships[i];
-            double midX = 0.125 * r.x0 + 0.375 * r.cx1 + 0.375 * r.cx2 + 0.125 * r.x1;
-            double midY = 0.125 * r.y0 + 0.375 * r.cy1 + 0.375 * r.cy2 + 0.125 * r.y1;
+            double midX = r.labelX;
+            double midY = r.labelY;
             if (r.title != null && r.title.Length > 0) {
-                double halfW = (double)r.title.Length * 5.0 + 18.0;
+                double halfW = r.labelHalfWidth;
                 if (halfW < 24.0) { halfW = 24.0; }
                 if (wx >= midX - halfW && wx <= midX + halfW && wy >= midY - 14.0 && wy <= midY + 14.0) {
                     return r;
@@ -396,7 +431,7 @@ public class MindLayoutResult {
     }
 
     // 外框边框或标题胶囊命中
-    public MindLayoutBoundary HitTestBoundary(double wx, double wy) {
+    public MindLayoutBoundary? HitTestBoundary(double wx, double wy) {
         double edgeTol = 8.0;
         for (int i = this.boundaries.Count - 1; i >= 0; i = i - 1) {
             MindLayoutBoundary b = this.boundaries[i];
@@ -404,7 +439,8 @@ public class MindLayoutResult {
             if (b.title != null && b.title.Length > 0) {
                 double pillW = (double)b.title.Length * 8.0 + 24.0;
                 if (pillW < 48.0) { pillW = 48.0; }
-                if (wx >= b.x + 6.0 && wx <= b.x + 12.0 + pillW && wy >= b.y - 14.0 && wy <= b.y + 14.0) {
+                double pillX = b.alignTitleRight ? b.x + b.w - 10.0 - pillW : b.x + 10.0;
+                if (wx >= pillX - 4.0 && wx <= pillX + pillW + 2.0 && wy >= b.y - 14.0 && wy <= b.y + 14.0) {
                     return b;
                 }
             }
@@ -419,7 +455,7 @@ public class MindLayoutResult {
     }
 
     // 概要花括号或概要节点卡片命中
-    public MindLayoutSummary HitTestSummary(double wx, double wy) {
+    public MindLayoutSummary? HitTestSummary(double wx, double wy) {
         for (int i = this.summaries.Count - 1; i >= 0; i = i - 1) {
             MindLayoutSummary sm = this.summaries[i];
             if (wx >= sm.nodeX && wx <= sm.nodeX + sm.nodeW && wy >= sm.nodeY && wy <= sm.nodeY + sm.nodeH) {
@@ -455,7 +491,7 @@ public class MindLayoutResult {
 
     // 方向键空间导航：在请求方向扇区内寻找最近且对齐度最佳的节点
     public string FindSpatialNeighbor(string fromId, int dirX, int dirY) {
-        MindLayoutNode src = this.FindNode(fromId);
+        MindLayoutNode? src = this.FindNode(fromId);
         if (src == null) { return ""; }
         if (dirX == 0 && dirY == 0) { return fromId; }
 
@@ -573,6 +609,12 @@ public class MindLayoutResult {
 
         for (int i = 0; i < this.relationships.Count; i = i + 1) {
             MindLayoutRelationship r = this.relationships[i];
+            if (r.labelHalfWidth > 0.0) {
+                loX = Math.Min(loX, r.labelX - r.labelHalfWidth);
+                hiX = Math.Max(hiX, r.labelX + r.labelHalfWidth);
+                loY = Math.Min(loY, r.labelY - 13.0);
+                hiY = Math.Max(hiY, r.labelY + 13.0);
+            }
             for (int j = 0; j < r.sampleX.Count; j = j + 1) {
                 double sx = r.sampleX[j];
                 double sy = r.sampleY[j];

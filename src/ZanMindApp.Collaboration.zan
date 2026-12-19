@@ -1,7 +1,8 @@
 using System;
 using System.Collections.Generic;
-using Gui;
-using Gui.Widget;
+using Zan.Gui;
+using Zan.Gui.Widget;
+using MindMap;
 using MindMap.Commands;
 using MindMap.Models;
 
@@ -11,65 +12,98 @@ partial class ZanMindApp {
     }
 
     static void OpenCollaborationDemoDialog() {
+        if (ui == null || canvas == null || canvas.IsEditing() || documentPrompt != null) { return; }
+        App app = ui.GetApp();
         MindSheet sheet = canvas.ActiveSheet();
-        MindTopic selected = canvas.SelectedTopic();
-        if (sheet == null || selected == null) { return; }
+        MindTopic? selected = canvas.SelectedTopic();
+        if (app == null || sheet == null || selected == null) { return; }
 
         MindSharedSheet session = new MindSharedSheet(sheet);
-        string topicId = selected.id;
+        Flex body = Flex.Column();
+        body.ClassName = "column gap-medium";
+        Label notice = new Label(LocalDemoNotice());
+        notice.SetWrap(true);
+        notice.InlineStyle("width:100%;min-width:0");
+        body.Add(notice);
         Flex clients = Flex.Row();
-        clients.ClassName = "gap-medium";
-        clients.Add(BuildDemoClient(session, topicId, "客户端 A · 编辑者", MindSharedAccess.Editor));
-        clients.Add(BuildDemoClient(session, topicId, "客户端 B · 编辑者", MindSharedAccess.Editor));
-        clients.Add(BuildDemoClient(session, topicId, "客户端 C · 查看者", MindSharedAccess.Viewer));
+        clients.ClassName = "row gap-medium";
+        List<Button> actions = new List<Button>();
+        clients.Add(BuildDemoClient(session, selected.id, "A", MindSharedAccess.Editor, actions));
+        clients.Add(BuildDemoClient(session, selected.id, "B", MindSharedAccess.Editor, actions));
+        clients.Add(BuildDemoClient(session, selected.id, "C", MindSharedAccess.Viewer, actions));
+        body.Add(clients);
 
-        Modal dialog = new Modal("协作演示 · 本机模拟客户端");
+        Modal dialog = new Modal(LocalDemoTitle());
         dialog.Width(840);
-        SetModalBody(dialog, clients);
-        dialog.Actions(new List<Control>());
-        dialog.Show(ui.GetApp());
+        SetModalBody(dialog, body);
+        Button close = new Button(MindI18n.T("dlg.close"));
+        close.ControlId = "DemoClose";
+        close.ClassName = "secondary small";
+        close.Click.Add(() => { dialog.Hide(); });
+        dialog.Actions(new List<Control> { close });
+        dialog.Close.Add(() => {
+            app.Post(() => {
+                for (int i = 0; i < actions.Count; i = i + 1) { actions[i].Click.Clear(); }
+                actions.Clear();
+                close.Click.Clear();
+                dialog.Close.Clear();
+            });
+        });
+        dialog.Show(app);
     }
 
-    static Flex BuildDemoClient(MindSharedSheet session, string topicId, string name, MindSharedAccess access) {
+    static Flex BuildDemoClient(MindSharedSheet session, string topicId, string id, MindSharedAccess access, List<Button> actions) {
+        bool viewer = access == MindSharedAccess.Viewer;
+        string key = "Demo" + id;
         Flex panel = Flex.Column();
         panel.ClassName = "column gap-small";
         panel.InlineStyle("flex:1;min-width:0");
-        panel.Add(new Label(name));
+        panel.Add(new Label(DemoClientLabel(id, viewer)));
         MindSharedSnapshot snapshot = session.Read();
         TextArea state = new TextArea();
+        state.ControlId = key + "State";
+        state.InlineStyle("width:100%;min-width:0;height:148px");
         state.ReadOnly(true);
         state.SetText(DemoSnapshotText(snapshot, topicId));
         panel.Add(state);
-        Input draft = new Input("输入主题新标题");
-        draft.Disabled = access == MindSharedAccess.Viewer;
+        Input draft = new Input(DemoTitleHint());
+        draft.ControlId = key + "Draft";
+        draft.InlineStyle("width:100%;min-width:0");
+        draft.Disabled.Set(viewer);
         panel.Add(draft);
-        Button refresh = new Button("读取最新版本");
+        Button refresh = new Button(DemoRefreshLabel());
+        refresh.ControlId = key + "Refresh";
+        refresh.InlineStyle("width:100%;min-width:0");
         refresh.Click.Add(() => {
             snapshot = session.Read();
             state.SetText(DemoSnapshotText(snapshot, topicId));
         });
+        actions.Add(refresh);
         panel.Add(refresh);
-        Button submit = new Button("提交改名");
-        submit.Disabled = access == MindSharedAccess.Viewer;
+        Button submit = new Button(MindI18n.T("dlg.rename"));
+        submit.ControlId = key + "Rename";
+        submit.InlineStyle("width:100%;min-width:0");
+        submit.Disabled.Set(viewer);
         submit.Click.Add(() => {
             MindSharedEditResult result = session.RenameTopic(access, snapshot.revision, topicId, draft.GetText().Trim());
             if (result == MindSharedEditResult.Applied) {
                 snapshot = session.Read();
                 state.SetText(DemoSnapshotText(snapshot, topicId));
-            } else if (result == MindSharedEditResult.Conflict) {
-                state.SetText("版本冲突。请读取最新版本后再提交，草稿已保留。\n" + DemoSnapshotText(snapshot, topicId));
-            } else if (result == MindSharedEditResult.Unchanged) {
-                state.SetText("标题无变化\n" + DemoSnapshotText(snapshot, topicId));
             } else {
-                state.SetText("无法提交。请输入非空标题。\n" + DemoSnapshotText(snapshot, topicId));
+                string message = DemoEmptyTitleMessage();
+                if (result == MindSharedEditResult.Conflict) { message = DemoConflictMessage(); }
+                else if (result == MindSharedEditResult.Unchanged) { message = TitleUnchangedMessage(); }
+                else if (result == MindSharedEditResult.InvalidTopic) { message = MissingTopicLabel(); }
+                state.SetText(message + "\n" + DemoSnapshotText(snapshot, topicId));
             }
         });
+        actions.Add(submit);
         panel.Add(submit);
         return panel;
     }
 
     static string DemoSnapshotText(MindSharedSnapshot snapshot, string topicId) {
-        MindTopic topic = snapshot.sheet.FindTopic(topicId);
-        return "版本 " + Convert.ToString(snapshot.revision) + "\n" + (topic != null ? topic.title : "主题已删除");
+        MindTopic? topic = snapshot.sheet.FindTopic(topicId);
+        return DemoRevisionLabel() + " " + Convert.ToString(snapshot.revision) + "\n" + (topic != null ? topic.title : MissingTopicLabel());
     }
 }

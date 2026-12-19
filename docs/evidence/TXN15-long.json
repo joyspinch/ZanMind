@@ -1,0 +1,38 @@
+{
+  "windows_exe": "e44410257756fd9dff27a6b2f5a059499eaf6b02547c627dda6506c7c7d9b2dc",
+  "linux_elf": "c29ac91fca1163ab05aeff8263d98b2ded700191247be6c8fdaf61678a848aae",
+  "sdk_zip": "c661fffdbf793bc01f9ad2b9e877a66ed4b0785e09484a751d9f0d09618db1b2",
+  "manifest": "8e4bc14883e6aa80add38617e123dc8f5a754e9b2b412d58e450a500902e4d83",
+  "compiler": "4dc2b50417815cbdc98c0efe0ce86787432207c9245118f4a0f91b5978cdc3ce",
+  "packages": {
+    "ZanMind-0.1.0-windows-x64-06d4bd9f14d9.msi": "06d4bd9f14d947db8cde18dbfeec54b98c6990313398802bc2ab2617cd818038",
+    "ZanMind-0.1.0-windows-portable-8b8bfeec91e2.zip": "8b8bfeec91e2cbc96347dd60d0a2974759094c6608afae8f0a5e4d1a83349886",
+    "ZanMind-0.1.0-linux-x64-fc3093e7b738.deb": "fc3093e7b7382a004184a5c53a6c1c79c053dd9a729a7f1b543624bb724cd4b0"
+  },
+  "scope": "Historical session only. Observer attached after launch.",
+  "formal_acceptance": false,
+  "release_authorized": false,
+  "long_interaction": "soak48-e44410257756",
+  "long_idle": "portable-idle-mkge_oiq",
+  "long_exits": "build/txn15b/exits.jsonl",
+  "pinned_exe": "build/test_artifacts/txn15b-pinned/ZanMind.exe",
+  "observer_header_sha256": "bc241bb6a72ff25088d8030ee07f36a0d7d2e5eb14face9bad85a8206eab0a66",
+  "project_differences_at_checkpoint": [
+    "packages/Zan.MindMap/src/MindMap/Codec/MindFile.zan",
+    "packages/Zan.MindMap/src/MindMap/MindI18n.zan",
+    "qa/save_identity.py",
+    "scripts/release_windows.ps1",
+    "scripts/test_ai.py",
+    "src/ZanMindApp.zan",
+    "tests/test_release_policy.py"
+  ],
+  "receipt_sha256": {
+    "build/release-0.1.0-e44410257756-9252e9/release.json": "f05379e152c9ba7f91f3d900aab1a0373427a320ab192c78d5c9a686a59d523a",
+    "docs/evidence/TXN15.json": "19ae8fd3e200c0248fe9ef794548c6e561e32cb9287c53fef20e759ea56a7cd3",
+    "build/txn15/verified.json": "e2d6d8502664f0ae6cc8e3642753d8112bccd727bbce26e22c6de4c7a719da1a",
+    "build/txn15b/long-initial.json": "b5a95b81b2a339e22f11c2f7de52020540386ef7ccdb2f1937d7fab1858a70a6",
+    "qa/long_session.py": "5a3bcd086a5c8224ac101192fa8d7c76baa1df69dc4798c7bd79d9b81820f206",
+    "qa/verify_delivery.py": "b614b376163346ed1840e2519abda8090cca72a42b38c05b7917dfc16cb2c803",
+    "build/txn16b/history.py": "ee2407bdb2889a97a4974d4a779e4af0c982e63f4eb895c302f1b1c124d0b97a"
+  }
+}

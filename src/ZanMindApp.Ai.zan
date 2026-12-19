@@ -1,289 +1,462 @@
 using System;
 using System.Collections.Generic;
-using System.Text;
-using Ai;
-using Gui;
-using Gui.Widget;
+using Zan.Ai;
+using Zan.Gui;
+using Zan.Gui.Widget;
 using MindMap;
-using MindMap.Export;
 using MindMap.Models;
 
-partial class ZanMindApp {
-    static bool aiRequestPending;
+// Each modal owns its own request. Closing it invalidates the callback even if a
+// provider has already accepted the request and the response arrives later.
+internal class MindAiRequest {
+    public bool pending;
+    public bool closed;
+    private long active;
+    public int filledScope = -1;
+    public bool filledNotes;
+    public bool fillFailed;
 
-    static string ResolveAiSetting(string prefVal, string envName) {
-        if (prefVal != null && prefVal.Trim() != "") { return prefVal.Trim(); }
-        string env = Environment.GetEnvironmentVariable(envName);
-        return env != null ? env.Trim() : "";
+    public bool NeedsRefill(int scope, bool notes) {
+        return this.filledScope >= 0 && (this.filledScope != scope || this.filledNotes != notes);
     }
 
-    static string BuildTopicContextForAi(MindSheet sheet, MindTopic target) {
-        StringBuilder sb = new StringBuilder();
-        if (sheet != null && sheet.rootTopic != null) {
-            sb.Append("Map Root: " + sheet.rootTopic.title + "\n");
-        }
-        if (target != null) {
-            sb.Append("Selected Topic: " + target.title + "\n");
-            if (target.note != null && target.note.Length > 0) {
-                sb.Append("Notes: " + target.note + "\n");
-            }
-            if (target.children != null && target.children.Count > 0) {
-                sb.Append("Existing Subtopics:\n");
-                for (int i = 0; i < target.children.Count && i < 20; i = i + 1) {
-                    sb.Append("- " + target.children[i].title + "\n");
+    public static string UserMessage(string instruction, string source) {
+        string extra = instruction.Trim();
+        string text = source.Trim();
+        if (extra == "") { return text; }
+        return text == "" ? extra : extra + "\n\n" + text;
+    }
+
+    public static string Env(string name) {
+        string value = Environment.GetEnvironmentVariable(name);
+        return value != null ? value.Trim() : "";
+    }
+
+    public static string Endpoint(string value) {
+        string url = value != null ? value.Trim() : "";
+        if (url == "") { url = MindAiRequest.Env("ZANMIND_AI_BASE_URL"); }
+        if (url.Length > 512) { return ""; }
+        while (url.EndsWith("/")) { url = url.Substring(0, url.Length - 1); }
+        AiEndpoint ep = AiEndpoint.Parse(url);
+        if (ep == null || (!ep.Tls() && !ep.Local()) || url.EndsWith("/chat/completions") || url.EndsWith("/messages")) { return ""; }
+        // The SDK may default an invalid explicit port. Never send to a fallback host/port.
+        int start = ep.Tls() ? 8 : 7;
+        int end = url.IndexOf("/", start);
+        string authority = end < 0 ? url.Substring(start) : url.Substring(start, end - start);
+        string host = ep.Host().Contains(":") ? "[" + ep.Host() + "]" : ep.Host();
+        if (authority != host && authority != host + ":" + Convert.ToString(ep.Port())) { return ""; }
+        return url;
+    }
+
+    public static AiConfig? Config(string url, string model, string key) {
+        string endpoint = MindAiRequest.Endpoint(url);
+        if (model == "") { model = MindAiRequest.Env("ZANMIND_AI_MODEL"); }
+        if (endpoint == "" || model == "" || model.Length > 200) { return null; }
+        // A key supplied by the environment only belongs to its own endpoint.
+        if (key == "" && endpoint == MindAiRequest.Endpoint("")) { key = MindAiRequest.Env("ZANMIND_AI_API_KEY"); }
+        if (key.Contains("\n") || key.Contains("\r")) { return null; }
+        AiConfig cfg = new AiConfig(endpoint, key, model);
+        cfg.connectTimeoutMs = 8000;
+        cfg.readTimeoutMs = 45000;
+        cfg.totalTimeoutMs = 60000;
+        cfg.maxAttempts = 1;
+        cfg.responseLimitBytes = 512 * 1024;
+        return cfg;
+    }
+
+    // Provider errors can contain request fragments. Return only local, translatable messages.
+    private static string ErrorKey(string error) {
+        if (error == null) { return "ai.failed"; }
+        string detail = error.ToLower();
+        if (detail.Contains("401") || detail.Contains("403") || detail.Contains("api key") || detail.Contains("unauthorized")) { return "ai.auth"; }
+        if (detail.Contains("429") || detail.Contains("rate limit")) { return "ai.rate"; }
+        if (detail.Contains("timeout") || detail.Contains("超时")) { return "ai.timeout"; }
+        return "ai.failed";
+    }
+
+    public void Close() {
+        this.closed = true;
+        if (this.active != 0 && Task.IsDone(this.active) == 0) { Task.Cancel(this.active); }
+        this.active = 0;
+    }
+
+    public void Send(App app, AiConfig cfg, bool anthropic, string system, string prompt, Action<string, string> done) {
+        if (this.pending || this.closed || cfg == null) { return; }
+        this.pending = true;
+        this.active = Task.Spawn(this.Complete(app, cfg, anthropic, system, prompt, done));
+    }
+
+    private async void Complete(App app, AiConfig cfg, bool anthropic, string system, string prompt, Action<string, string> done) {
+        string raw = "";
+        string error = "";
+        try {
+            if (anthropic) {
+                using (AnthropicClient client = new AnthropicClient(cfg)) {
+                    raw = await client.Complete(system, prompt);
+                    if (raw == null) { error = MindAiRequest.ErrorKey(client.LastError()); }
+                }
+            } else {
+                using (AiClient client = new AiClient(cfg)) {
+                    raw = await client.Complete(system, prompt);
+                    if (raw == null) { error = MindAiRequest.ErrorKey(client.LastError()); }
                 }
             }
-        }
-        return sb.ToString();
+            if (error == "" && (raw == null || raw.Trim() == "" || raw.Length > MindAiDraft.OutputLimit)) { error = "ai.empty"; }
+        } catch (Exception) { error = "ai.failed"; }
+        app.Post(() => {
+            this.active = 0;
+            this.pending = false;
+            if (!this.closed) { done(raw, error); }
+        });
     }
+}
 
-    static string BuildSubtreeMarkdownForAi(MindTopic target) {
-        if (target == null) { return ""; }
-        MindSheet temp = new MindSheet("ai-tmp", "tmp", "");
-        temp.rootTopic = target.CloneDeep(false);
-        return MindMarkdownExporter.ExportSheet(temp);
-    }
+partial class ZanMindApp {
+    public void OnAiBranch() { OpenAiStudioDialog(); }
 
-    public void OnAiBranch() {
-        OpenAiStudioDialog();
-    }
+    static void OpenAiStudioDialog() { OpenAiMode(MindAiDraft.Expand); }
 
-    static void OpenAiStudioDialog() {
-        if (ui == null || canvas == null || aiRequestPending || canvas.IsEditing()) { return; }
+    static void OpenAiMode(int initialMode) {
+        if (ui == null || canvas == null || canvas.IsEditing() || documentPrompt != null) { return; }
         App app = ui.GetApp();
         MindSheet sheet = canvas.ActiveSheet();
-        MindTopic parent = canvas.SelectedTopic();
+        MindTopic? parent = canvas.SelectedTopic();
         if (app == null || sheet == null || parent == null) { return; }
-
-        string endpoint = ResolveAiSetting(prefs.aiBaseUrl, "ZANMIND_AI_BASE_URL");
-        string model = ResolveAiSetting(prefs.aiModel, "ZANMIND_AI_MODEL");
-        string key = ResolveAiSetting(prefs.aiApiKey, "ZANMIND_AI_API_KEY");
-        if (endpoint == "" || model == "") {
+        AiConfig? cfg = MindAiRequest.Config(prefs.aiBaseUrl, prefs.aiModel, prefs.aiApiKey);
+        if (cfg == null) {
             SetStatusMessage(MindI18n.T("dlg.ai_config_missing"));
             RefreshStatusBar();
             OnOpenSettings();
             return;
         }
-
+        bool anthropic = prefs.aiAnthropic;
         string parentId = parent.id;
-        string parentTitle = parent.title != null ? parent.title : "";
+        List<string> ids = canvas.SelectedTopicIds();
         int editAtStart = docEditSeq;
         int documentAtStart = docGen;
-        int mode = 0; // 0=text->branch, 1=expand, 2=summarize, 3=translate, 4=critique, 5=swot/5w2h
-
+        MindAiRequest request = new MindAiRequest();
+        string topic = (parent.title ?? "").Replace("\r", " ").Replace("\n", " ");
+        Modal dialog = new Modal(MindI18n.TFmt("dlg.ai_title", FileCaption(topic, 356)));
+        dialog.Width(690);
+        dialog.MaskClosable(false);
         Flex body = Flex.Column();
-        body.ClassName = "column gap-small";
-
-        Flex modeRow1 = Flex.Row();
-        modeRow1.ClassName = "row gap-small";
-        Button m0 = new Button(MindI18n.T("dlg.ai_mode_text"));
-        Button m1 = new Button(MindI18n.T("dlg.ai_mode_expand"));
-        Button m2 = new Button(MindI18n.T("dlg.ai_mode_summary"));
-        modeRow1.Add(m0); modeRow1.Add(m1); modeRow1.Add(m2);
-        body.Add(modeRow1);
-
-        Flex modeRow2 = Flex.Row();
-        modeRow2.ClassName = "row gap-small";
-        Button m3 = new Button(MindI18n.T("dlg.ai_mode_translate"));
-        Button m4 = new Button(MindI18n.T("dlg.ai_mode_critique"));
-        Button m5 = new Button(MindI18n.T("dlg.ai_mode_swot"));
-        modeRow2.Add(m3); modeRow2.Add(m4); modeRow2.Add(m5);
-        body.Add(modeRow2);
-
-        m0.ClassName = "primary small";
-        m1.ClassName = "secondary small";
-        m2.ClassName = "secondary small";
-        m3.ClassName = "secondary small";
-        m4.ClassName = "secondary small";
-        m5.ClassName = "secondary small";
-
-        TextArea input = new TextArea(MindI18n.T("dlg.ai_mode_text") + "...");
-        input.InlineStyle("height:200px");
+        body.ClassName = "column gap-medium";
+        Flex options = Flex.Row();
+        options.ClassName = "row gap-medium";
+        SelectBox modes = new SelectBox();
+        modes.ControlId = "AiMode";
+        modes.InlineStyle("flex:1;min-width:0");
+        for (int i = 0; i <= MindAiDraft.Meeting; i = i + 1) { modes.AddOption(MindI18n.T(MindAiDraft.ModeKey(i))); }
+        modes.SetIndex(initialMode);
+        SelectBox language = SelectBox.FromOptions(new List<string> { "简体中文", "繁體中文", "English", "Español" }, "");
+        language.ControlId = "AiLanguage";
+        language.InlineStyle("width:134px");
+        language.SetSelectedByText(MindI18n.LanguageNativeName(MindI18n.Language()));
+        options.Add(modes);
+        options.Add(language);
+        body.Add(options);
+        Flex scopeRow = Flex.Row();
+        scopeRow.ClassName = "row gap-medium";
+        SelectBox scope = SelectBox.FromOptions(new List<string> { MindI18n.T("ai.branch"),
+            MindI18n.TFmt("ai.selection", Convert.ToString(ids.Count)), MindI18n.T("ai.sheet") }, "");
+        scope.ControlId = "AiScope";
+        scope.InlineStyle("flex:1;min-width:0");
+        scope.SetIndex(ids.Count > 1 ? MindAiDraft.Selection : MindAiDraft.Branch);
+        Checkbox notes = new Checkbox(MindI18n.T("ai.notes"));
+        notes.ControlId = "AiIncludeNotes";
+        Button fill = new Button(MindI18n.T("ai.fill"));
+        fill.ControlId = "AiFill";
+        fill.ClassName = "secondary small";
+        scopeRow.Add(scope); scopeRow.Add(notes); scopeRow.Add(fill);
+        body.Add(scopeRow);
+        Input instruction = new Input(MindI18n.T("ai.instruction"));
+        instruction.ControlId = "AiInstruction";
+        body.Add(instruction);
+        TextArea input = new TextArea(MindI18n.T("ai.source"));
+        input.ControlId = "AiSource";
+        input.InlineStyle("height:142px");
         body.Add(input);
-
-        Action<int> selectMode = (int nextMode) => {
-            mode = nextMode;
-            m0.ClassName = mode == 0 ? "primary small" : "secondary small";
-            m1.ClassName = mode == 1 ? "primary small" : "secondary small";
-            m2.ClassName = mode == 2 ? "primary small" : "secondary small";
-            m3.ClassName = mode == 3 ? "primary small" : "secondary small";
-            m4.ClassName = mode == 4 ? "primary small" : "secondary small";
-            m5.ClassName = mode == 5 ? "primary small" : "secondary small";
-            if ((mode == 1 || mode == 4 || mode == 5) && input.GetText().Trim() == "") {
-                input.SetText(BuildTopicContextForAi(sheet, parent));
-            } else if ((mode == 2 || mode == 3) && input.GetText().Trim() == "") {
-                input.SetText(BuildSubtreeMarkdownForAi(parent));
+        // Keep the complete destination visible, including the host and port.
+        Label provider = new Label(cfg.baseUrl + "  ·  " + FileCaption(cfg.model, 248));
+        provider.IsWrap = true;
+        provider.ControlId = "AiProvider";
+        provider.ClassName = "text-secondary";
+        provider.Tip = cfg.baseUrl + "  ·  " + cfg.model;
+        body.Add(provider);
+        Label privacy = new Label(MindI18n.T("ai.privacy"));
+        privacy.ControlId = "AiPrivacy";
+        privacy.IsWrap = true;
+        body.Add(privacy);
+        Label status = new Label("");
+        status.ControlId = "AiStatus";
+        status.IsWrap = true;
+        body.Add(status);
+        SetModalBody(dialog, body);
+        Action describe = () => {
+            if (request.pending || request.closed) { return; }
+            int bytes = MindAiRequest.UserMessage(instruction.GetText(), input.GetText()).Length;
+            if (request.fillFailed) { status.Text.Set(MindI18n.T("ai.large")); }
+            else if (request.NeedsRefill(scope.Selected(), notes.IsChecked())) { status.Text.Set(MindI18n.T("ai.refill")); }
+            else if (bytes > MindAiDraft.InputLimit) { status.Text.Set(MindI18n.T("ai.size")); }
+            else {
+                string source = MindI18n.T("ai.manual");
+                if (request.filledScope >= 0) {
+                    source = scope.SelectedLabel() + " · " + MindI18n.T(request.filledNotes ? "ai.with_notes" : "ai.titles");
+                }
+                status.Text.Set(MindI18n.TFmt2("ai.scope_size", source, Convert.ToString(bytes)));
             }
             app.RequestRedraw();
         };
-
-        m0.Click.Add(() => { selectMode(0); });
-        m1.Click.Add(() => { selectMode(1); });
-        m2.Click.Add(() => { selectMode(2); });
-        m3.Click.Add(() => { selectMode(3); });
-        m4.Click.Add(() => { selectMode(4); });
-        m5.Click.Add(() => { selectMode(5); });
-
-        Modal dialog = new Modal(MindI18n.TFmt("dlg.ai_title", parentTitle));
-        dialog.Width(640);
-        SetModalBody(dialog, body);
-
-        Button cfgBtn = new Button(MindI18n.T("tb.settings"));
-        cfgBtn.ClassName = "secondary small";
-        cfgBtn.Click.Add(() => { dialog.Hide(); OnOpenSettings(); });
-
+        Action load = () => {
+            if (request.pending) { return; }
+            string? context = MindAiDraft.Context(sheet, parent, ids, scope.Selected(), notes.IsChecked());
+            request.fillFailed = context == null;
+            if (context != null) {
+                input.SetText(context);
+                request.filledScope = scope.Selected();
+                request.filledNotes = notes.IsChecked();
+            }
+            describe();
+        };
+        fill.Click.Add(load);
+        scope.Change.Add(describe);
+        notes.Change.Add(describe);
+        instruction.Change.Add(describe);
+        input.Change.Add(() => {
+            // A failed refill leaves the old text intact. Require an explicit
+            // replacement before treating it as a manual excerpt.
+            if (input.GetText().Trim() == "") { request.filledScope = -1; }
+            if (request.filledScope < 0 && input.GetText().Trim() != "") { request.fillFailed = false; }
+            describe();
+        });
+        if (initialMode != MindAiDraft.Text && initialMode != MindAiDraft.Meeting) { load(); }
+        else { describe(); }
+        Button settings = new Button(MindI18n.T("tb.settings"));
+        settings.ControlId = "AiSettings";
+        settings.ClassName = "secondary small";
+        settings.Click.Add(() => { dialog.Hide(); OnOpenSettings(); });
+        Button cancel = new Button(MindI18n.T("dlg.cancel"));
+        cancel.ControlId = "AiCancel";
+        cancel.ClassName = "secondary small";
+        cancel.Click.Add(() => { dialog.Hide(); });
         Button send = new Button(MindI18n.T("dlg.ai_send"));
+        send.ControlId = "AiSend";
         send.ClassName = "primary small";
         send.Click.Add(() => {
-            string prompt = input.GetText().Trim();
-            if (prompt.Length == 0 && (mode == 1 || mode == 4 || mode == 5)) { prompt = BuildTopicContextForAi(sheet, parent); }
-            else if (prompt.Length == 0 && (mode == 2 || mode == 3)) { prompt = BuildSubtreeMarkdownForAi(parent); }
-            if (prompt.Length == 0 || prompt.Length > 16000) {
+            if (request.pending || request.closed) { return; }
+            // An earlier auto-filled draft may still contain notes or a wider scope.
+            if (request.fillFailed || request.NeedsRefill(scope.Selected(), notes.IsChecked())) {
+                describe();
+                fill.Focus();
+                return;
+            }
+            string extra = instruction.GetText().Trim();
+            string prompt = MindAiRequest.UserMessage(extra, input.GetText());
+            int mode = modes.Selected();
+            if (mode == MindAiDraft.Ask && extra == "") { status.Text.Set(MindI18n.T("ai.question")); instruction.Focus(); return; }
+            if (prompt.Length == 0 || prompt.Length > MindAiDraft.InputLimit) {
+                status.Text.Set(MindI18n.T("ai.size"));
                 input.Focus();
                 return;
             }
-            if (aiRequestPending) { return; }
-            dialog.Hide();
-            GenerateAiBranch(app, endpoint, key, model, mode, prompt, sheet, parentId, documentAtStart, editAtStart);
-        });
-
-        dialog.Close.Add(() => {
-            app.Post(() => {
-                m0.Click.Clear(); m1.Click.Clear(); m2.Click.Clear();
-                m3.Click.Clear(); m4.Click.Clear(); m5.Click.Clear();
-                cfgBtn.Click.Clear(); send.Click.Clear();
+            if (!AiTargetCurrent(sheet, parentId, documentAtStart, editAtStart)) { status.Text.Set(MindI18n.T("ai.stale")); return; }
+            string system = MindAiDraft.SystemPrompt(mode, language.SelectedLabel());
+            body.Disabled.Set(true);
+            settings.Disabled.Set(true);
+            send.Disabled.Set(true);
+            status.Text.Set(MindI18n.T("ai.wait"));
+            send.SetText(MindI18n.T("ai.busy"));
+            app.RequestRedraw();
+            request.Send(app, cfg, anthropic, system, prompt, (string raw, string error) => {
+                if (!dialog.IsOpen()) { return; }
+                body.Disabled.Set(false);
+                settings.Disabled.Set(false);
+                send.Disabled.Set(false);
+                send.SetText(MindI18n.T("dlg.ai_send"));
+                if (error != "") { status.Text.Set(MindI18n.T(error)); app.RequestRedraw(); return; }
+                if (!AiTargetCurrent(sheet, parentId, documentAtStart, editAtStart)) { status.Text.Set(MindI18n.T("ai.stale")); return; }
+                dialog.Hide();
+                ShowAiBranchPreview(app, sheet, parentId, documentAtStart, editAtStart, mode, MindAiDraft.Clean(raw));
             });
         });
-        dialog.Actions(new List<Control> { cfgBtn, send });
+        dialog.Close.Add(() => {
+            request.Close();
+            app.Post(() => {
+                scope.Change.Clear(); notes.Change.Clear(); instruction.Change.Clear(); input.Change.Clear();
+                fill.Click.Clear(); settings.Click.Clear(); cancel.Click.Clear(); send.Click.Clear();
+            });
+        });
+        dialog.Actions(new List<Control> { settings, cancel, send });
         dialog.Show(app);
     }
 
-    static string AiSystemPromptForMode(int mode) {
-        string lang = MindI18n.LanguageNativeName(MindI18n.Language());
-        string rules = "Output ONLY clean Markdown headings starting with '# Branch Title', followed by '##' and '###' subtopics. No code fences, no extra prose. Language: " + lang + ".";
-        if (mode == 1) {
-            return "You are a senior strategist brainstorming a mind map branch. Given the topic context, generate 4-6 insightful new child angles with 2-3 subpoints each. " + rules;
-        }
-        if (mode == 2) {
-            return "You are an executive editor summarizing a mind map branch into concise key takeaways and action items. " + rules;
-        }
-        if (mode == 3) {
-            return "Translate the provided mind map Markdown hierarchy faithfully into " + lang + ", keeping the exact structure and meaning. " + rules;
-        }
-        if (mode == 4) {
-            return "You are a red-team reviewer and devil's advocate. Critically challenge the topic: surface hidden assumptions, execution risks, edge cases, and concrete mitigations. " + rules;
-        }
-        if (mode == 5) {
-            return "You are a management consultant. Decompose the topic into a crisp structured framework (Strengths, Weaknesses, Opportunities, Threats, and 5W2H Action Plan). " + rules;
-        }
-        return "Organize the user text into a well-structured mind map branch. " + rules;
-    }
-
-    static async void GenerateAiBranch(App app, string endpoint, string key, string model, int mode,
-        string prompt, MindSheet sheet, string parentId, int documentAtStart, int editAtStart) {
-        aiRequestPending = true;
-        SetStatusMessage("AI ...");
-        RefreshStatusBar();
-
-        string result = "";
-        MindTopic branch = null;
-        try {
-            using (AiClient client = new AiClient(endpoint.Trim(), key, model.Trim())) {
-                result = await client.Complete(AiSystemPromptForMode(mode), prompt);
-            }
-            if (result != null && result.Length <= 24000) {
-                string clean = result.Trim();
-                if (clean.StartsWith("```")) {
-                    int nl = clean.IndexOf("\n", 0);
-                    if (nl >= 0) { clean = clean.Substring(nl + 1).Trim(); }
-                    if (clean.EndsWith("```")) { clean = clean.Substring(0, clean.Length - 3).Trim(); }
-                }
-                result = clean;
-                if (clean.StartsWith("# ")) {
-                    MindSheet draft = MindMarkdownExporter.ImportMarkdown(clean, "AI");
-                    if (draft != null && draft.rootTopic != null && draft.rootTopic.children.Count > 0) {
-                        branch = draft.rootTopic;
-                    }
-                }
-            }
-        } catch (Exception) {
-            branch = null;
-        }
-
-        app.Post(() => {
-            aiRequestPending = false;
-            if (ui == null || canvas == null) { return; }
-            if (branch == null) {
-                SetStatusMessage(MindI18n.T("dlg.ai_config_missing"));
-            } else if (!AiTargetCurrent(sheet, parentId, documentAtStart, editAtStart)) {
-                SetStatusMessage(MindI18n.T("app.ready"));
-            } else {
-                ShowAiBranchPreview(app, sheet, parentId, documentAtStart, editAtStart, result);
-            }
-            RefreshStatusBar();
-        });
-    }
-
     static bool AiTargetCurrent(MindSheet sheet, string parentId, int documentAtStart, int editAtStart) {
-        return docGen == documentAtStart && docEditSeq == editAtStart
+        return canvas != null && docGen == documentAtStart && docEditSeq == editAtStart
             && canvas.ActiveSheet() == sheet && sheet.FindTopic(parentId) != null && !canvas.IsEditing();
     }
 
-    static void ShowAiBranchPreview(App app, MindSheet sheet, string parentId,
-        int documentAtStart, int editAtStart, string result) {
-        Modal dialog = new Modal(MindI18n.T("dlg.ai_send"));
-        dialog.Width(580);
-        dialog.Height(420);
-        TextArea preview = new TextArea();
-        preview.InlineStyle("flex:1;min-height:0");
-        preview.SetText(result);
-        SetModalBody(dialog, preview);
+    static void BindAiBranches(App app, Modal dialog, Flex body, TextArea preview, Label status,
+        MindAiBranchSelection selection, int existingTopics) {
+        Flex picker = Flex.Column();
+        picker.ClassName = "column gap-small";
+        Flex header = Flex.Row();
+        header.ClassName = "row gap-small align-center";
+        Label count = new Label("");
+        count.InlineStyle("flex:1;min-width:0");
+        Button all = new Button(MindI18n.T("ai.all"));
+        all.ControlId = "AiBranchAll";
+        all.ClassName = "secondary small";
+        Button none = new Button(MindI18n.T("ai.none"));
+        none.ControlId = "AiBranchNone";
+        none.ClassName = "secondary small";
+        int pageSize = 4;
+        MindPages pages = new MindPages("AiBranch", pageSize);
+        header.Add(count); header.Add(all); header.Add(none); header.Add(pages.row);
+        picker.Add(header);
+        body.Add(picker);
 
-        Button cancel = new Button(MindI18n.T("dlg.cancel"));
-        cancel.ClassName = "secondary small";
-        cancel.Click.Add(() => { dialog.Hide(); });
-
-        Button newSheetBtn = new Button(MindI18n.T("dlg.ai_new_sheet"));
-        newSheetBtn.ClassName = "secondary small";
-        newSheetBtn.Click.Add(() => {
-            string edited = preview.GetText().Trim();
-            dialog.Hide();
-            MindSheet draft = MindMarkdownExporter.ImportMarkdown(edited, "AI");
-            if (draft != null && draft.rootTopic != null) {
-                CreateLocalSnapshot("Before AI Sheet");
-                MindWorkbook wb = canvas.Workbook();
-                if (wb != null) {
-                    draft.title = draft.rootTopic.title != null && draft.rootTopic.title.Length > 0 ? draft.rootTopic.title : "AI";
-                    wb.sheets.Add(draft);
-                    canvas.SetDirty(true);
-                    canvas.SwitchSheet(wb.sheets.Count - 1);
-                    SyncSheetTabs();
-                    RefreshWindowTitle();
-                    RefreshStatusBar();
-                }
+        List<Checkbox> rows = new List<Checkbox>();
+        List<int> sizes = new List<int>();
+        Action describe = () => {
+            int chosen = selection.CountSelected();
+            count.Text.Set(MindI18n.TFmt2("ai.branches", Convert.ToString(chosen), Convert.ToString(selection.titles.Count)));
+            int added = selection.AddedTopics(sizes);
+            string delta = Convert.ToString(existingTopics) + " → " + Convert.ToString(existingTopics + added);
+            status.Text.Set(chosen == 0 ? MindI18n.T("ai.pick")
+                : MindI18n.TFmt2("ai.impact", delta, Convert.ToString(added)));
+            app.RequestRedraw();
+        };
+        Action changed = () => {
+            for (int i = pages.start; i < pages.end; i = i + 1) {
+                selection.selected[i] = rows[i - pages.start].IsChecked();
             }
-        });
-
-        Button apply = new Button(MindI18n.T("dlg.ai_insert"));
-        apply.ClassName = "primary small";
-        apply.Click.Add(() => {
-            string edited = preview.GetText().Trim();
-            dialog.Hide();
-            MindSheet draft = MindMarkdownExporter.ImportMarkdown(edited, "AI");
-            if (draft == null || draft.rootTopic == null
-                || !AiTargetCurrent(sheet, parentId, documentAtStart, editAtStart)) {
-                SetStatusMessage(MindI18n.T("app.ready"));
-                RefreshStatusBar();
+            describe();
+        };
+        for (int i = 0; i < pageSize; i = i + 1) {
+            Checkbox row = new Checkbox();
+            row.InlineStyle("min-width:0");
+            row.Change.Add(changed);
+            rows.Add(row);
+            picker.Add(row);
+        }
+        Action showPage = () => {
+            pages.Update(selection.titles.Count);
+            int budget = Math.Min(app.Scale(690), app.window.ClientWidth() - app.Scale(40)) - app.Scale(104);
+            for (int i = 0; i < rows.Count; i = i + 1) {
+                int index = pages.start + i;
+                Checkbox row = rows[i];
+                row.Visible = index < pages.end;
+                if (!row.Visible) { continue; }
+                string caption = Convert.ToString(index + 1) + ". (+" + Convert.ToString(sizes[index]) + ") " + selection.titles[index];
+                row.ControlId = "AiBranch" + Convert.ToString(index);
+                row.SetLabel(Ellipsis.Fit(caption, budget, app.Scale(15)));
+                row.Tip = caption;
+                row.SetChecked(selection.selected[index]);
+            }
+            describe();
+        };
+        pages.Bind(showPage);
+        all.Click.Add(() => { selection.SelectAll(true); showPage(); });
+        none.Click.Add(() => { selection.SelectAll(false); showPage(); });
+        Action refresh = () => {
+            List<string>? titles = MindAiDraft.BranchTitles(preview.GetText().Trim(), sizes);
+            picker.Visible = titles != null;
+            if (titles == null) {
+                status.Text.Set(MindI18n.T("ai.invalid"));
+                app.RequestRedraw();
                 return;
             }
-            CreateLocalSnapshot("Before AI Insert");
-            if (!canvas.InsertBranch(parentId, draft.rootTopic)) {
-                SetStatusMessage(MindI18n.T("app.ready"));
-                RefreshStatusBar();
-            }
+            if (selection.Update(titles)) { pages.start = 0; }
+            showPage();
+        };
+        preview.Change.Add(refresh);
+        refresh();
+        dialog.Close.Add(() => {
+            app.Post(() => {
+                preview.Change.Clear();
+                pages.Unbind();
+                all.Click.Clear(); none.Click.Clear();
+                for (int i = 0; i < rows.Count; i = i + 1) { rows[i].Change.Clear(); }
+            });
         });
-        dialog.Close.Add(() => { app.Post(() => { cancel.Click.Clear(); newSheetBtn.Click.Clear(); apply.Click.Clear(); }); });
-        dialog.Actions(new List<Control> { cancel, newSheetBtn, apply });
+    }
+
+    static void ShowAiBranchPreview(App app, MindSheet sheet, string parentId,
+        int documentAtStart, int editAtStart, int mode, string result) {
+        MindTopic? target = sheet.FindTopic(parentId);
+        if (target == null) { ShowToast("warning", MindI18n.T("ai.stale")); return; }
+        string title = (target.title ?? "").Replace("\r", " ").Replace("\n", " ");
+        Modal dialog = new Modal(MindI18n.T("ai.preview") + " · " + FileCaption(title, 255));
+        dialog.Width(690);
+        dialog.MaskClosable(false);
+        Flex body = Flex.Column();
+        body.ClassName = "column gap-small";
+        TextArea preview = new TextArea();
+        preview.ControlId = "AiPreview";
+        preview.InlineStyle("height:164px;min-width:0");
+        preview.SetText(result);
+        body.Add(preview);
+        Label status = new Label("");
+        status.ControlId = "AiPreviewStatus";
+        status.IsWrap = true;
+        MindAiBranchSelection selection = new MindAiBranchSelection();
+        BindAiBranches(app, dialog, body, preview, status, selection, target.CountSubtree());
+        body.Add(status);
+        SetModalBody(dialog, body);
+        Button cancel = new Button(MindI18n.T("dlg.cancel"));
+        cancel.ClassName = "secondary small";
+        cancel.ControlId = "AiDiscard";
+        cancel.Click.Add(() => { dialog.Hide(); });
+        Action<int> commit = (int destination) => {
+            if (!dialog.IsOpen() || !AiTargetCurrent(sheet, parentId, documentAtStart, editAtStart)) {
+                status.Text.Set(MindI18n.T("ai.stale")); return;
+            }
+            string edited = preview.GetText().Trim();
+            if (edited.Length == 0 || edited.Length > MindAiDraft.OutputLimit) {
+                status.Text.Set(MindI18n.T("ai.invalid")); preview.Focus(); return;
+            }
+            MindSheet? draft = null;
+            if (destination != 2) {
+                draft = selection.ParseSelected(edited, mode);
+                if (draft == null) {
+                    status.Text.Set(MindI18n.T(selection.CountSelected() == 0 && MindAiDraft.BranchTitles(edited) != null
+                        ? "ai.pick" : "ai.invalid"));
+                    app.RequestRedraw();
+                    preview.Focus();
+                    return;
+                }
+            }
+            if (!CreateLocalSnapshot(MindI18n.T("ai.before"))) {
+                status.Text.Set(MindI18n.T("ai.snapshot"));
+                app.RequestRedraw();
+                return;
+            }
+            bool applied = false;
+            if (destination == 2) { applied = canvas.AppendTopicNote(parentId, edited); }
+            else if (destination == 1 && draft != null) { applied = canvas.InsertSheet(draft, MindI18n.T("dlg.ai_new_sheet")); }
+            else if (draft != null) { applied = canvas.InsertBranch(parentId, draft.rootTopic); }
+            if (!applied) { status.Text.Set(MindI18n.T("ai.stale")); return; }
+            dialog.Hide();
+        };
+        Button note = new Button(MindI18n.T("ai.note"));
+        note.ControlId = "AiAppendNote";
+        note.ClassName = "secondary small";
+        note.Click.Add(() => { commit(2); });
+        Button newSheetBtn = new Button(MindI18n.T("dlg.ai_new_sheet"));
+        newSheetBtn.ControlId = "AiNewSheet";
+        newSheetBtn.ClassName = "secondary small";
+        newSheetBtn.Click.Add(() => { commit(1); });
+        Button apply = new Button(MindI18n.T("dlg.ai_insert"));
+        apply.ControlId = "AiInsert";
+        apply.ClassName = "primary small";
+        apply.Click.Add(() => { commit(0); });
+        dialog.Close.Add(() => {
+            app.Post(() => {
+                cancel.Click.Clear(); note.Click.Clear(); newSheetBtn.Click.Clear(); apply.Click.Clear();
+                dialog.Close.Clear();
+            });
+        });
+        dialog.Actions(new List<Control> { cancel, note, newSheetBtn, apply });
         dialog.Show(app);
     }
 }

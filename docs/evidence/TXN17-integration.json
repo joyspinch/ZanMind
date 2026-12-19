@@ -1,0 +1,149 @@
+{
+  "scope": "Local Windows tests with simulated update and WSL2 isolated dpkg/Xvfb only",
+  "formal_acceptance": false,
+  "release_authorized": false,
+  "windows_exe": "18055d17df983df7337d07a46fe18e714bd96d7f0ffd9fd5c4a8cfecd19d2f49",
+  "linux_elf": "f0e3555887a152866348bb0c2032c3210c369fa3017a3b9cee2984065bfc6386",
+  "deb": "5f88ea8ddcdcd73bc2ce41544457b51c35113419b36bbbfe73b50eb5419e1fba",
+  "sdk_zip": "2d376e8f05403b14a504aef46feee1ac90ba0402640a006fe089cbefe118db2d",
+  "desktop": {
+    "presents_per_session": 4,
+    "report_sha256": "dba19249b9f68bb2fb4af98eaf1615b43cbc625dac92fd5e75d6769513c34e3b"
+  },
+  "dpi": {
+    "scales": {
+      "dpi96": 100,
+      "dpi144": 150,
+      "dpi192": 200,
+      "xft144": 150
+    },
+    "report_sha256": "6910f14cbbb0d40489560a0b78d9c6e12b6f6f8c130d98e4a02cd17d462e4e16"
+  },
+  "metadata": {
+    "cases": {
+      "hardlink": {
+        "draft_mode": 384,
+        "draft": "4043c79273908421d5a4129cf7192a48d5a7da52e1161cce358c8188f76b9f70",
+        "before": {
+          "inode": 17,
+          "links": 2,
+          "value": "27248a71becd166d4d0e6a09d9c6bd28c7a4c2bee41cdcddbc69a3803307d903"
+        },
+        "protected_mode": 384,
+        "link": null,
+        "after": {
+          "inode": 17,
+          "links": 2,
+          "value": "27248a71becd166d4d0e6a09d9c6bd28c7a4c2bee41cdcddbc69a3803307d903"
+        },
+        "removed": true,
+        "saved_mode": 384,
+        "saved": "4043c79273908421d5a4129cf7192a48d5a7da52e1161cce358c8188f76b9f70"
+      },
+      "xattr": {
+        "draft_mode": 384,
+        "draft": "4043c79273908421d5a4129cf7192a48d5a7da52e1161cce358c8188f76b9f70",
+        "before": {
+          "inode": 118,
+          "links": 1,
+          "value": "00ff5a616e4d696e6400"
+        },
+        "protected_mode": 384,
+        "link": null,
+        "after": {
+          "inode": 118,
+          "links": 1,
+          "value": "00ff5a616e4d696e6400"
+        },
+        "removed": true,
+        "saved_mode": 384,
+        "saved": "4043c79273908421d5a4129cf7192a48d5a7da52e1161cce358c8188f76b9f70"
+      }
+    },
+    "report_sha256": "3c95559a425e79b011abdcc512113ab1f774b1637462d4b657eb0c060c5702dd"
+  },
+  "shared": {
+    "cases": {
+      "readonly": {
+        "draft_mode": 384,
+        "draft": "4043c79273908421d5a4129cf7192a48d5a7da52e1161cce358c8188f76b9f70",
+        "protected_mode": 256,
+        "link": null,
+        "retry_mode": 416,
+        "owner": 0,
+        "group": 0,
+        "saved_mode": 416,
+        "saved": "4043c79273908421d5a4129cf7192a48d5a7da52e1161cce358c8188f76b9f70",
+        "saved_owner": 0,
+        "saved_group": 0
+      },
+      "link": {
+        "draft_mode": 384,
+        "draft": "4043c79273908421d5a4129cf7192a48d5a7da52e1161cce358c8188f76b9f70",
+        "protected_mode": 384,
+        "link": "backing",
+        "retry_mode": 432,
+        "owner": 0,
+        "group": 0,
+        "saved_mode": 432,
+        "saved": "4043c79273908421d5a4129cf7192a48d5a7da52e1161cce358c8188f76b9f70",
+        "saved_owner": 0,
+        "saved_group": 0
+      }
+    },
+    "report_sha256": "5d33a04ed2332f3838aeebabcf3c73c8f8ce299f4f6185f2b1d66872d4914811"
+  },
+  "rollback": {
+    "old": "30294f19d0e5756bd152f578e62e9ce0077d0af2c23ba1d6052777a0217a0393",
+    "new": "18055d17df983df7337d07a46fe18e714bd96d7f0ffd9fd5c4a8cfecd19d2f49",
+    "test_version": "0.1.1",
+    "report_sha256": "8eb1746888a316b8f45001633a0f30cdbc55c0e6c36a86ef5fef5401cf43d4b0",
+    "scope": "local synthetic version and ephemeral signer"
+  },
+  "drafts": {
+    "replace": {
+      "rounds_per_backend": 2,
+      "report_sha256": "2828f703c047e5f11edf9fee14abd289325ce22643dff0b73e6254a3337f0725"
+    },
+    "touch": {
+      "rounds_per_backend": 2,
+      "report_sha256": "80cd85951c0853fc4b02b1d8fb41f8564bef40dcdc0e2329515a58ad35976bc5"
+    }
+  },
+  "parallel_recovery": {
+    "sessions": 128,
+    "min_overlap_seconds": 2.7810000000172295,
+    "runtime_min_overlap_seconds": 2.793,
+    "report_sha256": "63e0b99f809f185bdd061bc108aad7b6716fa300a5aeb16add39fbd3b583c5f4"
+  },
+  "receipt_sha256": {
+    "docs/evidence/TXN17-checkpoint.json": "bd04a03eac798cd9fca507606e455fb635a5314cafc580ee4a4496cc220915ba",
+    "build/test_artifacts/txn17-pinned/ZanMind.exe": "18055d17df983df7337d07a46fe18e714bd96d7f0ffd9fd5c4a8cfecd19d2f49",
+    "build/linux-delivery/dynamic-x3h8oywd/build.json": "464531c9a30c949966916098676e5a72eff51dbc376d7b1bd6ec382c1092400d",
+    "build/linux-delivery/dynamic-x3h8oywd/ZanMind": "f0e3555887a152866348bb0c2032c3210c369fa3017a3b9cee2984065bfc6386",
+    "build/linux-delivery/run-2jstho4c/ZanMind-0.1.0-linux-x64-5f88ea8ddcdc.deb": "5f88ea8ddcdcd73bc2ce41544457b51c35113419b36bbbfe73b50eb5419e1fba",
+    "build/txn17/integration.py": "09de162935b1a497436f6176c299fa08df9f9a41225e08b12a97e37927118370",
+    "qa/verify_delivery.py": "b614b376163346ed1840e2519abda8090cca72a42b38c05b7917dfc16cb2c803",
+    "build/linux-delivery/accept-m4znuang/report.json": "ec51d24ffa4d02d4154baf28b62ed941d4cde71e18757a90a75dbcd2f8ca1a05",
+    "build/linux-delivery/run-2jstho4c/report.json": "78cb1396c79e7b4cdd9027c5165930c98b79d07750c69e0b3f07cf4586836108",
+    "build/linux-delivery/smoke-q9od5crz/report.json": "dba19249b9f68bb2fb4af98eaf1615b43cbc625dac92fd5e75d6769513c34e3b",
+    "build/linux-delivery/dpi-vr71t2e0/report.json": "6910f14cbbb0d40489560a0b78d9c6e12b6f6f8c130d98e4a02cd17d462e4e16",
+    "build/linux-delivery/recovery-97l0p3sh/report.json": "3c95559a425e79b011abdcc512113ab1f774b1637462d4b657eb0c060c5702dd",
+    "build/linux-delivery/recovery-ayh1vby2/report.json": "5d33a04ed2332f3838aeebabcf3c73c8f8ce299f4f6185f2b1d66872d4914811",
+    "build/test_artifacts/portable-stop-8814bd4844d54e9fa8528e62c937fa5e/report.json": "8eb1746888a316b8f45001633a0f30cdbc55c0e6c36a86ef5fef5401cf43d4b0",
+    "build/test_artifacts/recovery-replace-3ns5nvfv/report.json": "2828f703c047e5f11edf9fee14abd289325ce22643dff0b73e6254a3337f0725",
+    "build/test_artifacts/recovery-touch-bqdd7xfj/report.json": "80cd85951c0853fc4b02b1d8fb41f8564bef40dcdc0e2329515a58ad35976bc5",
+    "build/test_artifacts/recovery-parallel-pqbumrge/report.json": "63e0b99f809f185bdd061bc108aad7b6716fa300a5aeb16add39fbd3b583c5f4",
+    "build/txn17/metadata-negative.log": "56c4c2a2ff723a559b28e63f10000b3aa86cb5093623846b5d7fcbca00dd9131",
+    "build/txn17/shared-negative.log": "cbf28eb3f67ea42b9950c153f7137464137dbe473c62f8608e61c41c6a4c1761",
+    "build/txn17-accept2.log": "7454878c41d97eb8da8f1b29afc6d54472b14656b0c618c99ec636b104377642",
+    "build/txn17-build0751.log": "b8cb75f19ee85fb10f14713e1c3eb208297465dbe181c5e89391b71747fb6326",
+    "build/txn17-dpi.log": "ae76bb7174147873a69098b90600b12bf8d0322fbb09e54651169858a6ac6f2f",
+    "build/txn17-linux-shared.log": "aec9d3017f036b293317cc5dec2a73ce7513e674defc5e2af0e61c6e6f0f90d6",
+    "build/txn17-linux-metadata.log": "699b43fc7a8de8018ea7886d87ce2ee17b0d06492a545be094b93317c03be7a0",
+    "build/txn17-interruption.log": "5df9e001680802047c507e0da4fb52c77e91dfb1349b3aacdcc903e2201e718f",
+    "build/txn17-draft-replace.log": "16e542916847a87fa94c6e38890dd80f14761d0d2b8febd04c5633a30435a59d",
+    "build/txn17-draft-touch.log": "1209ebeff875f669995001c638119c9dbf83b2473338327b2f9fd2175d7f3ae7",
+    "build/txn17-parallel-recovery.log": "f182ecd893ffcce48ad934b7e1e2a2575f72ed6d4dd52420c3da34df6901eefc"
+  }
+}

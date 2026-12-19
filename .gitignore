@@ -12,6 +12,7 @@
 *.zpx1.tmp
 zan_leaks.log
 _scratch/
+__pycache__/
 
 # ---- 编辑器 / IDE ----
 .vscode/

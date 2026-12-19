@@ -1,4 +1,5 @@
 name = ZanMind
+capabilities = ["Clipboard", "File", "Native", "Net", "Process"]
 type = gui
 entry = src/ZanMindApp.zan
 target = exe

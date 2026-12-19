@@ -11,10 +11,10 @@ public class MindI18n {
     public const string LangEs = "es-ES";
 
     private static string s_lang = "zh-CN";
-    private static Dict<string, string> s_zh = null;
-    private static Dict<string, string> s_zhTw = null;
-    private static Dict<string, string> s_en = null;
-    private static Dict<string, string> s_es = null;
+    private static Dict<string, string>? s_zh = null;
+    private static Dict<string, string>? s_zhTw = null;
+    private static Dict<string, string>? s_en = null;
+    private static Dict<string, string>? s_es = null;
 
     public static string Language() {
         return MindI18n.s_lang;
@@ -67,12 +67,13 @@ public class MindI18n {
     public static string T(string key) {
         if (key == null || key.Length == 0) { return ""; }
         MindI18n.EnsureTables();
-        Dict<string, string> table = MindI18n.ActiveTable();
+        Dict<string, string>? table = MindI18n.ActiveTable();
         string val = "";
         if (table != null && table.TryGetValue(key, out val)) {
             return val;
         }
-        if (MindI18n.s_zh != null && MindI18n.s_zh.TryGetValue(key, out val)) {
+        Dict<string, string>? fallback = MindI18n.s_zh;
+        if (fallback != null && fallback.TryGetValue(key, out val)) {
             return val;
         }
         return key;
@@ -89,7 +90,7 @@ public class MindI18n {
         return s.Replace("{1}", arg1 != null ? arg1 : "");
     }
 
-    private static Dict<string, string> ActiveTable() {
+    private static Dict<string, string>? ActiveTable() {
         if (MindI18n.s_lang == MindI18n.LangZhTw) { return MindI18n.s_zhTw; }
         if (MindI18n.s_lang == MindI18n.LangEn) { return MindI18n.s_en; }
         if (MindI18n.s_lang == MindI18n.LangEs) { return MindI18n.s_es; }
@@ -145,6 +146,9 @@ public class MindI18n {
         MindI18n.AddEntry("tb.outline", "大纲", "大綱", "Outline", "Esquema");
         MindI18n.AddEntry("tb.inspector", "格式", "格式", "Format", "Formato");
         MindI18n.AddEntry("tb.settings", "设置", "設定", "Settings", "Ajustes");
+
+        MindI18n.AddEntry("quick.task", "任务", "任務", "Task", "Tarea");
+        MindI18n.AddEntry("quick.selection", "已选 {0}", "已選 {0}", "{0} selected", "Selección ({0})");
 
         // Sheet Bar
         MindI18n.AddEntry("bar.sheet_ops", "画布", "畫布", "Sheet", "Hoja");
@@ -303,10 +307,89 @@ public class MindI18n {
         MindI18n.AddEntry("dlg.skin_label", "工作台皮肤", "工作台主題", "Workbench Skin", "Apariencia");
         MindI18n.AddEntry("dlg.skin_light", "浅色工作台", "淺色工作台", "Light Workbench", "Claro");
         MindI18n.AddEntry("dlg.skin_dark", "深色工作台", "深色工作台", "Dark Workbench", "Oscuro");
+        MindI18n.AddEntry("file.missing", "未找到文件", "找不到檔案", "File not found", "Archivo no encontrado");
+        MindI18n.AddEntry("file.blank", "已新建空白思维导图", "已新增空白心智圖", "New blank map", "Nuevo mapa en blanco");
+        MindI18n.AddEntry("file.opening", "正在打开", "正在開啟", "Opening", "Abriendo");
+        MindI18n.AddEntry("file.cancelled", "当前导图有改动，已取消打开", "目前心智圖有變更，已取消開啟", "Open cancelled to keep your edits", "Apertura cancelada para conservar los cambios");
+        MindI18n.AddEntry("file.open_error", "打开失败", "開啟失敗", "Could not open", "No se pudo abrir");
+        MindI18n.AddEntry("file.opened", "已打开", "已開啟", "Opened", "Abierto");
+        MindI18n.AddEntry("file.imported", "已导入", "已匯入", "Imported", "Importado");
+        MindI18n.AddEntry("file.saving", "正在保存", "正在儲存", "Saving", "Guardando");
+        MindI18n.AddEntry("file.save_error", "保存失败", "儲存失敗", "Could not save", "No se pudo guardar");
+        MindI18n.AddEntry("file.save_conflict", "文件已被修改或移除，请另存为", "檔案已被修改或移除，請另存新檔", "The file changed or was removed. Save a copy.", "El archivo cambió o se eliminó. Guarda una copia.");
+        MindI18n.AddEntry("file.save_busy", "文件正在使用，请稍后重试或另存为", "檔案使用中，請稍後重試或另存新檔", "The file is busy. Try again or save a copy.", "El archivo está en uso. Vuelve a intentarlo o guarda una copia.");
+        MindI18n.AddEntry("file.save_protected", "目标只读或是链接，请另存为", "目標唯讀或為連結，請另存新檔", "The destination is read-only or a link. Save a copy.", "El destino es de solo lectura o es un enlace. Guarda una copia.");
+        MindI18n.AddEntry("file.save_permissions", "无法写入或保留文件权限，请另存为", "無法寫入或保留檔案權限，請另存新檔", "Cannot write or preserve file permissions. Save a copy.", "No se puede escribir o conservar los permisos. Guarda una copia.");
+        MindI18n.AddEntry("file.save_metadata", "无法保留硬链接或文件附加信息，请另存为新文件", "無法保留硬連結或檔案附加資訊，請另存新檔", "Cannot preserve hard links or file metadata. Save as a new file.", "Se perderían enlaces físicos o metadatos. Guarda una copia.");
+        MindI18n.AddEntry("file.saved", "已保存", "已儲存", "Saved", "Guardado");
+        MindI18n.AddEntry("file.outdated", "已保存旧版本，最新更改仍需保存", "已儲存舊版本，最新變更仍需儲存", "Earlier version saved. Save again for recent edits.", "Versión anterior guardada. Vuelve a guardar los últimos cambios.");
+        MindI18n.AddEntry("file.exported", "已导出", "已匯出", "Exported", "Exportado");
+        MindI18n.AddEntry("file.export_error", "导出失败", "匯出失敗", "Export failed", "Error al exportar");
+        MindI18n.AddEntry("file.keep_one", "至少保留一个画布", "至少保留一個畫布", "Keep at least one sheet", "Conserva al menos una hoja");
+        MindI18n.AddEntry("file.save_first", "请先保存修改再关闭画布", "請先儲存變更再關閉畫布", "Save changes before closing this sheet", "Guarda los cambios antes de cerrar esta hoja");
+        MindI18n.AddEntry("file.selected", "已选 {0} 个主题", "已選 {0} 個主題", "{0} selected", "{0} seleccionados");
+        MindI18n.AddEntry("file.recovery_error", "无法写入恢复草稿", "無法寫入復原草稿", "Could not save recovery draft", "No se pudo guardar la copia de recuperación");
+        MindI18n.AddEntry("file.recover_title", "恢复未保存的导图", "復原未儲存的心智圖", "Recover unsaved map", "Recuperar mapa sin guardar");
+        MindI18n.AddEntry("file.recover_info", "找到恢复草稿，恢复后可另存为新文件。", "找到復原草稿，復原後可另存新檔。", "Restore this draft and save it as a new file.", "Recupera el borrador y guárdalo como archivo nuevo.");
+        MindI18n.AddEntry("file.recover", "恢复", "復原", "Restore", "Recuperar");
+        MindI18n.AddEntry("file.later", "稍后", "稍後", "Later", "Más tarde");
+        MindI18n.AddEntry("file.restored", "已恢复草稿，请另存为导图文件", "已復原草稿，請另存新檔", "Draft recovered. Save it as a new file.", "Borrador recuperado. Guárdalo como archivo nuevo.");
+        MindI18n.AddEntry("file.legacy", "保留 XMind 8 原稿，另存为 ZEN", "保留 XMind 8 原稿，另存為 ZEN", "Keep XMind 8 original and save as ZEN", "Conservar el original de XMind 8 y guardar como ZEN");
+        MindI18n.AddEntry("ai.tasks", "拆解为待办任务", "拆解為待辦任務", "Create tasks", "Crear tareas");
+        MindI18n.AddEntry("ai.ask", "导图问答", "心智圖問答", "Ask the map", "Preguntar al mapa");
+        MindI18n.AddEntry("ai.slides", "演说提纲", "簡報大綱", "Presentation outline", "Guion de presentación");
+        MindI18n.AddEntry("ai.meeting", "会议纪要", "會議紀要", "Meeting minutes", "Acta de reunión");
+        MindI18n.AddEntry("ai.protocol", "接口协议", "介面協定", "Protocol", "Protocolo");
+        MindI18n.AddEntry("ai.model", "模型", "模型", "Model", "Modelo");
+        MindI18n.AddEntry("ai.forget", "清除本次会话密钥", "清除本次工作階段金鑰", "Forget session key", "Olvidar clave de sesión");
+        MindI18n.AddEntry("ai.ping_hint", "密钥仅本次使用。测试会发送 ping，可能产生费用。", "金鑰僅本次使用。測試會傳送 ping，可能產生費用。", "Session key only. Testing sends ping and may incur charges.", "Clave temporal. La prueba envía ping y puede tener coste.");
+        MindI18n.AddEntry("ai.ping", "测试连接", "測試連線", "Test connection", "Probar conexión");
+        MindI18n.AddEntry("ai.ok", "模型已响应", "模型已回應", "Model responded", "El modelo respondió");
+        MindI18n.AddEntry("ai.config", "请填写模型及有效的 HTTPS 基址。本机可用 HTTP。", "請填寫模型及有效的 HTTPS 基址。本機可用 HTTP。", "Enter a model and HTTPS base URL. HTTP is local only.", "Indica el modelo y URL HTTPS. HTTP solo en local.");
+        MindI18n.AddEntry("ai.migrated", "旧密钥已从设置文件移除，仅本次可用。", "舊金鑰已從設定檔移除，僅本次可用。", "Saved key removed from settings. Re-enter next session.", "Clave eliminada del archivo. Vuelve a introducirla al iniciar.");
+        MindI18n.AddEntry("ai.migration_failed", "未能移除设置文件中的旧密钥，请检查写入权限。", "無法移除設定檔中的舊金鑰，請檢查寫入權限。", "Could not remove the old key from settings. Check permissions.", "No se pudo eliminar la clave anterior. Revisa los permisos.");
+        MindI18n.AddEntry("ai.save_failed", "设置未保存，请重试并检查文件权限。", "設定未儲存，請重試並檢查檔案權限。", "Settings not saved. Retry and check permissions.", "Ajustes sin guardar. Reintenta y revisa los permisos.");
+        MindI18n.AddEntry("settings.conflict", "AI 设置已在别处更改，请重启后再编辑。", "AI 設定已在別處變更，請重新啟動後再編輯。", "AI settings changed elsewhere. Restart before editing.", "La IA cambió en otra ventana. Reinicia antes de editar.");
+        MindI18n.AddEntry("settings.unreadable", "无法读取设置，已保留原文件。", "無法讀取設定，已保留原檔案。", "Cannot read settings. Original file preserved.", "Ajustes ilegibles. Se conserva el archivo original.");
+        MindI18n.AddEntry("ai.branch", "当前分支", "目前分支", "Current branch", "Rama actual");
+        MindI18n.AddEntry("ai.selection", "仅选中主题（{0}）", "僅選取主題（{0}）", "Selected topics ({0})", "Temas seleccionados ({0})");
+        MindI18n.AddEntry("ai.sheet", "整张画布", "整張畫布", "Entire sheet", "Hoja completa");
+        MindI18n.AddEntry("ai.notes", "包含备注", "包含備註", "Include notes", "Incluir notas");
+        MindI18n.AddEntry("ai.fill", "重新填入正文", "重新填入內文", "Refill source", "Rellenar texto");
+        MindI18n.AddEntry("ai.instruction", "补充要求或问题（可选）", "補充要求或問題（選填）", "Additional instructions or question (optional)", "Instrucciones o pregunta (opcional)");
+        MindI18n.AddEntry("ai.source", "输入或粘贴正文，发送前可编辑", "輸入或貼上內文，傳送前可編輯", "Paste or edit the source before sending", "Pega o edita el texto antes de enviarlo");
+        MindI18n.AddEntry("ai.privacy", "发送任务、语言、要求和编辑后的正文。不会自动附带文件或链接。", "傳送任務、語言、要求和編輯後的內文。不會自動附加檔案或連結。", "Sends the task, language, instructions and edited text. No files or links are added.", "Se envían tarea, idioma, instrucciones y texto editado. No se añaden archivos ni enlaces.");
+        MindI18n.AddEntry("ai.manual", "手动输入", "手動輸入", "Manual input", "Entrada manual");
+        MindI18n.AddEntry("ai.titles", "仅标题", "僅標題", "Titles only", "Solo títulos");
+        MindI18n.AddEntry("ai.with_notes", "标题和备注", "標題和備註", "Titles and notes", "Títulos y notas");
+        MindI18n.AddEntry("ai.scope_size", "来源：{0} · {1}/16,000 字节 · 超限不截断", "來源：{0} · {1}/16,000 位元組 · 超限不截斷", "Source: {0} · {1}/16,000 bytes · No truncation", "Origen: {0} · {1}/16.000 bytes · Sin recortes");
+        MindI18n.AddEntry("ai.refill", "范围或备注选项已变更，请重新填入正文并核对。", "範圍或備註選項已變更，請重新填入內文並核對。", "Scope or notes changed. Refill and review the source before sending.", "Cambió el alcance o las notas. Vuelve a rellenar y revisar el texto.");
+        MindI18n.AddEntry("ai.large", "范围过大，未截断或填入。请缩小范围重填，或清空正文再粘贴节选。", "範圍過大，未截斷或填入。請縮小範圍重填，或清空內文再貼上節錄。", "Scope too large. Nothing truncated or filled. Narrow it or clear the text and paste an excerpt.", "Alcance excesivo. No se recortó ni rellenó. Redúcelo o borra el texto y pega un fragmento.");
+        MindI18n.AddEntry("ai.size", "要求与正文合计需 1–16,000 字节，超限不会截断发送。", "要求與內文合計需 1–16,000 位元組，超限不會截斷傳送。", "Enter 1–16,000 bytes in total. Oversized text is never truncated or sent.", "Introduce entre 1 y 16.000 bytes en total. El exceso no se recorta ni se envía.");
+        MindI18n.AddEntry("ai.question", "请在要求栏填写问题。", "請在要求欄填寫問題。", "Enter your question above.", "Escribe tu pregunta arriba.");
+        MindI18n.AddEntry("ai.wait", "正在生成。取消后将忽略回复，服务商可能已计费。", "正在產生。取消後將忽略回覆，服務商可能已計費。", "Generating. Cancel discards the reply. Charges may still apply.", "Generando. Cancelar descarta la respuesta, pero puede haber cargos.");
+        MindI18n.AddEntry("ai.busy", "请求中…", "請求中…", "Working…", "Procesando…");
+        MindI18n.AddEntry("ai.failed", "请求失败，请检查网络、接口协议和模型。", "請求失敗，請檢查網路、介面協定和模型。", "Request failed. Check connection, protocol and model.", "Error de solicitud. Revisa red, protocolo y modelo.");
+        MindI18n.AddEntry("ai.auth", "认证失败，请检查密钥及模型权限。", "驗證失敗，請檢查金鑰及模型權限。", "Authentication failed. Check key and model access.", "Error de autenticación. Revisa la clave y el acceso.");
+        MindI18n.AddEntry("ai.rate", "请求受限，请稍后重试。", "請求受限，請稍後重試。", "Rate limited. Try again later.", "Límite alcanzado. Inténtalo más tarde.");
+        MindI18n.AddEntry("ai.timeout", "服务响应超时，请稍后重试。", "服務回應逾時，請稍後重試。", "Request timed out. Try again later.", "Tiempo agotado. Inténtalo más tarde.");
+        MindI18n.AddEntry("ai.empty", "回复为空或超过 24,000 字节，请缩小范围。", "回覆為空或超過 24,000 位元組，請縮小範圍。", "Empty or oversized reply. Narrow the scope.", "Respuesta vacía o demasiado larga. Reduce el alcance.");
+        MindI18n.AddEntry("ai.stale", "目标已变化，请重新打开 AI 助手。", "目標已變更，請重新開啟 AI 助手。", "Target changed. Reopen AI Studio.", "El destino cambió. Vuelve a abrir el asistente.");
+        MindI18n.AddEntry("ai.preview", "核对并编辑 AI 草稿", "核對並編輯 AI 草稿", "Review and edit AI draft", "Revisar y editar borrador");
+        MindI18n.AddEntry("ai.invalid", "导图需一个 # 根标题和至少一个 ## 子标题，最多 6 层、160 项。", "心智圖需一個 # 根標題及至少一個 ## 子標題，最多 6 層、160 項。", "Use one # root and ## children. Up to 6 levels and 160 topics.", "Usa una raíz # e hijos ##. Hasta 6 niveles y 160 temas.");
+        MindI18n.AddEntry("ai.review", "请核实生成内容。应用后可用 Ctrl+Z 撤销。", "請核實產生內容。套用後可用 Ctrl+Z 復原。", "Check the content before applying. Undo with Ctrl+Z.", "Revisa el contenido. Deshaz con Ctrl+Z.");
+        MindI18n.AddEntry("ai.impact", "插入后当前分支 {0} 个主题 · 新画布 {1} 个主题（含根主题）。可用 Ctrl+Z 撤销。", "插入後目前分支 {0} 個主題 · 新畫布 {1} 個主題（含根主題）。可用 Ctrl+Z 復原。", "Insert here {0} topics · New sheet {1} topics including root. Undo with Ctrl+Z.", "Insertar aquí {0} temas · Hoja nueva con {1} temas incluida la raíz. Deshaz con Ctrl+Z.");
+        MindI18n.AddEntry("ai.branches", "顶层分支 · 已选 {0}/{1}", "頂層分支 · 已選 {0}/{1}", "Top-level branches · {0}/{1} selected", "Ramas principales · {0}/{1} elegidas");
+        MindI18n.AddEntry("ai.all", "全选", "全選", "Select all", "Todas");
+        MindI18n.AddEntry("ai.none", "全不选", "全不選", "Select none", "Ninguna");
+        MindI18n.AddEntry("ai.pick", "请至少勾选一个顶层分支。", "請至少勾選一個頂層分支。", "Select at least one top-level branch.", "Elige al menos una rama principal.");
+        MindI18n.AddEntry("ai.note", "追加全文到备注", "附加全文至備註", "Append full text to note", "Añadir todo a la nota");
+        MindI18n.AddEntry("ai.before", "应用 AI 草稿之前", "套用 AI 草稿之前", "Before AI edit", "Antes de aplicar IA");
+        MindI18n.AddEntry("ai.snapshot", "快照保存失败，文档未改动，草稿已保留。请检查快照索引、写入权限和磁盘空间，再点原按钮重试。", "快照儲存失敗，文件未變更，草稿已保留。請檢查快照索引、寫入權限和磁碟空間，再按原按鈕重試。", "Snapshot failed. Document unchanged, draft kept. Check the index, permissions and free space, then click the same button to retry.", "Falló la copia. Documento sin cambios y borrador conservado. Revisa el índice, los permisos y el espacio. Pulsa de nuevo el mismo botón.");
         MindI18n.AddEntry("dlg.ai_section", "AI 服务配置（留空则读取环境变量）", "AI 服務設定（留空時讀取環境變數）", "AI Provider (empty falls back to env vars)", "Proveedor IA (vacío usa variables de entorno)");
         MindI18n.AddEntry("dlg.ai_url", "API Base URL（OpenAI 兼容，如 https://api.openai.com/v1）", "API Base URL（OpenAI 相容，如 https://.../v1）", "API Base URL (OpenAI-compatible, e.g. https://.../v1)", "URL Base API (compatible OpenAI)");
         MindI18n.AddEntry("dlg.ai_model", "模型名称（如 gpt-4o-mini / deepseek-chat）", "模型名稱（如 gpt-4o-mini / deepseek-chat）", "Model Name (e.g. gpt-4o-mini)", "Nombre del modelo (ej. gpt-4o-mini)");
-        MindI18n.AddEntry("dlg.ai_key", "API Key（仅保存在本机用户目录）", "API Key（僅儲存在本機使用者目錄）", "API Key (stored locally only)", "Clave API (solo almacenamiento local)");
+        MindI18n.AddEntry("dlg.ai_key", "仅本次使用，留空保留当前密钥", "僅本次使用，留空保留目前金鑰", "Session only. Leave blank to keep the current key.", "Solo esta sesión. En blanco se conserva la clave.");
         MindI18n.AddEntry("dlg.settings_saved", "设置已保存并立即生效", "設定已儲存並立即生效", "Preferences saved and applied", "Preferencias guardadas y aplicadas");
 
         MindI18n.AddEntry("dlg.search_title", "全局查找与替换", "全域搜尋與取代", "Find & Replace", "Buscar y Reemplazar");
@@ -354,18 +437,20 @@ public class MindI18n {
         MindI18n.AddEntry("dlg.present_prev", "上一页 (←)", "上一頁 (←)", "Prev (←)", "Anterior (←)");
         MindI18n.AddEntry("dlg.present_next", "下一页 (→)", "下一頁 (→)", "Next (→)", "Siguiente (→)");
         MindI18n.AddEntry("dlg.present_sync", "画布同步定位", "畫布同步定位", "Sync Canvas", "Sincronizar");
+        MindI18n.AddEntry("dlg.present_notes", "查看备注", "查看備註", "Show notes", "Ver notas");
+        MindI18n.AddEntry("dlg.present_back", "返回幻灯片", "返回投影片", "Back to slide", "Volver a la diapositiva");
 
         MindI18n.AddEntry("dlg.ai_title", "AI 导图工作台 — {0}", "AI 心智圖工作台 — {0}", "AI Mind Studio — {0}", "Estudio IA — {0}");
         MindI18n.AddEntry("dlg.ai_mode_text", "文本转分支", "文字轉分支", "Text to Branch", "Texto a Rama");
         MindI18n.AddEntry("dlg.ai_mode_expand", "头脑风暴扩写", "腦力激盪擴寫", "Brainstorm Expand", "Lluvia de Ideas");
         MindI18n.AddEntry("dlg.ai_mode_summary", "提炼总结", "提煉總結", "Summarize Branch", "Resumir Rama");
-        MindI18n.AddEntry("dlg.ai_mode_translate", "翻译为当前语言", "翻譯為目前語言", "Translate Subtree", "Traducir Rama");
+        MindI18n.AddEntry("dlg.ai_mode_translate", "翻译分支", "翻譯分支", "Translate branch", "Traducir rama");
         MindI18n.AddEntry("dlg.ai_send", "生成预览", "產生預覽", "Generate", "Generar");
         MindI18n.AddEntry("dlg.ai_insert", "插入分支", "插入分支", "Insert Branch", "Insertar Rama");
         MindI18n.AddEntry("dlg.ai_config_missing", "请先在「设置」中配置 AI Base URL 和模型，或设置环境变量", "請先於「設定」組態 AI Base URL 與模型，或設定環境變數", "Configure AI Base URL & Model in Settings (or env vars)", "Configura URL Base y Modelo de IA en Ajustes");
 
         MindI18n.AddEntry("dlg.unsaved_title", "未保存的更改", "未儲存的變更", "Unsaved Changes", "Cambios sin guardar");
-        MindI18n.AddEntry("dlg.unsaved_msg", "“{0}”有未保存的更改，{1}前要保存吗？", "「{0}」有未儲存的變更，{1}前要儲存嗎？", "\"{0}\" has unsaved changes. Save before {1}?", "\"{0}\" tiene cambios sin guardar. ¿Guardar antes de {1}?");
+        MindI18n.AddEntry("dlg.unsaved_prompt", "{0}前要保存当前导图的更改吗？", "{0}前要儲存目前心智圖的變更嗎？", "Save changes to the current map before you continue?", "¿Guardar los cambios del mapa actual antes de continuar?");
         MindI18n.AddEntry("dlg.save_and", "保存并{0}", "儲存並{0}", "Save & {0}", "Guardar y {0}");
         MindI18n.AddEntry("dlg.dont_save", "不保存", "不儲存", "Don't Save", "No guardar");
         MindI18n.AddEntry("act.new", "新建", "新增", "New", "crear nuevo");
@@ -384,6 +469,14 @@ public class MindI18n {
         MindI18n.AddEntry("cmd.empty", "没有匹配的命令", "沒有符合的命令", "No matching commands", "No hay comandos coincidentes");
         MindI18n.AddEntry("cmd.run", "执行", "執行", "Run", "Ejecutar");
 
+        MindI18n.AddEntry("file.busy", "文件操作尚未完成，请稍后再关闭。", "檔案操作尚未完成，請稍後再關閉。", "File operation in progress. Please close again when it finishes.", "Hay una operación de archivo en curso. Cierre la ventana cuando termine.");
+        MindI18n.AddEntry("page.prev", "上一页", "上一頁", "Previous page", "Página anterior");
+        MindI18n.AddEntry("page.next", "下一页", "下一頁", "Next page", "Página siguiente");
+        MindI18n.AddEntry("flt.any_marker", "全部标记", "全部標記", "All markers", "Todas las marcas");
+        MindI18n.AddEntry("flt.any_label", "全部标签", "全部標籤", "All labels", "Todas las etiquetas");
+        MindI18n.AddEntry("flt.search_labels", "搜索标签", "搜尋標籤", "Search labels", "Buscar etiquetas");
+        MindI18n.AddEntry("flt.complete", "标记完成", "標記完成", "Mark complete", "Completar");
+        MindI18n.AddEntry("flt.reopen", "重新打开任务", "重新開啟任務", "Reopen task", "Reabrir tarea");
         MindI18n.AddEntry("flt.title", "聚光灯筛选与待办清单（Ctrl+Shift+F）", "聚光燈篩選與待辦清單（Ctrl+Shift+F）", "Spotlight Filter & Action List", "Filtro Foco y Lista de Tareas");
         MindI18n.AddEntry("flt.query_ph", "按关键词筛选主题、备注或标签...", "依關鍵字篩選主題、備註或標籤...", "Filter by keyword, note or label...", "Filtrar por palabra clave, nota o etiqueta...");
         MindI18n.AddEntry("flt.all_tasks", "全部任务", "全部任務", "All Tasks", "Todas");
@@ -416,11 +509,15 @@ public class MindI18n {
         MindI18n.AddEntry("insp.sketch_on", "手绘风：开", "手繪風：開", "Sketch: On", "Boceto: Sí");
         MindI18n.AddEntry("insp.sketch_off", "手绘风：关", "手繪風：關", "Sketch: Off", "Boceto: No");
 
+        MindI18n.AddEntry("snap.cleanup_failed", "新快照已保存，部分旧快照清理失败。", "新快照已儲存，部分舊快照清理失敗。", "Snapshot saved. Some older copies could not be removed.", "Instantánea guardada. No se pudieron borrar algunas copias.");
+        MindI18n.AddEntry("snap.changed", "快照文件已更改，已保留文件。", "快照檔案已變更，已保留檔案。", "The snapshot changed. The file was kept.", "La instantánea cambió. Se conservó el archivo.");
+        MindI18n.AddEntry("snap.failed", "快照操作失败，请检查文件和可用空间。", "快照操作失敗，請檢查檔案和可用空間。", "Snapshot failed. Check the file and free space.", "Error de instantánea. Revisa el archivo y el espacio disponible.");
+        MindI18n.AddEntry("snap.index_failed", "无法读取快照索引，已保留原数据。请检查 snapshots/index.json 和访问权限后重试。", "無法讀取快照索引，已保留原資料。請檢查 snapshots/index.json 和存取權限後重試。", "Cannot read the snapshot index. Existing data was kept. Check snapshots/index.json and permissions, then retry.", "No se pudo leer el índice. Se conservaron los datos. Revisa snapshots/index.json y los permisos antes de reintentar.");
         MindI18n.AddEntry("snap.title", "本地历史版本快照（时间机器）", "本機歷史版本快照（時間機器）", "Local Version Snapshots (Time Machine)", "Instantáneas Locales (Historial)");
         MindI18n.AddEntry("snap.note_ph", "输入快照说明（如：评审前定稿）...", "輸入快照說明（如：評審前定稿）...", "Snapshot label (e.g. Before review)...", "Etiqueta de instantánea...");
         MindI18n.AddEntry("snap.take", "立即打快照", "立即建立快照", "Take Snapshot", "Crear Instantánea");
         MindI18n.AddEntry("snap.restore", "恢复此版本", "還原此版本", "Restore", "Restaurar");
-        MindI18n.AddEntry("snap.empty", "暂无历史快照。点击“立即打快照”或保存文档时自动留档。", "尚無歷史快照。點擊「立即建立快照」即可留存版本。", "No snapshots yet. Take one manually or save your map.", "Sin instantáneas aún. Crea una manualmente.");
+        MindI18n.AddEntry("snap.empty", "暂无快照。每份文档保留最近 20 份快照。", "尚無快照。每份文件保留最近 20 份快照。", "No snapshots yet. The latest 20 are kept per document.", "Aún no hay copias. Se guardan las últimas 20 por documento.");
         MindI18n.AddEntry("snap.saved", "已保存版本快照：{0}", "已儲存版本快照：{0}", "Snapshot saved: {0}", "Instantánea guardada: {0}");
         MindI18n.AddEntry("snap.restored", "已恢复快照版本：{0}", "已還原快照版本：{0}", "Restored snapshot: {0}", "Instantánea restaurada: {0}");
 

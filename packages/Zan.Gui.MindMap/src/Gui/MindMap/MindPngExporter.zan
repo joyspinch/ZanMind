@@ -1,8 +1,9 @@
+using MindMap.Codec;
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Drawing.Imaging;
-using Gui;
+using Zan.Drawing.Imaging;
+using Zan.Gui;
 using MindMap.Models;
 using MindMap.Layout;
 
@@ -45,7 +46,7 @@ public class MindPngExporter {
         return MindPngExporter.ExportSheetImage(sheet, layout, wb, path, scale, true, paper, tiledPoster);
     }
 
-    private static bool ExportSheetImage(MindSheet sheet, MindLayoutResult layout, MindWorkbook wb,
+    private static bool ExportSheetImage(MindSheet sheet, MindLayoutResult layout, MindWorkbook? wb,
         string path, double scale, bool pdf, string paper, bool tiledPoster) {
         if (sheet == null || path == null || path.Length == 0) {
             return false;
@@ -107,7 +108,7 @@ public class MindPngExporter {
             return false;
         }
 
-        string tmpPath = path + ".zpx1.tmp";
+        string tmpPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)), ".zanmind-" + Guid.New() + ".zpx1.tmp");
         try {
             MindTheme theme = sheet.ResolveTheme();
             int bgArgb = MindTheme.ParseHexArgb(theme.canvasBg, 0xFFF8FAFC);
@@ -162,7 +163,7 @@ public class MindPngExporter {
             if (png == null || png.Length < 57) {
                 return false;
             }
-            File.WriteAllBytes(path, png);
+            MindFile.WriteBytes(path, png);
             return true;
         } catch (Exception) {
             return false;

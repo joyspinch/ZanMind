@@ -1,22 +1,22 @@
 using System;
 using System.Collections.Generic;
-using Gui;
-using Gui.Widget;
+using Zan.Gui;
+using Zan.Gui.Widget;
 using MindMap;
 using MindMap.Models;
 
 partial class ZanMindApp {
     public void OnBatchTopics() {
         MindSheet sheet = canvas.ActiveSheet();
-        MindTopic current = canvas.SelectedTopic();
+        MindTopic? current = canvas.SelectedTopic();
         if (sheet == null || current == null || canvas.IsEditing()) { return; }
-        MindTopic parent = sheet.FindParent(current.id);
+        MindTopic? parent = sheet.FindParent(current.id);
         List<MindTopic> topics = parent != null ? parent.children : current.children;
         List<string> selection = canvas.SelectedTopicIds();
         if (selection.Count > 1) {
             topics = new List<MindTopic>();
             for (int i = 0; i < selection.Count; i = i + 1) {
-                MindTopic topic = sheet.FindTopic(selection[i]);
+                MindTopic? topic = sheet.FindTopic(selection[i]);
                 if (topic != null) { topics.Add(topic); }
             }
         }

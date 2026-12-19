@@ -1,0 +1,152 @@
+{
+  "scope": "Windows and WSL2 x64 local files only",
+  "formal_acceptance": false,
+  "release_authorized": false,
+  "sdk_zip": "6f5ef38d38323c3c7943d4e9d1c975061bb6f45894523d1156737f916ca517a6",
+  "sdk_changes": {
+    "baseline": {
+      "kind": "file",
+      "path": "D:\\project\\ZanMind\\build\\p0-sdk-txn18\\zan-sdk-candidate-0.2.22-win-x64.zip",
+      "sha256": "e5be7b20ec82c8645e69e6dd7807f08a2148c91f4bf79361c9db96beb474446e",
+      "size": 233486836
+    },
+    "changed": {
+      "stdlib/System/IO/FileStage.zan": [
+        "7169c2bc362440edab9c4fe30777bfd420f4aac565b0da37333904b50470f841",
+        "cfe1aa3f9af8bb33793b44ea1326452cb3679898aef24f4bb1fcb4c5ab308465"
+      ],
+      "stdlib/System/IO/LinuxReplacement.zan": [
+        "a1e41f1db292fd28a2504c99f763196b5774533ecff08085e9e577ccb685600d",
+        "e53c34e02b0ede026a0d4945eb89bec01f68dc74a42cbd305e80b10f3747ed3f"
+      ],
+      "stdlib/System/IO/PlatformNewFile.zan": [
+        "997d273ab4b73f0aa850339267d1977855b8a759763d35f4648f57e649dafea3",
+        "1c27b30d145830c80556dd142aaa21e7bc0c1a1604daeea1016be231b824b08b"
+      ]
+    }
+  },
+  "compiler": "4dc2b50417815cbdc98c0efe0ce86787432207c9245118f4a0f91b5978cdc3ce",
+  "platforms": {
+    "win": {
+      "core": "a8b332c0764fd2b182edff1c2208a300d00906ec9b9d4f6b1c9c2def726052c5",
+      "core_passed": 482,
+      "barrier": "07388cf3667fa70ff93c414a15dbb7a1b6de99df6ede2640fb5dac736f854140",
+      "attachment_conflicts": 4,
+      "identity_conflicts": 4,
+      "byte_conflicts": 5,
+      "forced_exit_residuals": 8,
+      "save_pairs": 405,
+      "handle_medians": [
+        87,
+        87,
+        87,
+        87,
+        87
+      ]
+    },
+    "linux": {
+      "core": "433ad89fcff4dc73ea17ddf20f848f160b550974ebbec48c7a3058b73cd3165e",
+      "core_passed": 475,
+      "barrier": "ea44d7dcc43e5b799ebb76978af63c1a0f90f603ff04ad55014f737660f89cd3",
+      "attachment_conflicts": 4,
+      "identity_conflicts": 4,
+      "byte_conflicts": 5,
+      "forced_exit_residuals": 8,
+      "save_pairs": 405,
+      "handle_medians": [
+        3,
+        3,
+        3,
+        3,
+        3
+      ]
+    }
+  },
+  "open_items": [
+    "interruption residue",
+    "post-check race",
+    "bootstrap",
+    "full desktop recheck",
+    "native hardware",
+    "long-term memory"
+  ],
+  "receipt_sha256": {
+    "build/p0-sdk-txn19/zan-sdk-candidate-0.2.22-win-x64.zip": "6f5ef38d38323c3c7943d4e9d1c975061bb6f45894523d1156737f916ca517a6",
+    "build/p0-sdk-txn19/changes.json": "9506ca7fe4a75feaf89e4b0693c71bf8564299ce23b5ac595129bc4ee75af4a6",
+    "build/p0-sdk-txn19/zan-sdk-candidate-0.2.22-win-x64/sdk-bootstrap-candidate.json": "6a678f48e027700cbdf5ba6f29ab2b6d40800fd25c192de4a8e86227455dce9e",
+    "build/p0-sdk-txn18/zan-sdk-candidate-0.2.22-win-x64/stdlib/System/IO/FileStage.zan": "7169c2bc362440edab9c4fe30777bfd420f4aac565b0da37333904b50470f841",
+    "build/p0-sdk-txn19/zan-sdk-candidate-0.2.22-win-x64/stdlib/System/IO/FileStage.zan": "cfe1aa3f9af8bb33793b44ea1326452cb3679898aef24f4bb1fcb4c5ab308465",
+    "build/p0-sdk-txn18/zan-sdk-candidate-0.2.22-win-x64/stdlib/System/IO/LinuxReplacement.zan": "a1e41f1db292fd28a2504c99f763196b5774533ecff08085e9e577ccb685600d",
+    "build/p0-sdk-txn19/zan-sdk-candidate-0.2.22-win-x64/stdlib/System/IO/LinuxReplacement.zan": "e53c34e02b0ede026a0d4945eb89bec01f68dc74a42cbd305e80b10f3747ed3f",
+    "build/p0-sdk-txn18/zan-sdk-candidate-0.2.22-win-x64/stdlib/System/IO/PlatformNewFile.zan": "997d273ab4b73f0aa850339267d1977855b8a759763d35f4648f57e649dafea3",
+    "build/p0-sdk-txn19/zan-sdk-candidate-0.2.22-win-x64/stdlib/System/IO/PlatformNewFile.zan": "1c27b30d145830c80556dd142aaa21e7bc0c1a1604daeea1016be231b824b08b",
+    "docs/evidence/TXN18-checkpoint.json": "648aa16283fe8477c2f4ee537d3264f728325a4dda8672700ea1a2717c69c79c",
+    "docs/evidence/TXN18-integration.json": "1528878c381fc9cf6ae57a88f2a54e0475c73903f0e93a69c04cf399d593d136",
+    "build/txn19/late-win/barrier.exe": "07388cf3667fa70ff93c414a15dbb7a1b6de99df6ede2640fb5dac736f854140",
+    "build/txn19/attachments-18-win.json": "6d613e27378dea13396b4971a4b9dc01736131d83cea6de05be86651f9dd1124",
+    "build/txn19/attachments-19-win.json": "4eb3c25481378b6464648a82fec7e9402fcf4cbc3d34826dff4c02a09389e7c6",
+    "build/txn19/late-win/report.json": "ddda27454f558bd50f3335aa7c0e72c411945490a2b6552039f8c9fe63e83c46",
+    "build/txn19/late-win/stage_identity.json": "80aea81f8f0b37c3f0139e343189be290b6868f43fd466c1d26542d308c72152",
+    "build/txn19/late-win/stage_integrity.json": "a7ee9f58edc6e164a211c3f36c791dd832ad348bc8833545823f91df92f28a3b",
+    "build/txn19/late-win/interruption.json": "19f6b643c833726747a10bf54e551188b0d7a4ec3719d9fa43d09e93053b8bfa",
+    "build/txn19/late-win/late_permissions.json": "201c3b1096ef375dd315c2a624ac3b3c72a42bb352b470ae4395f6f775f4cbf5",
+    "build/txn19/core-win.exe": "a8b332c0764fd2b182edff1c2208a300d00906ec9b9d4f6b1c9c2def726052c5",
+    "build/txn19/core-win.log": "e81bf63cbfd7a3e3392e7f467ed0a62b8004e0c004ae3b9780c9e13027902b8b",
+    "build/txn19/boundary-win.exe": "9184ffd6a746310105bad02dba5b07ca18bfba74ef23f687fdcc375aeafece3c",
+    "build/txn19/boundary-win.log": "c03f6e52ddfe3eae17aece7a648a3079c1c36f0b1d194384073be74382b9bdc4",
+    "build/txn19/handles-win.json": "89fd42eab2fb5b5bc06b8fd224be32a2cea2069e071cb6aefd2b7b4634ee1e3c",
+    "build/txn19/handles-win.exe": "3fcf89b8c2a6683f629dec6acfe76044346cc47f1301f5308c1886ab56dbadb0",
+    "build/txn19/file_write_new-win.exe": "5c6a5838e065e892f19f80802a6e8e13c143c423c69a657adaa7b781c73dcc75",
+    "build/txn19/file_write_new-win.out": "3c95dfe60f5dded1d5f9826d2ce3526f285d93b40caf3128cb493878a3ee1666",
+    "../zan-lang/tests/conformance/file_write_new.zan": "9f577f085f3a71445e24d2650764d12e1abf0110bebbbf34adffa0c351628d86",
+    "../zan-lang/tests/conformance/file_write_new.out": "ec876d1af1b1a6d701aaf3c28888ed74367c9d645e787b2955887b8923e6ded0",
+    "build/txn19/file_info-win.exe": "821d525df7d5758f5a0a32a25c027de9758a683a9b29511cbfb42a90fc0f2123",
+    "build/txn19/file_info-win.out": "e30841fef3a993b1de8d726e6973d51bf824d25b5d4a77d0061998170f205da1",
+    "../zan-lang/tests/conformance/file_info.zan": "c9357884e8ed17f4d6271e9abdb3f7024c75d61750f1a34643f07c228c4e99e8",
+    "../zan-lang/tests/conformance/file_info.out": "3c3e093fe18c6cf437d4abe9419fdec25be5383c6e7edf37467b4f76056444ba",
+    "build/txn19/file_reparse_point-win.exe": "439176ca888fdb30e55336ef7814cf8276e11a997faca0c0269db972c26d9457",
+    "build/txn19/file_reparse_point-win.out": "eefc6daa9e55f66a73ed1f5aa0ee51f4e9ff058c6f29590b52b3b52afda6c453",
+    "../zan-lang/tests/conformance/file_reparse_point.zan": "d5d45d504ce787456a7504414002b736cdd960bdcf71c479ad0b919aa85656cb",
+    "../zan-lang/tests/conformance/file_reparse_point.out": "323770ea6b6d30c11cc28821c6045373a3d21311944dc2ab5e0d43ebc5a900bf",
+    "build/txn19/late-linux/barrier.exe": "ea44d7dcc43e5b799ebb76978af63c1a0f90f603ff04ad55014f737660f89cd3",
+    "build/txn19/attachments-18-linux.json": "ff5e61cd0f1385aab76097fac1454cba8b3d88eb2f14385899ccf95db04d98a9",
+    "build/txn19/attachments-19-linux.json": "2aab3d4ea6a12a51a1351ce7b147221d006c167c518a79e2126048729a25d29f",
+    "build/txn19/late-linux/report.json": "add57f7cb3e9e3f3d5c30c8ab633a358e7cbf2d1266a1470d114018bbcb37dcc",
+    "build/txn19/late-linux/stage_identity.json": "24a7e2f76264ba3877d35fef2629c990cc0bac5b5312e303fd62193fd950a789",
+    "build/txn19/late-linux/stage_integrity.json": "d29820a7f3fc99744fbd6ff451a1e92581fd3a78402d53b761a2f8a96e40c60e",
+    "build/txn19/late-linux/interruption.json": "aadbfdbd597ce2642db154a3b946e80d468e990efeed476cb1bd4f5567293b8a",
+    "build/txn19/late-linux/late_permissions.json": "bcdbb5beaf0f3709313d3e27ef58bd667443e799a47e92f44b9c6254549be50a",
+    "build/txn19/core-linux.exe": "433ad89fcff4dc73ea17ddf20f848f160b550974ebbec48c7a3058b73cd3165e",
+    "build/txn19/core-linux.log": "69413498d0ff9145aa748b3775e9802557ffd82bc6796708c48b472555f0e07e",
+    "build/txn19/boundary-linux.exe": "90e6e1686770838cf149bed9f4dd70b6fb83404476369143b614d2055f07c7f1",
+    "build/txn19/boundary-linux.log": "0eb19977f982840957464dcb3e71cc26a5f8772f2bc66561bedd7bdd8b4ae8ba",
+    "build/txn19/handles-linux.json": "6d3a678f3a37d3d3d455b8ccb386fbe3ae378cee59fdb9e31ac2929a17f91303",
+    "build/txn19/handles-linux.exe": "6a9c83d13a8f0cd8c92367db999db24ad00fb8deac07eca9c4b53189ec5675b9",
+    "build/txn19/file_write_new-linux.exe": "8420e49d9d3446c6f8543b424637ce81f816d02944f3e39c7ae32c0eadded8ef",
+    "build/txn19/file_write_new-linux.out": "3c95dfe60f5dded1d5f9826d2ce3526f285d93b40caf3128cb493878a3ee1666",
+    "build/txn19/file_info-linux.exe": "061fb0d2f267e153b92551e33d59cc04abfee3769cdbf06d94047168a48de6a6",
+    "build/txn19/file_info-linux.out": "e30841fef3a993b1de8d726e6973d51bf824d25b5d4a77d0061998170f205da1",
+    "build/txn19/file_reparse_point-linux.exe": "e847959eed557caf4f6302904bd5a1444a7e34f0cb81cc700822d4ecf1a65cdc",
+    "build/txn19/file_reparse_point-linux.out": "eefc6daa9e55f66a73ed1f5aa0ee51f4e9ff058c6f29590b52b3b52afda6c453",
+    "build/txn19/checkpoint.py": "a2f4c512eef4daf4d453cfd7dc2bd819ebbe37d6249f1e1c65bc8a05dc3f1204",
+    "build/txn19/sdk-checks.log": "3eb620a92c07ae4850e435dc645949f0c62ed3d55dbe6a2b47c6c5acc190d7df",
+    "build/txn19/late.ps1": "e5f1e88aabb2308d3017178938a7feea46d55fd56615450b6c320d0b4ac0b891",
+    "build/txn19/core.ps1": "306d6204ff415c8025f6e27baf9cfb6f7d3a07782a63735afd09da732cca1809",
+    "build/txn19/sdk.py": "880faf42c7e6400faa3753657eea6275e3c44c413b9996e3698f268a6f97b231",
+    "build/txn19/boundary.py": "58cc48bdc28a2bd0be0973aea6f2d7856f5f16c257d52dcc47a7a0da5112fdf9",
+    "build/txn19/handles.ps1": "6c4eddec26638684574c7952fbc3bf0edd47cdb3ea5274651e85e84694648f49",
+    "build/txn19/handles-win.err": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "build/txn19/handles-linux.err": "6f439fca3214a2a093b987b0e7141c99d254120594cdd9965776613699047c50",
+    "qa/storage_interruption.py": "772de61acc251aad7be75d7644d2653071b53b9813025f7a2651ba772a33078e",
+    "qa/storage_metadata_late.py": "d701dc29bc83f1f20a97a99b7a130c158f15ec81f9dc620af4195c5aa7df0324",
+    "qa/storage_late_permissions.py": "b3ce14e4c09caeff6a17101bf28da0b30d1f52b9120f673a1737ae19cb9e06ca",
+    "qa/StageBoundary.zan": "01edcf37098acf2f7c4c4d3f067ed5dcbcb72f9cd591622edccdb8cf29e32512",
+    "qa/SaveMetadataBarrier.zan": "cc394a2a9a94b6d40a31b33a7d3c2c2c6f91bc7f368c3c433e4ab341f3dcd2a1",
+    "qa/storage_stage_identity.py": "dfc53d18ffdd4fb3044887036c9154735448ea416dde10c91b21cf6ae6fcb103",
+    "qa/storage_stage_integrity.py": "a6e43a979f7c10f3938916150ca3a98e2a1e4117948fb0827fd9b7637d7df05a",
+    "qa/storage_stage_attachments.py": "c18b80f3a91116912c090a98b4212fddd45fb5725a4b48bbd944eb29335d99bf",
+    "qa/StageLifetime.zan": "d7b4c73de2fa2ce7e706e6c42f3545fa2a02439ebbec17199bb2735c3ac3b4f0",
+    "qa/storage_stage_lifetime.py": "5e833e92b89e29e61c3b457896be68f4c02b80a8a9a55a41efd365a90e05790c",
+    "packages/Zan.MindMap/src/MindMap/Codec/MindFile.zan": "89920553b35cc6b3d90245513ce5540d5192d2d2289d0e42c31e9e9ec527b4a2"
+  }
+}

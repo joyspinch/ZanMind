@@ -1,0 +1,39 @@
+using System;
+using System.IO;
+using MindMap.Models;
+using MindMap.Layout;
+using MindMap.Export;
+using MindMap.Commands;
+
+class RouteOpenings {
+    // Cover every midpoint but leave one gap. Both orientations of the gap
+    // are exercised by mirroring the wall above or beside the endpoint.
+    private static void Surround(MindWorkbook book, MindLayoutNode n, int side, double sign) {
+        double x = n.x;
+        double y = n.y + n.h * 0.5;
+        double horizontal = sign * 36.0;
+        double vertical = sign * 17.5;
+        MindEditorOps.AddDetachedTopic(book, null, "Wall", x + (side == 0 ? horizontal : 0.0), y - n.h);
+        MindEditorOps.AddDetachedTopic(book, null, "Wall", x + (side == 1 ? horizontal : 0.0), y + n.h);
+        MindEditorOps.AddDetachedTopic(book, null, "Wall", x - n.w, y + (side == 2 ? vertical : 0.0));
+        MindEditorOps.AddDetachedTopic(book, null, "Wall", x + n.w, y + (side == 3 ? vertical : 0.0));
+    }
+
+    static int Main() {
+        for (int i = 0; i < 32; i = i + 1) {
+            MindWorkbook book = MindWorkbook.CreateBlank("Root");
+            MindSheet sheet = book.ActiveSheet();
+            sheet.rootTopic.children.Clear();
+            string first = MindEditorOps.AddDetachedTopic(book, null, "Start", 200.0, 250.0);
+            string last = MindEditorOps.AddDetachedTopic(book, null, "End", 800.0, 250.0);
+            MindLayoutResult map = MindLayoutEngine.Compute(sheet, null);
+            double sign = i < 16 ? -1.0 : 1.0;
+            RouteOpenings.Surround(book, map.nodeMap[first], (i / 4) % 4, sign);
+            RouteOpenings.Surround(book, map.nodeMap[last], i % 4, -sign);
+            MindEditorOps.AddRelationship(book, null, first, last, "Around");
+            File.WriteAllText("opening-" + Convert.ToString(i) + ".svg",
+                MindSvgExporter.ExportSheet(sheet, MindLayoutEngine.Compute(sheet, null), 40.0));
+        }
+        return 0;
+    }
+}

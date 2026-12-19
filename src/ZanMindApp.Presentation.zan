@@ -1,10 +1,23 @@
 using System;
 using System.Collections.Generic;
-using Gui;
+using Zan.Gui;
 using Gui.MindMap;
-using Gui.Widget;
+using Zan.Gui.Widget;
 using MindMap;
 using MindMap.Models;
+
+internal class MindSlideDialog : Modal {
+    public Action<int> turn;
+
+    public override void OnKeyDown(RoutedEventArgs e) {
+        if (!e.handled && turn != null && (e.keyCode == 37 || e.keyCode == 39)) {
+            e.Handle();
+            turn(e.keyCode == 37 ? -1 : 1);
+            return;
+        }
+        base.OnKeyDown(e);
+    }
+}
 
 // 商业演说模式可视化幻灯片舞台控件（主题配色 + 进度条 + 嵌入式图片 + 子分支卡片网格 + 演讲者备注）
 internal class MindSlideStage : Control {
@@ -27,7 +40,16 @@ internal class MindSlideStage : Control {
 
     public override void OnMeasure(App app) {
         this.prefW = app != null ? app.Scale(820) : 820;
-        this.prefH = app != null ? app.Scale(460) : 460;
+        this.prefH = 460;
+        if (app != null) {
+            int x = 0;
+            int y = 0;
+            int w = 0;
+            int h = 0;
+            app.ContentBounds(out x, out y, out w, out h);
+            // Reserve the modal margins, header, body insets and action row.
+            this.prefH = Math.Min(app.Scale(460), Math.Max(0, h - app.Scale(186)));
+        }
     }
 
     public override void OnPaint(App app) {
@@ -83,49 +105,59 @@ internal class MindSlideStage : Control {
             // 幻灯片主标题
             int heroFs = app.Scale(24);
             string heroTitle = (topic.title != null && topic.title.Length > 0) ? topic.title : MindI18n.T("outline.unnamed");
-            string fitHero = Ellipsis.Fit(heroTitle, innerW - cntW - app.Scale(12), heroFs);
+            int heroWidth = innerW - cntW - app.Scale(12);
+            string fitHero = Ellipsis.Fit(heroTitle.Replace("\n", " ").Replace("\r", " "), heroWidth * 9 / 10, heroFs);
+            c.PushClipRect(innerX, curY, heroWidth, Canvas.FontHeight(heroFs));
             c.DrawTextBold(innerX, curY, fitHero, textPrimary, heroFs);
+            c.PopClipRect();
             curY = curY + Canvas.FontHeight(heroFs) + app.Scale(10);
 
             // 装饰分隔条
             c.FillRoundRect(innerX, curY, app.Scale(52), Math.Max(3, app.Scale(4)), 2, accent);
             curY = curY + app.Scale(18);
 
-            // 内嵌图片展示（若有）
-            if (topic.image != null && topic.image.src != null && topic.image.src.Length > 0) {
+            bool hasNote = topic.note != null && topic.note.Trim().Length > 0;
+            int noteH = hasNote ? app.Scale(46) : 0;
+            int cardsBottom = this.by + this.bh - pad - (hasNote ? (noteH + app.Scale(12)) : 0);
+            int gap = app.Scale(10);
+            int cardH = app.Scale(42);
+            int cols = topic.children.Count <= 3 ? 1 : 2;
+            int rows = (topic.children.Count + cols - 1) / cols;
+            int reserve = Math.Min(rows, 2) * (cardH + gap);
+            // Size images from the space left after the notes and first cards.
+            MindImageRef? picture = topic.image;
+            if (picture != null && picture.src != null && picture.src.Length > 0) {
                 double maxImgW = (double)Math.Min(innerW, app.Scale(320));
-                double maxImgH = (double)app.Scale(140);
-                double rw = topic.image.width > 0 ? (double)topic.image.width : 240.0;
-                double rh = topic.image.height > 0 ? (double)topic.image.height : 140.0;
+                double maxImgH = (double)Math.Max(0, Math.Min(app.Scale(140), cardsBottom - curY - reserve - app.Scale(14)));
+                double rw = picture.width > 0 ? (double)picture.width : 240.0;
+                double rh = picture.height > 0 ? (double)picture.height : 140.0;
                 double sc = Math.Min(maxImgW / rw, maxImgH / rh);
                 if (sc > 1.5) { sc = 1.5; }
                 double dw = rw * sc;
                 double dh = rh * sc;
-                MindImageCache.DrawTopicImage(c, this.workbook, topic.image.src, (double)innerX, (double)curY, dw, dh, 8.0);
-                curY = curY + (int)dh + app.Scale(14);
+                if (dw > 0 && dh > 0) {
+                    MindImageCache.DrawTopicImage(c, this.workbook, picture.src, (double)innerX, (double)curY, dw, dh, 8.0);
+                    curY = curY + (int)dh + app.Scale(14);
+                }
             }
 
-            // 底部演讲者备注预留高度
-            bool hasNote = topic.note != null && topic.note.Trim().Length > 0;
-            int noteH = hasNote ? app.Scale(74) : 0;
-            int cardsBottom = this.by + this.bh - pad - (hasNote ? (noteH + app.Scale(12)) : 0);
-
             // 子主题卡片网格（2 列自适应）
-            if (topic.children != null && topic.children.Count > 0 && curY < cardsBottom - app.Scale(36)) {
-                int cols = topic.children.Count <= 3 ? 1 : 2;
-                int gap = app.Scale(10);
+            if (topic.children.Count > 0 && curY + cardH <= cardsBottom) {
                 int colW = (innerW - gap * (cols - 1)) / cols;
-                int cardH = app.Scale(42);
                 int itemFs = app.Scale(13);
                 int subFs = app.Scale(11);
-                int maxCards = cols == 1 ? 5 : 8;
+                int maxCards = ((cardsBottom - curY + gap) / (cardH + gap)) * cols;
+                if (topic.children.Count > maxCards) {
+                    string more = "+" + Convert.ToString(topic.children.Count - maxCards);
+                    int moreW = Canvas.MeasureText(more, subFs) + app.Scale(12);
+                    c.DrawTextCentered(cntX - moreW - gap, cntY, moreW, cntH, more, textSecondary, subFs);
+                }
 
                 for (int i = 0; i < topic.children.Count && i < maxCards; i = i + 1) {
                     int col = i % cols;
                     int row = i / cols;
                     int cx = innerX + col * (colW + gap);
                     int cy = curY + row * (cardH + gap);
-                    if (cy + cardH > cardsBottom) { break; }
 
                     int bCol = MindTheme.ParseHexArgb(th.BranchColorAt(i), accent);
                     c.ShadowRoundRect(cx, cy + 2, colW, cardH, app.Scale(8), 4, th.isDark ? 0x44000000 : 0x160F172A);
@@ -136,7 +168,7 @@ internal class MindSlideStage : Control {
                     string chTitle = ch.title != null ? ch.title : "";
                     string subBadge = ch.children.Count > 0 ? (" +" + Convert.ToString(ch.children.Count)) : "";
                     int badgeW = subBadge.Length > 0 ? (Canvas.MeasureText(subBadge, subFs) + app.Scale(8)) : 0;
-                    string fitCh = Ellipsis.Fit(chTitle, colW - app.Scale(30) - badgeW, itemFs);
+                    string fitCh = Ellipsis.Fit(chTitle.Replace("\n", " ").Replace("\r", " "), colW - app.Scale(30) - badgeW, itemFs);
                     c.DrawText(cx + app.Scale(22), Canvas.CenterTextY(cy, cardH, itemFs), fitCh, textPrimary, itemFs);
                     if (subBadge.Length > 0) {
                         c.DrawText(cx + colW - badgeW - app.Scale(6), Canvas.CenterTextY(cy, cardH, subFs), subBadge, textSecondary, subFs);
@@ -150,7 +182,7 @@ internal class MindSlideStage : Control {
                 c.SurfaceRoundRect(innerX, ny, innerW, noteH, app.Scale(8),
                     MindCanvasRenderer.WithAlpha(cardBg, 220), cardBorder, 1);
                 int nFs = app.Scale(12);
-                string cleanNote = topic.note.Replace("\r\n", " · ").Replace("\n", " · ").Trim();
+                string cleanNote = topic.note.Replace("\r\n", " · ").Replace("\n", " · ").Replace("\r", " · ").Trim();
                 string fitNote = Ellipsis.Fit(cleanNote, innerW - app.Scale(24), nFs);
                 c.DrawText(innerX + app.Scale(12), Canvas.CenterTextY(ny, noteH, nFs), fitNote, textSecondary, nFs);
             }
@@ -166,6 +198,7 @@ partial class ZanMindApp {
     }
 
     static void PresentActiveSheet() {
+        if (ui == null || canvas == null || canvas.IsEditing() || documentPrompt != null) { return; }
         MindSheet sheet = canvas.ActiveSheet();
         if (sheet == null || sheet.rootTopic == null) { return; }
         List<MindTopic> slides = new List<MindTopic>();
@@ -173,7 +206,7 @@ partial class ZanMindApp {
         if (slides.Count == 0) { return; }
 
         int index = 0;
-        MindTopic selection = canvas.SelectedTopic();
+        MindTopic? selection = canvas.SelectedTopic();
         if (selection != null) {
             for (int i = 0; i < slides.Count; i = i + 1) {
                 if (slides[i].id == selection.id) { index = i; break; }
@@ -183,52 +216,83 @@ partial class ZanMindApp {
         App app = ui.GetApp();
         MindSlideStage stage = new MindSlideStage(canvas.Workbook(), sheet.ResolveTheme(), slides, index);
         Checkbox syncCanvas = new Checkbox(MindI18n.T("dlg.present_sync"));
+        syncCanvas.ControlId = "SlideSync";
         syncCanvas.SetChecked(true);
 
         Flex body = Flex.Column();
         body.ClassName = "column gap-small";
         body.Add(stage);
-        body.Add(syncCanvas);
-
-        Action updateSlide = () => {
-            stage.index = index;
-            stage.Invalidate();
-            if (syncCanvas.IsChecked()) {
-                canvas.SelectTopic(slides[index].id, true);
-            }
-            app.RequestRedraw();
-        };
+        TextArea fullNote = new TextArea();
+        fullNote.ControlId = "SlideFullNote";
+        fullNote.InlineStyle("height:330px;min-width:0");
+        fullNote.ReadOnly(true);
+        fullNote.Visible = false;
+        body.Add(fullNote);
+        Button notes = new Button(MindI18n.T("dlg.present_notes"));
+        notes.ControlId = "SlideNotes";
+        notes.ClassName = "secondary small";
 
         Button previous = new Button(MindI18n.T("dlg.present_prev"));
+        previous.ControlId = "SlidePrev";
         previous.ClassName = "secondary small";
-        previous.Click.Add(() => {
-            index = Math.Max(0, index - 1);
-            updateSlide();
-        });
 
         Button next = new Button(MindI18n.T("dlg.present_next"));
+        next.ControlId = "SlideNext";
         next.ClassName = "primary small";
-        next.Click.Add(() => {
-            index = Math.Min(slides.Count - 1, index + 1);
-            updateSlide();
-        });
 
         Button close = new Button(MindI18n.T("dlg.close"));
+        close.ControlId = "SlideClose";
         close.ClassName = "secondary small";
 
-        Modal dialog = new Modal(MindI18n.TFmt("dlg.present_title", sheet.title != null ? sheet.title : ""));
+        MindSlideDialog dialog = new MindSlideDialog();
+        dialog.Title(MindI18n.TFmt("dlg.present_title", sheet.title != null ? sheet.title.Replace("\n", " ").Replace("\r", " ") : ""));
         dialog.Width(860);
         SetModalBody(dialog, body);
+        Action refresh = () => {
+            previous.Disabled.Set(index == 0);
+            next.Disabled.Set(index + 1 == slides.Count);
+            string note = slides[index].note;
+            notes.Disabled.Set(note == null || note.Trim() == "");
+            notes.SetText(MindI18n.T(fullNote.Visible ? "dlg.present_back" : "dlg.present_notes"));
+            stage.Visible = !fullNote.Visible;
+            stage.index = index;
+            stage.Invalidate();
+            app.RequestRedraw();
+        };
+        dialog.turn = (int direction) => {
+            int target = index + direction;
+            if (target < 0 || target >= slides.Count) { return; }
+            index = target;
+            fullNote.Visible = false;
+            refresh();
+            if (syncCanvas.IsChecked()) { canvas.SelectTopic(slides[index].id, true); }
+        };
+        previous.Click.Add(() => { dialog.turn(-1); });
+        next.Click.Add(() => { dialog.turn(1); });
+        notes.Click.Add(() => {
+            fullNote.Visible = !fullNote.Visible;
+            if (fullNote.Visible) {
+                fullNote.SetText(slides[index].note);
+                fullNote.cursorPos = 0;
+                fullNote.scrollY = 0;
+            }
+            refresh();
+        });
         close.Click.Add(() => { dialog.Hide(); });
-        dialog.Actions(new List<Control> { close, previous, next });
+        dialog.Actions(new List<Control> { syncCanvas, notes, close, previous, next });
         dialog.Close.Add(() => {
             app.Post(() => {
+                dialog.turn = null;
+                notes.Click.Clear();
                 previous.Click.Clear();
                 next.Click.Clear();
                 close.Click.Clear();
+                dialog.Close.Clear();
             });
         });
+        refresh();
         dialog.Show(app);
+        syncCanvas.Focus();
     }
 
     static void CollectSlides(MindTopic topic, List<MindTopic> slides) {

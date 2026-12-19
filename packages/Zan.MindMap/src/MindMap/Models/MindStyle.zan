@@ -1,5 +1,5 @@
 using System;
-using System.Json;
+using Zan.Json;
 
 namespace MindMap.Models;
 
@@ -20,7 +20,7 @@ public class MindStyle {
     public MindNodeShape shape;
     public MindLineStyle lineStyle;
     // 保留未显式建模的 XMind style.properties 键值，确保 round-trip 无损
-    public JsonValue rawProps;
+    public JsonValue? rawProps;
 
     public MindStyle() {
         this.styleId = "";
@@ -50,7 +50,8 @@ public class MindStyle {
         if (this.fontBold || this.fontItalic || this.strikeThrough) { return false; }
         if (this.borderWidth >= 0 || this.lineWidth >= 0) { return false; }
         if (this.shape != MindNodeShape.Auto || this.lineStyle != MindLineStyle.Auto) { return false; }
-        if (this.rawProps != null && this.rawProps.IsObject() && this.rawProps.Count() > 0) { return false; }
+        JsonValue? props = this.rawProps;
+        if (props != null && props.IsObject() && props.Count() > 0) { return false; }
         return true;
     }
 
@@ -70,8 +71,9 @@ public class MindStyle {
         c.lineWidth = this.lineWidth;
         c.shape = this.shape;
         c.lineStyle = this.lineStyle;
-        if (this.rawProps != null) {
-            c.rawProps = this.rawProps.Clone();
+        JsonValue? props = this.rawProps;
+        if (props != null) {
+            c.rawProps = props.Clone();
         }
         return c;
     }

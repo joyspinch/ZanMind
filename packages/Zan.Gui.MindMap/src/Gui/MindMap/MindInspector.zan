@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
-using Gui;
-using Gui.Widget;
+using Zan.Gui;
+using Zan.Gui.Widget;
 using MindMap;
 using MindMap.Models;
 
@@ -243,7 +243,7 @@ public class MindInspector : Control {
         if (this.syncingInputs || this.noteInput == null) { return; }
         MindCanvas cv = this.canvas;
         if (cv == null) { return; }
-        MindTopic topic = cv.SelectedTopic();
+        MindTopic? topic = cv.SelectedTopic();
         if (topic == null) { return; }
         string txt = this.noteInput.GetText();
         if (txt == null) { txt = ""; }
@@ -257,7 +257,7 @@ public class MindInspector : Control {
         if (this.syncingInputs || this.hrefInput == null) { return; }
         MindCanvas cv = this.canvas;
         if (cv == null) { return; }
-        MindTopic topic = cv.SelectedTopic();
+        MindTopic? topic = cv.SelectedTopic();
         if (topic == null) { return; }
         string txt = this.hrefInput.GetText();
         string trimmed = txt != null ? txt.Trim() : "";
@@ -277,7 +277,7 @@ public class MindInspector : Control {
 
     private void SyncInputsFromSelection() {
         MindCanvas cv = this.canvas;
-        MindTopic topic = cv != null ? cv.SelectedTopic() : null;
+        MindTopic? topic = cv != null ? cv.SelectedTopic() : null;
         string tid = (topic != null && topic.id != null) ? topic.id : "";
         bool topicSwitched = tid != this.lastSyncedTopicId;
         this.lastSyncedTopicId = tid;
@@ -385,7 +385,7 @@ public class MindInspector : Control {
             return;
         }
 
-        InspectorHit hit = null;
+        InspectorHit? hit = null;
         for (int i = this.hits.Count - 1; i >= 0; i = i - 1) {
             if (this.hits[i].Contains(e.x, e.y)) {
                 hit = this.hits[i];
@@ -533,7 +533,7 @@ public class MindInspector : Control {
         return a.ToLower() == b.ToLower();
     }
 
-    private void LayoutOrPaint(App app, Canvas c, bool paint) {
+    private void LayoutOrPaint(App app, Canvas? c, bool paint) {
         if (this.bw <= 0 || this.bh <= 0) {
             if (this.labelInput != null) { this.labelInput.Visible = false; }
             if (this.noteInput != null) { this.noteInput.Visible = false; }
@@ -544,7 +544,7 @@ public class MindInspector : Control {
         MindCanvas cv = this.canvas;
         MindSheet sheet = cv != null ? cv.ActiveSheet() : null;
         MindTheme theme = sheet != null ? sheet.ResolveTheme() : null;
-        MindTopic topic = cv != null ? cv.SelectedTopic() : null;
+        MindTopic? topic = cv != null ? cv.SelectedTopic() : null;
         bool isDark = theme != null ? theme.isDark : (app != null && app.isDark);
 
         int bgArgb = isDark ? (int)0xFF141923 : (int)0xFFF8FAFC;
@@ -767,7 +767,7 @@ public class MindInspector : Control {
 
                 // 5 种形状胶囊
                 int shapeGap = gap4;
-                int shapeCols = 5;
+                int shapeCols = innerW >= this.Sc(app, 320) ? 5 : 3;
                 int shapeW = (innerW - shapeGap * (shapeCols - 1)) / shapeCols;
                 int shapeH = this.Sc(app, 26);
 
@@ -779,7 +779,8 @@ public class MindInspector : Control {
                     else if (shi == 3) { shapeCode = (int)MindNodeShape.Underline; shapeName = MindI18n.T("shape.underline"); }
                     else if (shi == 4) { shapeCode = (int)MindNodeShape.Diamond; shapeName = MindI18n.T("shape.diamond"); }
 
-                    int sx = innerX + shi * (shapeW + shapeGap);
+                    if (shi > 0 && shi % shapeCols == 0) { curY = curY + shapeH + gap4; }
+                    int sx = innerX + (shi % shapeCols) * (shapeW + shapeGap);
                     int hitIdx = this.hits.Count;
                     this.hits.Add(new InspectorHit(sx, curY, shapeW, shapeH, MindInspector.HIT_SHAPE, shapeCode, ""));
 
@@ -802,7 +803,8 @@ public class MindInspector : Control {
                     else if (lsi == 2) { lsCode = (int)MindLineStyle.CurvedTapered; lsName = MindI18n.T("line.tapered"); }
                     else if (lsi == 3) { lsCode = (int)MindLineStyle.RoundedElbow; lsName = MindI18n.T("line.elbow"); }
                     else if (lsi == 4) { lsCode = (int)MindLineStyle.Straight; lsName = MindI18n.T("line.straight"); }
-                    int lx = innerX + lsi * (shapeW + shapeGap);
+                    if (lsi > 0 && lsi % shapeCols == 0) { curY = curY + shapeH + gap4; }
+                    int lx = innerX + (lsi % shapeCols) * (shapeW + shapeGap);
                     int hitIdx = this.hits.Count;
                     this.hits.Add(new InspectorHit(lx, curY, shapeW, shapeH, MindInspector.HIT_LINE_STYLE, lsCode, ""));
                     if (paint && c != null && c.IsRectInClip(lx, curY, shapeW, shapeH)) {
@@ -1028,7 +1030,7 @@ public class MindInspector : Control {
                             int pFill = hovered ? MindCanvasRenderer.WithAlpha(accentArgb, isDark ? 68 : 36) : pillBg;
                             c.SurfaceRoundRect(px, py, pw, pillH, this.Sc(app, 11), pFill,
                                 hovered ? accentArgb : cardBorder, 1);
-                            string fitLbl = Ellipsis.Fit(display, pw - this.Sc(app, 8), smallFs);
+                            string fitLbl = Ellipsis.Fit(lbl, pw - this.Sc(app, 8) - Canvas.MeasureText(" ×", smallFs), smallFs) + " ×";
                             c.DrawTextCentered(px, py, pw, pillH, fitLbl, textPrimary, smallFs);
                         }
                         px = px + pw + gap4;
@@ -1083,7 +1085,8 @@ public class MindInspector : Control {
                 curY = curY + actH + gap4;
 
                 // 标注气泡 / 自由主题 / 图片（有图时支持移除）
-                bool hasImg = topic.image != null && topic.image.src != null && topic.image.src.Length > 0;
+                MindImageRef? picture = topic.image;
+                bool hasImg = picture != null && picture.src != null && picture.src.Length > 0;
                 for (int mi2 = 0; mi2 < 3; mi2 = mi2 + 1) {
                     int kind = MindInspector.HIT_CALLOUT;
                     string mName = MindI18n.T("insp.callout_btn");

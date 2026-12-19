@@ -1,0 +1,89 @@
+using System;
+using System.IO;
+using MindMap.Models;
+using MindMap.Layout;
+using MindMap.Export;
+using MindMap.Commands;
+
+class RouteSvg {
+    private static void ExportBlockedBranch() {
+        MindWorkbook book = MindWorkbook.CreateBlank("Root");
+        MindSheet sheet = book.ActiveSheet();
+        sheet.rootTopic.children.Clear();
+        sheet.rootTopic.structure = MindStructure.OrgChartDown;
+        MindTopic child = sheet.rootTopic.AddChild("Child");
+        string wall = MindEditorOps.AddDetachedTopic(book, null, "Wall", 200.0, 200.0);
+        MindLayoutResult open = MindLayoutEngine.Compute(sheet, null);
+        MindLayoutNode n = open.nodeMap[child.id];
+        MindLayoutNode w = open.nodeMap[wall];
+        MindEditorOps.MoveDetachedTopic(book, null, wall, n.x + (n.w - w.w) * 0.5, n.y - w.h * 0.5);
+        File.WriteAllText("branch.svg", MindSvgExporter.ExportSheet(sheet, MindLayoutEngine.Compute(sheet, null), 40.0));
+    }
+
+    private static void ExportBlockedPorts(bool offset) {
+        MindWorkbook book = MindWorkbook.CreateBlank("Root");
+        MindSheet sheet = book.ActiveSheet();
+        sheet.rootTopic.children.Clear();
+        string first = MindEditorOps.AddDetachedTopic(book, null, "Start", 200.0, 250.0);
+        string last = MindEditorOps.AddDetachedTopic(book, null, "End", 800.0, 250.0);
+        MindLayoutNode n = MindLayoutEngine.Compute(sheet, null).nodeMap[first];
+        MindEditorOps.AddDetachedTopic(book, null, "Wall", 200.0 + n.w, 250.0);
+        MindEditorOps.AddDetachedTopic(book, null, "Wall", 200.0, 250.0 + n.h);
+        MindEditorOps.AddDetachedTopic(book, null, "Wall", offset ? 164.0 : 200.0, 250.0 - n.h);
+        MindEditorOps.AddDetachedTopic(book, null, "Wall", 800.0 - n.w, 250.0);
+        MindEditorOps.AddDetachedTopic(book, null, "Wall", 800.0, 250.0 + n.h);
+        MindEditorOps.AddDetachedTopic(book, null, "Wall", offset ? 836.0 : 800.0, 250.0 - n.h);
+        if (offset) {
+            MindEditorOps.AddDetachedTopic(book, null, "Wall", 200.0 - n.w, 250.0);
+            MindEditorOps.AddDetachedTopic(book, null, "Wall", 800.0 + n.w, 250.0);
+        }
+        MindEditorOps.AddRelationship(book, null, first, last, "Around");
+        File.WriteAllText(offset ? "offset.svg" : "ports.svg",
+            MindSvgExporter.ExportSheet(sheet, MindLayoutEngine.Compute(sheet, null), 40.0));
+    }
+
+    static int Main() {
+        RouteSvg.ExportBlockedBranch();
+        RouteSvg.ExportBlockedPorts(false);
+        RouteSvg.ExportBlockedPorts(true);
+        MindSheet sheet = MindWorkbook.CreateDemo().ActiveSheet();
+        List<MindStructure> layouts = new List<MindStructure> {
+            MindStructure.MindMapBalanced, MindStructure.LogicRight, MindStructure.LogicLeft,
+            MindStructure.OrgChartDown, MindStructure.TimelineHorizontal, MindStructure.FishboneLeftHeaded
+        };
+        for (int i = 0; i < layouts.Count; i = i + 1) {
+            sheet.rootTopic.structure = layouts[i];
+            MindLayoutResult layout = MindLayoutEngine.Compute(sheet, null);
+            File.WriteAllText("route-" + Convert.ToString(i) + ".svg", MindSvgExporter.ExportSheet(sheet, layout, 40.0));
+        }
+        // Horizontal counterpart to the vertical wall in MindMapTests.
+        MindWorkbook dense = MindWorkbook.CreateBlank("Root");
+        MindSheet wall = dense.ActiveSheet();
+        wall.rootTopic.children.Clear();
+        string start = MindEditorOps.AddDetachedTopic(dense, null, "Start", 200.0, 250.0);
+        string end = MindEditorOps.AddDetachedTopic(dense, null, "End", 200.0, 850.0);
+        string center = MindEditorOps.AddDetachedTopic(dense, null, "Wall", 200.0, 550.0);
+        double pitch = MindLayoutEngine.Compute(wall, null).nodeMap[center].w + 1.0;
+        for (int i = 1; i <= 40; i = i + 1) {
+            MindEditorOps.AddDetachedTopic(dense, null, "Wall", 200.0 + pitch * (double)i, 550.0);
+            MindEditorOps.AddDetachedTopic(dense, null, "Wall", 200.0 - pitch * (double)i, 550.0);
+        }
+        MindEditorOps.AddRelationship(dense, null, start, end, "Across");
+        MindLayoutResult routed = MindLayoutEngine.Compute(wall, null);
+        File.WriteAllText("wall.svg", MindSvgExporter.ExportSheet(wall, routed, 40.0));
+        // An imported tangent can turn back into its source between two canvas samples.
+        MindWorkbook imported = MindWorkbook.CreateBlank("Root");
+        MindSheet curve = imported.ActiveSheet();
+        curve.rootTopic.children.Clear();
+        string left = MindEditorOps.AddDetachedTopic(imported, null, "Start", 200.0, 250.0);
+        string right = MindEditorOps.AddDetachedTopic(imported, null, "End", 6400.0, 250.0);
+        MindEditorOps.AddRelationship(imported, null, left, right, "Imported");
+        curve.relationships[0].hasControlPoints = true;
+        curve.relationships[0].ctrl1Dx = -125.0;
+        curve.relationships[0].ctrl1Dy = -50.0;
+        curve.relationships[0].ctrl2Dx = -1600.0;
+        curve.relationships[0].ctrl2Dy = -50.0;
+        File.WriteAllText("tangent.svg", MindSvgExporter.ExportSheet(curve, MindLayoutEngine.Compute(curve, null), 40.0));
+        return 0;
+    }
+}

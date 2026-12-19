@@ -1,0 +1,55 @@
+using System;
+using MindMap;
+using MindMap.Models;
+using MindMap.Commands;
+using MindMap.Layout;
+using MindMap.Codec;
+
+class MindMapScale {
+    static int Run(int size) {
+        MindWorkbook wb = new MindWorkbook();
+        MindSheet sheet = new MindSheet(MindIdGen.Next(), "Scale", "Scale test");
+        wb.sheets.Add(sheet);
+        wb.activeSheetIndex = 0;
+        List<MindTopic> nodes = new List<MindTopic> { sheet.rootTopic };
+        List<string> ids = new List<string>();
+        for (int i = 1; i < size; i = i + 1) {
+            MindTopic child = nodes[(i - 1) / 8].AddChild("主题 " + Convert.ToString(i));
+            nodes.Add(child);
+            ids.Add(child.id);
+        }
+        long start = Environment.TickCount64;
+        MindLayoutResult layout = MindLayoutEngine.Compute(sheet, new ApproxTextMeasurer());
+        long arranged = Environment.TickCount64;
+        if (layout.nodes.Count != size || layout.edges.Count != size - 1) { return 1; }
+        if (!MindEditorOps.SetTopicsBold(wb, null, sheet.rootTopic.id, ids, true)) { return 2; }
+        long edited = Environment.TickCount64;
+        byte[] archive = XMindArchiveCodec.SaveToBytes(wb);
+        long saved = Environment.TickCount64;
+        MindWorkbook restored = XMindArchiveCodec.LoadFromBytes(archive, "scale.xmind");
+        long loaded = Environment.TickCount64;
+        if (restored.ActiveSheet().rootTopic.CountSubtree() != size || restored.ActiveSheet().FindTopic(ids[ids.Count - 1]) == null) { return 3; }
+        if (size > 500 && MindAiDraft.Context(sheet, sheet.rootTopic, ids, MindAiDraft.Sheet, false) != null) { return 4; }
+        Console.WriteLine("nodes=" + Convert.ToString(size) + " layout_ms=" + Convert.ToString(arranged - start)
+            + " bulk_ms=" + Convert.ToString(edited - arranged) + " save_ms=" + Convert.ToString(saved - edited)
+            + " load_ms=" + Convert.ToString(loaded - saved) + " zip_bytes=" + Convert.ToString(archive.Length));
+        return 0;
+    }
+
+    static int Main() {
+        List<int> sizes = new List<int> { 100, 1000, 5000, 10000 };
+        for (int i = 0; i < sizes.Count; i = i + 1) {
+            int code = 0;
+            try { code = MindMapScale.Run(sizes[i]); }
+            catch (Exception ex) {
+                Console.WriteLine("FAILED nodes=" + Convert.ToString(sizes[i]) + " error=" + ex.Message);
+                return 5;
+            }
+            if (code != 0) {
+                Console.WriteLine("FAILED nodes=" + Convert.ToString(sizes[i]) + " step=" + Convert.ToString(code));
+                return code;
+            }
+        }
+        return 0;
+    }
+}

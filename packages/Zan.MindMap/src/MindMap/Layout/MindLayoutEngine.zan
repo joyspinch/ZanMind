@@ -63,7 +63,7 @@ public class MindLayoutEngine {
         MindTopic activeRoot = sheet.rootTopic;
         bool isFocused = false;
         if (focusTopicId != null && focusTopicId.Length > 0 && focusTopicId != sheet.rootTopic.id) {
-            MindTopic found = sheet.FindTopic(focusTopicId);
+            MindTopic? found = sheet.FindTopic(focusTopicId);
             if (found != null) {
                 activeRoot = found;
                 isFocused = true;
@@ -112,6 +112,7 @@ public class MindLayoutEngine {
 
         // 4. 跨主题联系线（Relationships）
         MindLayoutEngine.LayoutRelationships(sheet, theme, result);
+        MindConnectorRouter.Route(result, rootStruct, tm);
 
         // 5. 最终全图包围盒
         result.RecomputeBounds();
@@ -145,8 +146,11 @@ public class MindLayoutEngine {
 
         if (topic.folded) {
             node.folded = true;
-            node.hiddenChildCount = topic.CountSubtree() - 1;
-            if (node.hiddenChildCount < 0) { node.hiddenChildCount = 0; }
+            // 自身的自由主题仍会独立显示，仅统计随分支收起的后代。
+            node.hiddenChildCount = 0;
+            for (int i = 0; i < topic.children.Count; i = i + 1) {
+                node.hiddenChildCount = node.hiddenChildCount + topic.children[i].CountSubtree();
+            }
             return item;
         }
 
@@ -277,21 +281,35 @@ public class MindLayoutEngine {
         double labelsW = 0.0;
         double labelsH = 0.0;
         if (topic.labels.Count > 0) {
-            labelsH = 18.0;
+            n.labelBoxes = new List<MindLayoutLabel>();
+            double cursor = 0.0;
+            double row = 0.0;
             for (int i = 0; i < topic.labels.Count; i = i + 1) {
-                labelsW = labelsW + tm.MeasureWidth(topic.labels[i], 10, false) + 12.0;
-            }
-            if (topic.labels.Count > 1) {
-                labelsW = labelsW + (double)(topic.labels.Count - 1) * 4.0;
+                string label = topic.labels[i];
+                if (label == null || label == "") { continue; }
+                MindLayoutLabel box = new MindLayoutLabel();
+                box.text = MindLayoutEngine.FitCaption(label, maxTextW - 14.0, 10, tm);
+                box.w = MindLayoutEngine.MaxD(24.0, tm.MeasureWidth(box.text, 10, false) + 14.0);
+                if (cursor > 0.0 && cursor + box.w > maxTextW) {
+                    cursor = 0.0;
+                    row = row + 19.0;
+                }
+                box.x = padH + cursor;
+                box.y = row + 2.0;
+                n.labelBoxes.Add(box);
+                labelsW = MindLayoutEngine.MaxD(labelsW, cursor + box.w);
+                labelsH = row + 18.0;
+                cursor = cursor + box.w + 4.0;
             }
         }
 
         double imgW = 0.0;
         double imgH = 0.0;
         double imgDrawH = 0.0;
-        if (topic.image != null && topic.image.width > 0 && topic.image.height > 0) {
-            double rw = (double)topic.image.width;
-            double rh = (double)topic.image.height;
+        MindImageRef? picture = topic.image;
+        if (picture != null && picture.width > 0 && picture.height > 0) {
+            double rw = (double)picture.width;
+            double rh = (double)picture.height;
             double scale = 1.0;
             if (rw > 180.0) { scale = 180.0 / rw; }
             if (rh * scale > 110.0) { scale = 110.0 / rh; }
@@ -314,6 +332,20 @@ public class MindLayoutEngine {
             n.imageY = padV;
         }
         return n;
+    }
+
+    // Limit only the rendered caption. The original label remains editable and serializable.
+    public static string FitCaption(string value, double width, int fontSize, ITextMeasurer tm) {
+        string text = value.Replace("\r", " ").Replace("\n", " ");
+        if (tm.MeasureWidth(text, fontSize, false) <= width) { return text; }
+        int[] cp = new int[1];
+        int i = 0;
+        while (i < text.Length) {
+            int step = Encoding.DecodeCodePoint(text, i, cp);
+            if (step <= 0 || tm.MeasureWidth(text.Substring(0, i + step) + "…", fontSize, false) > width) { break; }
+            i = i + step;
+        }
+        return text.Substring(0, i) + "…";
     }
 
     private static List<string> WrapText(
@@ -448,7 +480,7 @@ public class MindLayoutEngine {
 
         if (rootItem.children.Count == 0) { return; }
 
-        MindLayoutEngine.ApplyBoundaryVerticalPadding(rootItem);
+        MindLayoutEngine.ApplyBoundaryVerticalPadding(rootItem, false);
 
         // 先测算每个一级分支的子树高度，再按显式 branchSide 或贪心均衡分配到左右两侧
         for (int i = 0; i < rootItem.children.Count; i = i + 1) {
@@ -566,7 +598,7 @@ public class MindLayoutEngine {
         }
 
         // 外框分组额外上下留白，避免外框矩形压到相邻兄弟分支
-        MindLayoutEngine.ApplyBoundaryVerticalPadding(item);
+        MindLayoutEngine.ApplyBoundaryVerticalPadding(item, false);
 
         double childrenH = MindLayoutEngine.ComputeChildrenBlockHeight(item, gapY);
 
@@ -606,7 +638,7 @@ public class MindLayoutEngine {
         item.subtreeH = MindLayoutEngine.MaxD(item.node.h, childrenH);
     }
 
-    private static void ApplyBoundaryVerticalPadding(MindLayoutItem parent) {
+    private static void ApplyBoundaryVerticalPadding(MindLayoutItem parent, bool reverse) {
         if (parent.topic.boundaries.Count == 0 || parent.children.Count == 0) { return; }
         for (int b = 0; b < parent.topic.boundaries.Count; b = b + 1) {
             MindBoundary bnd = parent.topic.boundaries[b];
@@ -616,8 +648,10 @@ public class MindLayoutEngine {
             if (re >= parent.children.Count) { re = parent.children.Count - 1; }
             if (rs <= re) {
                 double topAdd = MindLayoutEngine.BOUNDARY_PAD + (bnd.title.Length > 0 ? MindLayoutEngine.BOUNDARY_TITLE_H : 0.0);
-                parent.children[rs].extraTopPad = MindLayoutEngine.MaxD(parent.children[rs].extraTopPad, topAdd);
-                parent.children[re].extraBottomPad = MindLayoutEngine.MaxD(parent.children[re].extraBottomPad, MindLayoutEngine.BOUNDARY_PAD);
+                MindLayoutItem top = parent.children[reverse ? re : rs];
+                MindLayoutItem bottom = parent.children[reverse ? rs : re];
+                top.extraTopPad = MindLayoutEngine.MaxD(top.extraTopPad, topAdd);
+                bottom.extraBottomPad = MindLayoutEngine.MaxD(bottom.extraBottomPad, MindLayoutEngine.BOUNDARY_PAD);
             }
         }
     }
@@ -951,14 +985,12 @@ public class MindLayoutEngine {
 
             // 先测量所有二级子刺及其后代
             double ribsTotalH = 0.0;
-            double extraBonePadV = bone.topic.boundaries.Count > 0 ? (MindLayoutEngine.BOUNDARY_PAD * 2.0 + MindLayoutEngine.BOUNDARY_TITLE_H) : 0.0;
             for (int c = 0; c < bone.children.Count; c = c + 1) {
                 MindLayoutItem rib = bone.children[c];
                 MindLayoutEngine.MeasureHorizontalSubtree(rib, theme, tm);
-                if (c > 0) { ribsTotalH = ribsTotalH + MindLayoutEngine.SUB_GAP_Y; }
-                ribsTotalH = ribsTotalH + rib.subtreeH;
             }
-            ribsTotalH = ribsTotalH + extraBonePadV;
+            MindLayoutEngine.ApplyBoundaryVerticalPadding(bone, vDir < 0);
+            ribsTotalH = MindLayoutEngine.ComputeChildrenBlockHeight(bone, MindLayoutEngine.SUB_GAP_Y);
 
             // 在以 (attachX = 0, spineY = 0) 为原点的局部坐标中安放骨端与子刺，计算严格水平包络
             double boneCenterY = 0.0;
@@ -970,7 +1002,8 @@ public class MindLayoutEngine {
                 boneCenterY = spineY + span + bone.node.h * 0.5;
             }
 
-            double boneLocalCx = MindLayoutEngine.AbsD(boneCenterY - spineY) * cot60;
+            // 斜线止于节点边框。用实际端点计算斜率，避免短分支与主骨脱节。
+            double boneLocalCx = (MindLayoutEngine.AbsD(boneCenterY - spineY) - bone.node.h * 0.5) * cot60;
             double boneLocalX = boneLocalCx - bone.node.w * 0.5;
             double localMinX = boneLocalX;
             double localMaxX = boneLocalX + bone.node.w;
@@ -978,24 +1011,23 @@ public class MindLayoutEngine {
             // 子刺的局部位置与水平包络
             List<double> ribLocalX = new List<double>();
             List<double> ribCenterY = new List<double>();
-            double startPad = bone.topic.boundaries.Count > 0 ? MindLayoutEngine.BOUNDARY_PAD : 0.0;
-            double curRibY = vDir < 0 ? (spineY - 34.0 - startPad) : (spineY + 34.0 + startPad);
+            double curRibY = vDir < 0 ? spineY - 34.0 : spineY + 34.0;
             for (int c = 0; c < bone.children.Count; c = c + 1) {
                 MindLayoutItem rib = bone.children[c];
                 double rCy = vDir < 0
-                    ? (curRibY - rib.subtreeH * 0.5)
-                    : (curRibY + rib.subtreeH * 0.5);
+                    ? (curRibY - rib.extraBottomPad - rib.subtreeH * 0.5)
+                    : (curRibY + rib.extraTopPad + rib.subtreeH * 0.5);
                 double onBoneX = MindLayoutEngine.AbsD(rCy - spineY) * cot60;
-                double rxStart = onBoneX + 24.0;
+                double rxStart = onBoneX + MindLayoutEngine.MaxD(24.0, rib.subtreeH * 0.5 * cot60 + 10.0);
                 double rxEnd = rxStart + rib.subtreeW;
                 if (rxStart < localMinX) { localMinX = rxStart; }
                 if (rxEnd > localMaxX) { localMaxX = rxEnd; }
                 ribLocalX.Add(rxStart);
                 ribCenterY.Add(rCy);
                 if (vDir < 0) {
-                    curRibY = curRibY - rib.subtreeH - MindLayoutEngine.SUB_GAP_Y;
+                    curRibY = curRibY - rib.extraBottomPad - rib.subtreeH - rib.extraTopPad - MindLayoutEngine.SUB_GAP_Y;
                 } else {
-                    curRibY = curRibY + rib.subtreeH + MindLayoutEngine.SUB_GAP_Y;
+                    curRibY = curRibY + rib.extraTopPad + rib.subtreeH + rib.extraBottomPad + MindLayoutEngine.SUB_GAP_Y;
                 }
             }
             if (bone.topic.summaries.Count > 0) {
@@ -1093,7 +1125,12 @@ public class MindLayoutEngine {
                     MindLayoutEngine.EmitBoundariesAndSummaries(rib, 1, theme, tm, result);
                 }
             }
+            int firstBoundary = result.boundaries.Count;
             MindLayoutEngine.EmitBoundariesAndSummaries(bone, 1, theme, tm, result);
+            for (int j = firstBoundary; j < result.boundaries.Count; j = j + 1) {
+                // 鱼骨从左边穿入分组，标题靠右摆放。
+                result.boundaries[j].alignTitleRight = true;
+            }
         }
     }
 
@@ -1310,17 +1347,18 @@ public class MindLayoutEngine {
         ITextMeasurer tm,
         MindLayoutResult result
     ) {
-        MindLayoutNode host = result.FindNode(topic.id);
-        if (host != null && topic.callout != null) {
+        MindLayoutNode? host = result.FindNode(topic.id);
+        MindTopic? bubble = topic.callout;
+        if (host != null && bubble != null) {
             MindLayoutNode cn = MindLayoutEngine.CreateLayoutNode(
-                topic.callout, topic.id, host.depth + 1, host.branchIndex, host.side,
+                bubble, topic.id, host.depth + 1, host.branchIndex, host.side,
                 false, false, true, theme, tm);
             double cx = host.x + host.w * 0.5 - cn.w * 0.5;
             double cy = host.y - cn.h - 14.0;
             MindLayoutEngine.SetNodePos(cn, cx, cy);
             result.nodes.Add(cn);
             result.nodeMap[cn.topicId] = cn;
-            result.topicMap[cn.topicId] = topic.callout;
+            result.topicMap[cn.topicId] = bubble;
 
             MindLayoutEdge edge = new MindLayoutEdge();
             edge.fromId = host.topicId;
@@ -1354,8 +1392,8 @@ public class MindLayoutEngine {
     ) {
         for (int i = 0; i < sheet.relationships.Count; i = i + 1) {
             MindRelationship rel = sheet.relationships[i];
-            MindLayoutNode n1 = result.FindNode(rel.end1Id);
-            MindLayoutNode n2 = result.FindNode(rel.end2Id);
+            MindLayoutNode? n1 = result.FindNode(rel.end1Id);
+            MindLayoutNode? n2 = result.FindNode(rel.end2Id);
             if (n1 == null || n2 == null) { continue; }
 
             double c1x = n1.x + n1.w * 0.5;
@@ -1561,7 +1599,7 @@ public class MindLayoutEngine {
         result.edges.Add(e);
     }
 
-    private static void SampleCubicBezier(
+    internal static void SampleCubicBezier(
         double x0,
         double y0,
         double cx1,

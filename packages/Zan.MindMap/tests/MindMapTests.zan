@@ -1,8 +1,9 @@
 using System;
 using System.IO;
-using System.IO.Compression;
-using System.Json;
+using Zan.IO.Compression;
+using Zan.Json;
 using System.Text;
+using System.Threading;
 using MindMap;
 using MindMap.Models;
 using MindMap.Codec;
@@ -25,6 +26,310 @@ public class MindMapTests {
         }
     }
 
+    private static MindTopic RequireTopic(MindTopic? topic, string name) {
+        if (topic == null) { throw new Exception("Missing topic: " + name); }
+        return topic;
+    }
+
+    private static JsonValue RequireExtra(JsonValue? extra, string name) {
+        if (extra == null) { throw new Exception("Missing extension: " + name); }
+        return extra;
+    }
+
+    private static void TestLongContentLayout() {
+        string word = "Supercalifragilistic";
+        string label = "长标签🚀";
+        for (int i = 0; i < 5; i = i + 1) { word = word + word; label = label + label; }
+        MindWorkbook wb = MindWorkbook.CreateBlank(word);
+        MindSheet sheet = wb.ActiveSheet();
+        MindTopic root = sheet.rootTopic;
+        root.labels.Add(label);
+        root.labels.Add("下一行");
+        root.labels.Add("review");
+        ApproxTextMeasurer tm = new ApproxTextMeasurer();
+        MindLayoutResult map = MindLayoutEngine.Compute(sheet, tm);
+        MindLayoutNode? node = map.FindNode(root.id);
+        if (node == null) { throw new Exception("Missing long-title root in layout"); }
+        string joined = "";
+        for (int i = 0; i < node.wrappedLines.Count; i = i + 1) {
+            string line = node.wrappedLines[i];
+            joined = joined + line;
+            MindMapTests.Assert(tm.MeasureWidth(line, node.fontSize, node.bold) <= 320.0, "unbroken title wrapped within topic");
+        }
+        MindMapTests.Assert(joined == word && node.w <= 364.0, "long titles wrap without dropping characters");
+        MindMapTests.Assert(node.labelBoxes.Count == 3 && node.labelBoxes[1].y > node.labelBoxes[0].y, "label row wraps");
+        for (int i = 0; i < node.labelBoxes.Count; i = i + 1) {
+            MindLayoutLabel box = node.labelBoxes[i];
+            MindMapTests.Assert(box.x >= 0.0 && box.x + box.w <= node.w && node.textY + node.textH + box.y + 16.0 <= node.y + node.h,
+                "label bounds inside topic");
+        }
+        string svg = MindSvgExporter.ExportSheet(sheet, map, 32.0);
+        MindMapTests.Assert(node.labelBoxes[0].text.EndsWith("…") && svg.Contains(node.labelBoxes[0].text) && !svg.Contains("�"), "SVG shares Unicode-safe labels");
+        MindWorkbook restored = XMindArchiveCodec.LoadFromBytes(XMindArchiveCodec.SaveToBytes(wb), "labels.xmind");
+        MindMapTests.Assert(restored.ActiveSheet().rootTopic.labels[0] == label, "long labels retained on disk");
+    }
+
+    private static void TestAiDraft() {
+        MindWorkbook wb = MindWorkbook.CreateBlank("规划");
+        MindSheet original = wb.ActiveSheet();
+        MindTopic parent = original.rootTopic.AddChild("调研");
+        parent.note = "private note";
+        parent.href = "private link";
+        parent.AddChild("访谈");
+        MindTopic sibling = original.rootTopic.AddChild("设计");
+        List<string> ids = new List<string> { parent.id, sibling.id };
+        string? branch = MindAiDraft.Context(original, parent, ids, MindAiDraft.Branch, false);
+        MindMapTests.Assert(branch == "- 调研\n  - 访谈", "AI only includes selected subtree, no private fields");
+        string? selection = MindAiDraft.Context(original, parent, ids, MindAiDraft.Selection, true);
+        MindMapTests.Assert(selection == "- 调研\n  > private note\n- 设计", "AI explicit selection and notes");
+        string? whole = MindAiDraft.Context(original, parent, ids, MindAiDraft.Sheet, false);
+        MindMapTests.Assert(whole != null && whole.Contains("规划") && whole.Contains("设计") && !whole.Contains("private"), "AI sheet scope");
+        MindMapTests.Assert(MindAiDraft.SystemPrompt(MindAiDraft.Translate, "Español").Contains("Español"), "AI target language");
+        List<int> sizes = new List<int>();
+        MindAiBranchSelection preview = new MindAiBranchSelection();
+        string repeated = "# R\n## A\n### Detail\n## A";
+        List<string>? repeatedTitles = MindAiDraft.BranchTitles(repeated, sizes);
+        if (repeatedTitles == null) { throw new Exception("Missing repeated AI branch titles"); }
+        preview.Update(repeatedTitles);
+        MindMapTests.Assert(sizes.Count == 2 && sizes[0] == 2 && sizes[1] == 1 && preview.AddedTopics(sizes) == 4,
+            "AI impact counts duplicate headings by position and a single root");
+        preview.selected[0] = false;
+        string revised = repeated + "\n### New\n#### More";
+        List<string>? revisedTitles = MindAiDraft.BranchTitles(revised, sizes);
+        if (revisedTitles == null) { throw new Exception("Missing revised AI branch titles"); }
+        preview.Update(revisedTitles);
+        MindSheet? revisedSheet = preview.ParseSelected(revised, 0);
+        MindMapTests.Assert(preview.AddedTopics(sizes) == 4 && revisedSheet != null && revisedSheet.rootTopic.CountSubtree() == 4,
+            "AI impact follows descendant edits and matches inserted topics");
+        preview.SelectAll(false);
+        MindMapTests.Assert(preview.AddedTopics(sizes) == 0 && MindAiDraft.BranchTitles(revised + "\ninvalid", sizes) == null
+            && sizes.Count == 0, "AI invalid or empty selections have no impact");
+        MindMapTests.Assert(MindAiDraft.Parse("# root", 0) == null && MindAiDraft.Parse("# root\n### gap", 0) == null
+            && MindAiDraft.Parse("# root\n## a\n# other", 0) == null && MindAiDraft.Parse("# root\n## a\nextra", 0) == null,
+            "AI rejects incomplete or ambiguous hierarchy");
+        string oversized = "# many";
+        for (int i = 0; i < 160; i = i + 1) { oversized = oversized + "\n## task"; }
+        MindMapTests.Assert(MindAiDraft.Parse(oversized, 0) == null, "AI node budget");
+        MindSheet? draft = MindAiDraft.Parse("```markdown\r\n# 计划\r\n## 执行\r\n### 交付\r\n```", MindAiDraft.Tasks);
+        MindMapTests.Assert(draft != null && draft.title == "计划" && draft.rootTopic.children[0].children[0].markers.Contains("task-0"), "AI task markers on leaves");
+        if (draft == null) { return; }
+        MindHistory history = new MindHistory();
+        MindMapTests.Assert(MindEditorOps.InsertSheet(wb, history, parent.id, draft, "AI"), "AI sheet insert");
+        string addedId = wb.ActiveSheet().id;
+        MindMapTests.Assert(addedId != draft.id && wb.sheets.Count == 2 && wb.dirty, "AI sheet has independent identity");
+        string focus = history.Undo(wb, "");
+        MindMapTests.Assert(focus == parent.id && wb.sheets.Count == 1 && wb.ActiveSheet() == original, "AI sheet undo restores original selection");
+        history.Redo(wb, focus);
+        MindMapTests.Assert(wb.sheets.Count == 2 && wb.ActiveSheet().id == addedId && wb.ActiveSheet().title == "计划", "AI sheet redo preserves identity");
+        history.Undo(wb, "");
+        MindEditorOps.InsertBranch(wb, history, parent.id, draft.rootTopic);
+        MindMapTests.Assert(!history.CanRedo() && parent.children.Count == 2, "AI branch replaces redo chain");
+        history.Undo(wb, parent.id);
+        MindTopic? restoredParent = wb.ActiveSheet().FindTopic(parent.id);
+        MindMapTests.Assert(restoredParent != null && restoredParent.children.Count == 1, "AI insert undoes in one step");
+    }
+
+    private static bool SameBytes(byte[]? a, byte[] b) {
+        if (a == null || b == null || a.Length != b.Length) { return false; }
+        for (int i = 0; i < a.Length; i = i + 1) {
+            if (a[i] != b[i]) { return false; }
+        }
+        return true;
+    }
+
+    private static void AssertSaveRejected(MindWorkbook wb, string path, byte[] original, string reason) {
+        string previousPath = wb.filePath;
+        string diskPath = wb.diskPath;
+        int size = wb.diskSize;
+        int crc = wb.diskCrc;
+        string digest = wb.diskSha256;
+        string format = wb.sourceFormat;
+        wb.dirty = true;
+        bool failed = false;
+        try { XMindArchiveCodec.SaveFile(wb, path); } catch (IOException) { failed = true; }
+        MindMapTests.Assert(failed && wb.dirty && wb.filePath == previousPath && wb.sourceFormat == format
+            && wb.diskPath == diskPath && wb.diskSize == size && wb.diskCrc == crc && wb.diskSha256 == digest,
+            reason + " keeps save state");
+        MindMapTests.Assert(original == null ? !File.Exists(path) : MindMapTests.SameBytes(original, File.ReadAllBytes(path)),
+            reason + " keeps destination");
+        MindMapTests.Assert(Directory.GetFiles(Path.GetDirectoryName(path), ".zanmind-*.tmp").Count == 0,
+            reason + " leaves no temporary file");
+    }
+
+    private static void TestSaveNewFile() {
+        string dir = Path.Combine("build/test_artifacts", "unique-" + Guid.New());
+        MindWorkbook wb = MindWorkbook.CreateBlank("草稿");
+        try {
+            for (int i = 0; i < 12; i = i + 1) {
+                string draft = Path.Combine(dir, Guid.New() + ".xmind");
+                XMindArchiveCodec.SaveNewFile(wb, draft);
+                File.Delete(draft);
+            }
+            MindMapTests.Assert(Directory.GetFiles(dir, ".zanmind-*.lock").Count == 0, "expired drafts leave no save locks");
+            string path = Path.Combine(dir, "快照.xmind");
+            XMindArchiveCodec.SaveNewFile(wb, path);
+            byte[] original = File.ReadAllBytes(path);
+            MindMapTests.Assert(!wb.dirty && wb.filePath == path && wb.diskPath == Path.GetFullPath(path)
+                && wb.diskSize == original.Length && wb.diskCrc == Crc32.Compute(original)
+                && XMindArchiveCodec.MatchesDiskVersion(path, wb.diskSize, wb.diskSha256)
+                && XMindArchiveCodec.LoadFile(path).sheets[0].rootTopic.title == "草稿", "new archive records saved version");
+
+            wb.dirty = true;
+            wb.sheets[0].rootTopic.title = "未保存";
+            bool rejected = false;
+            try { XMindArchiveCodec.SaveNewFile(wb, path); } catch (IOException) { rejected = true; }
+            MindMapTests.Assert(rejected && wb.dirty && wb.diskCrc == Crc32.Compute(original)
+                && MindMapTests.SameBytes(original, File.ReadAllBytes(path)), "create-only collision preserves archive and edits");
+            MindMapTests.Assert(Directory.GetFiles(dir, ".zanmind-*").Count == 0, "create-only saves leave no sidecars");
+            XMindArchiveCodec.SaveFile(wb, path);
+            MindMapTests.Assert(File.Exists(Path.Combine(dir, ".zanmind-快照.xmind.lock")), "ordinary save still locks new archive");
+        } finally {
+            Directory.DeleteRecursive(dir);
+        }
+    }
+
+    private static void TestSaveConflict() {
+        string dir = Path.Combine("build/test_artifacts", "conflict-" + Guid.New());
+        string path = Path.Combine(dir, "共享.xmind");
+        string lockPath = Path.Combine(dir, ".zanmind-共享.xmind.lock");
+        MindWorkbook first = MindWorkbook.CreateBlank("原稿");
+        try {
+            Directory.CreateDirectoryRecursive(dir);
+            File.WriteAllText(lockPath, "keep");
+            long draft = File.TryLock(path + ".lock");
+            try {
+                XMindArchiveCodec.SaveFile(first, path);
+            } finally {
+                File.Unlock(draft);
+            }
+            MindMapTests.Assert(draft != 0 && File.ReadAllText(lockPath) == "keep", "save preserves lock file and respects separate draft lock");
+            MindWorkbook second = XMindArchiveCodec.LoadFile(path);
+            first.sheets[0].rootTopic.title = "先保存";
+            second.sheets[0].rootTopic.title = "后保存";
+            byte[] original = File.ReadAllBytes(path);
+            FileInfo info = new FileInfo(path);
+            MindMapTests.Assert(info.SetReadOnly(true) && info.IsReadOnly(), "mark document read only");
+            try {
+                MindMapTests.AssertSaveRejected(first, path, original, "read-only document");
+                MindMapTests.AssertSaveRejected(MindWorkbook.CreateBlank("另存"), path, original, "read-only save as");
+                MindMapTests.Assert(info.IsReadOnly(), "save preserves read-only metadata");
+            } finally {
+                MindMapTests.Assert(info.SetReadOnly(false) && !info.IsReadOnly(), "restore document permissions");
+            }
+            string otherPath = Path.Combine(dir, "other.xmin");
+            long held = File.TryLock(lockPath);
+            try {
+                MindMapTests.Assert(held != 0, "save released its lock");
+                MindMapTests.AssertSaveRejected(first, path, original, "busy document");
+                MindWorkbook other = MindWorkbook.CreateBlank("另存");
+                MindMapTests.AssertSaveRejected(other, path, original, "busy save as");
+                XMindArchiveCodec.SaveFile(other, otherPath);
+                MindMapTests.Assert(!other.dirty, "busy document does not block another document");
+            } finally {
+                File.Unlock(held);
+            }
+            XMindArchiveCodec.SaveFile(first, path);
+            byte[] winner = File.ReadAllBytes(path);
+            MindMapTests.AssertSaveRejected(second, Path.Combine(dir, "./共享.xmind"), winner, "stale second workbook");
+            MindMapTests.Assert(File.ReadAllText(lockPath) == "keep", "conflict never unlinks or truncates lock file");
+            XMindArchiveCodec.SaveFile(first, path);
+            XMindArchiveCodec.SaveFile(second, otherPath);
+            MindMapTests.Assert(XMindArchiveCodec.LoadFile(path).sheets[0].rootTopic.title == "先保存"
+                && XMindArchiveCodec.LoadFile(otherPath).sheets[0].rootTopic.title == "后保存", "retry and save as after conflict");
+
+            string fresh = Path.Combine(dir, "new.xmind");
+            Directory.CreateDirectory(Path.Combine(dir, ".zanmind-new.xmind.lock"));
+            MindMapTests.AssertSaveRejected(second, fresh, null, "unavailable lock for new destination");
+
+            byte[] before = Encoding.GetBytes("[{\"id\":\"s\",\"rootTopic\":{\"id\":\"r\",\"title\":\"plumless\"}}]");
+            byte[] edited = Encoding.GetBytes("[{\"id\":\"s\",\"rootTopic\":{\"id\":\"r\",\"title\":\"buckeroo\"}}]");
+            MindMapTests.Assert(before.Length == edited.Length && Crc32.Compute(before) == Crc32.Compute(edited)
+                && !MindMapTests.SameBytes(before, edited), "different maps share size and CRC32");
+            File.WriteAllBytes(otherPath, before);
+            MindWorkbook stale = XMindArchiveCodec.LoadFile(otherPath);
+            MindMapTests.Assert(stale.diskSha256.ToLower() == "def98e051a51739eee6560363678580036ac88474393b17f205d3a7ed3c2ab59",
+                "loaded map records independent SHA-256 reference");
+            stale.sheets[0].rootTopic.title = "local";
+            File.WriteAllBytes(otherPath, edited);
+            MindMapTests.AssertSaveRejected(stale, otherPath, edited, "same CRC32 external edit");
+            File.WriteAllBytes(otherPath, before);
+            XMindArchiveCodec.SaveFile(stale, otherPath);
+            MindMapTests.Assert(XMindArchiveCodec.LoadFile(otherPath).sheets[0].rootTopic.title == "local"
+                && XMindArchiveCodec.MatchesDiskVersion(otherPath, stale.diskSize, stale.diskSha256),
+                "retry after original restored");
+            stale.diskSha256 = "";
+            MindMapTests.AssertSaveRejected(stale, otherPath, File.ReadAllBytes(otherPath), "missing SHA-256");
+
+            // A same-size change beyond the first block must still reject the save.
+            byte[] large = new byte[131079];
+            byte[] json = Encoding.GetBytes("[{\"id\":\"s\",\"rootTopic\":{\"id\":\"r\"}}]");
+            for (int i = 0; i < large.Length; i = i + 1) {
+                large[i] = i < json.Length ? json[i] : (byte)32;
+            }
+            File.WriteAllBytes(otherPath, large);
+            MindWorkbook largeBook = XMindArchiveCodec.LoadFile(otherPath);
+            large[large.Length - 1] = (byte)10;
+            File.WriteAllBytes(otherPath, large);
+            MindMapTests.AssertSaveRejected(largeBook, otherPath, large, "late same-size edit");
+            XMindArchiveCodec.SaveFile(first, otherPath);
+            MindMapTests.Assert(!first.dirty, "save as over unchanged multi-block target");
+        } finally {
+            Directory.DeleteRecursive(dir);
+        }
+    }
+
+    private static void TestArchiveFailures() {
+        string dir = Path.Combine("build/test_artifacts", "save-failure-" + Guid.New());
+        string path = Path.Combine(dir, "原件.xmind");
+        MindWorkbook wb = MindWorkbook.CreateBlank("原稿");
+        try {
+            XMindArchiveCodec.SaveFile(wb, path);
+            byte[] original = File.ReadAllBytes(path);
+            wb.sheets[0].rootTopic.title = "未保存";
+#if WINDOWS
+            // A real sharing violation at the replace step, with the source still readable.
+            FileStream reader = FileStream.OpenRead(path);
+            try {
+                MindMapTests.AssertSaveRejected(wb, path, original, "open destination");
+                MindWorkbook other = MindWorkbook.CreateBlank("另存为");
+                MindMapTests.AssertSaveRejected(other, path, original, "save as over open destination");
+            } finally {
+                reader.Close();
+            }
+            XMindArchiveCodec.SaveFile(wb, path);
+            MindMapTests.Assert(!wb.dirty && XMindArchiveCodec.LoadFile(path).sheets[0].rootTopic.title == "未保存",
+                "retry after releasing destination");
+#endif
+            File.Delete(path);
+            MindMapTests.AssertSaveRejected(wb, path, null, "externally deleted source");
+
+            List<string> invalid = new List<string>();
+            invalid.Add("./content.json");
+            invalid.Add("../lost.bin");
+            invalid.Add("resources/folder/");
+            invalid.Add("resources/missing.bin");
+            for (int i = 0; i < invalid.Count; i = i + 1) {
+                File.WriteAllBytes(path, original);
+                MindWorkbook copy = XMindArchiveCodec.LoadFile(path);
+                copy.sheets[0].rootTopic.title = "修改";
+                copy.PutResource(invalid[i], invalid[i] == "resources/missing.bin" ? null : Encoding.GetBytes("bad"));
+                MindMapTests.AssertSaveRejected(copy, path, original, invalid[i]);
+            }
+            File.WriteAllBytes(path, original);
+            MindWorkbook empty = XMindArchiveCodec.LoadFile(path);
+            empty.sheets.Clear();
+            MindMapTests.AssertSaveRejected(empty, path, original, "no sheets");
+            MindWorkbook orphan = XMindArchiveCodec.LoadFile(path);
+            orphan.resources["resources/orphan.bin"] = Encoding.GetBytes("unlisted");
+            MindMapTests.AssertSaveRejected(orphan, path, original, "inconsistent resource index");
+            MindWorkbook badManifest = XMindArchiveCodec.LoadFile(path);
+            badManifest.PutResource("manifest.json", Encoding.GetBytes("{\"file-entries\":[]}"));
+            MindMapTests.AssertSaveRejected(badManifest, path, original, "invalid manifest");
+        } finally {
+            Directory.DeleteRecursive(dir);
+        }
+    }
+
     private static void TestArchiveReplacement() {
         string dir = Path.Combine("build/test_artifacts", "replace-" + Guid.New());
         string path = Path.Combine(dir, "导图.xmind");
@@ -42,6 +347,15 @@ public class MindMapTests {
             MindMapTests.Assert(File.ReadAllText(path + ".tmp") == "old temporary file" &&
                 File.ReadAllText(path + ".bak") == "old backup", "save preserves legacy sidecars");
 
+            string textPath = Path.Combine(dir, "test.md");
+            File.WriteAllText(textPath + ".tmp", "existing sidecar");
+            MindFile.WriteText(textPath, "old");
+            MindFile.WriteText(textPath, "新内容");
+            MindMapTests.Assert(File.ReadAllText(textPath) == "新内容" && File.ReadAllText(textPath + ".tmp") == "existing sidecar", "safe text replacement");
+            byte[] changed = File.ReadAllBytes(path);
+            changed[0] = 0;
+            File.WriteAllBytes(path, changed);
+            MindMapTests.AssertSaveRejected(saved, path, changed, "detect same-size external edits");
             Directory.CreateDirectory(blocked);
             wb.dirty = true;
             bool failed = false;
@@ -54,8 +368,196 @@ public class MindMapTests {
         }
     }
 
+    private static JsonValue ReadArchiveJson(byte[] bytes, string name) {
+        List<ZipEntry> entries = Zip.Read(bytes);
+        if (entries == null) { throw new Exception("Invalid ZIP while reading " + name); }
+        for (int i = 0; i < entries.Count; i = i + 1) {
+            if (entries[i].name == name) {
+                return JsonValue.Parse(Encoding.GetString(Zip.Extract(bytes, entries[i])));
+            }
+        }
+        throw new IOException("Missing test entry: " + name);
+    }
+
+    private static void TestZenEditingExtensions() {
+        string json = "[{\"id\":\"sheet\",\"rootTopic\":{\"id\":\"host\",\"title\":\"Host\","
+            + "\"markers\":[{\"markerId\":\"a\",\"tag\":1},{\"markerId\":\"b\",\"tag\":2},{\"markerId\":\"b\",\"tag\":3}],"
+            + "\"children\":{\"callout\":[{\"id\":\"c1\",\"title\":\"One\",\"custom\":1},"
+            + "{\"id\":\"c2\",\"title\":\"Two\",\"href\":\"xmind:#c3\",\"vendor\":{\"n\":2},"
+            + "\"children\":{\"attached\":[{\"id\":\"nested\",\"title\":\"Child\"}]}},"
+            + "{\"id\":\"c3\",\"title\":\"Three\"}]}},"
+            + "\"relationships\":[{\"id\":\"rel\",\"end1Id\":\"host\",\"end2Id\":\"c2\","
+            + "\"controlPoints\":[{\"x\":1,\"y\":2,\"tag\":4},{\"x\":3,\"y\":4,\"tag\":5},{\"more\":6}]},"
+            + "{\"id\":\"short\",\"end1Id\":\"c2\",\"end2Id\":\"nested\",\"controlPoints\":[{\"x\":1}]},"
+            + "{\"id\":\"map\",\"end1Id\":\"c2\",\"end2Id\":\"c3\","
+            + "\"controlPoints\":{\"0\":{\"x\":1,\"tag\":7},\"1\":{\"y\":2},\"vendor\":8}}]}]";
+        MindWorkbook wb = XMindZenCodec.ParseContentJson(json);
+        MindHistory history = new MindHistory();
+        MindSheet sheet = wb.ActiveSheet();
+        MindTopic root = sheet.rootTopic;
+        MindTopic? nestedParent = sheet.FindParent("nested");
+        MindMapTests.Assert(sheet.FindParent("c2") == root && nestedParent != null && nestedParent.id == "c2",
+            "additional callout and subtree have parents");
+        MindSheet copy = sheet.CloneAsNew();
+        MindTopic second = copy.rootTopic.additionalCallouts[0];
+        MindMapTests.Assert(copy.FindTopic("c2") == null && copy.FindTopic("nested") == null
+            && second.id != MindMapTests.RequireTopic(copy.rootTopic.callout, "copied callout").id && second.id != copy.rootTopic.additionalCallouts[1].id
+            && copy.relationships.Count == 3 && copy.relationships[0].end2Id == second.id
+            && copy.relationships[1].end2Id == second.children[0].id
+            && MindAnalytics.ExtractInternalTopicId(second.href) == copy.rootTopic.additionalCallouts[1].id,
+            "duplicate remaps additional callout IDs, links and relationships");
+        MindMapTests.RequireExtra(second.rawExtra, "duplicate vendor").Get("vendor").Set("n", JsonValue.NewInt(99));
+        MindMapTests.RequireExtra(copy.relationships[0].rawExtra, "control points").Get("controlPoints").At(0).Set("tag", JsonValue.NewInt(99));
+        MindMapTests.RequireExtra(copy.rootTopic.rawExtra, "markers").Get("markers").At(1).Set("tag", JsonValue.NewInt(99));
+        MindMapTests.Assert(MindMapTests.RequireExtra(root.additionalCallouts[0].rawExtra, "original vendor").Get("vendor").Int("n", 0) == 2,
+            "callout extensions deep cloned");
+        MindTopic branch = root.CloneDeep(true);
+        MindMapTests.Assert(branch.FindById("c3") == null && branch.additionalCallouts[0].id != second.id
+            && MindAnalytics.ExtractInternalTopicId(branch.additionalCallouts[0].href) == branch.additionalCallouts[1].id,
+            "branch copy remaps extra callouts independently");
+
+        MindEditorOps.ToggleMarker(wb, history, "host", "a");
+        MindEditorOps.ToggleMarker(wb, history, "host", "new");
+        JsonValue markers = XMindZenCodec.SerializeTopic(root).Get("markers");
+        MindMapTests.Assert(markers.Count() == 3 && markers.At(0).Int("tag", 0) == 2
+            && markers.At(1).Int("tag", 0) == 3 && markers.At(2).Str("markerId", "") == "new"
+            && !markers.At(2).Has("tag"), "marker removal and duplicate occurrences retain correct extensions");
+        sheet.relationships[0].ctrl1Dx = 42.0;
+        sheet.relationships[2].ctrl2Dy = 17.0;
+        JsonValue rels = XMindZenCodec.SerializeSheet(sheet).Get("relationships");
+        JsonValue points = rels.At(0).Get("controlPoints");
+        JsonValue map = rels.At(2).Get("controlPoints");
+        MindMapTests.Assert(points.Count() == 3 && points.At(0).Double("x", 0.0) == 42.0
+            && points.At(0).Int("tag", 0) == 4 && points.At(1).Int("tag", 0) == 5 && points.At(2).Int("more", 0) == 6
+            && rels.At(1).Get("controlPoints").Count() == 1 && map.Get("1").Double("y", 0.0) == 17.0
+            && map.Get("0").Int("tag", 0) == 7 && map.Int("vendor", 0) == 8, "merge coordinates in both control point forms");
+        sheet.relationships[1].hasControlPoints = false;
+        MindMapTests.Assert(!XMindZenCodec.SerializeSheet(sheet).Get("relationships").At(1).Has("controlPoints"),
+            "clearing control points does not resurrect coordinates");
+        MindMapTests.Assert(MindEditorOps.SetTopicCallout(wb, history, "host", "Edited") == "c1",
+            "edit targets first callout");
+        MindMapTests.Assert(MindEditorOps.RemoveTopicCallout(wb, history, "host") && root.callout == null,
+            "remove only first callout");
+        history.Undo(wb, "host");
+        JsonValue all = XMindZenCodec.SerializeTopic(wb.ActiveSheet().rootTopic).PathGet("children.callout");
+        MindMapTests.Assert(all != null && all.Count() == 3 && all.At(0).Str("title", "") == "Edited"
+            && all.At(0).Int("custom", 0) == 1 && all.At(1).Str("id", "") == "c2"
+            && all.At(2).Str("id", "") == "c3", "undo restores edited first and ordered siblings");
+        history.Redo(wb, "host");
+        MindWorkbook reopened = XMindArchiveCodec.LoadFromBytes(XMindArchiveCodec.SaveToBytes(wb), "extra.xmind");
+        MindTopic restored = reopened.ActiveSheet().rootTopic;
+        MindMapTests.Assert(restored.FindById("c1") == null && MindMapTests.RequireTopic(restored.callout, "reopened callout").id == "c2"
+            && restored.additionalCallouts.Count == 1 && restored.additionalCallouts[0].id == "c3"
+            && MindMapTests.RequireExtra(MindMapTests.RequireTopic(restored.callout, "reopened callout").rawExtra, "reopened vendor").Get("vendor").Int("n", 0) == 2, "redo and reopen retain remaining callouts");
+    }
+
+    private static void TestExternalArchive() {
+        // Construct the input independently of the application serializers.
+        string content = "[{\"id\":\"one\",\"rootTopic\":{\"id\":\"a\"}},"
+            + "{\"id\":\"two\",\"vendorSheet\":{\"n\":7},\"relationships\":[{\"id\":\"r\",\"end1Id\":\"b\",\"end2Id\":\"d\","
+            + "\"style\":{\"properties\":{\"line-color\":\"#333333\",\"vendorLine\":1}}}],\"rootTopic\":{\"id\":\"b\",\"title\":\"原稿\","
+            + "\"image\":{\"src\":\"xap:resources/附件.bin\",\"width\":40,\"vendorCrop\":{\"left\":3}},"
+            + "\"notes\":{\"plain\":{\"content\":\"old\",\"lang\":\"zh\"},\"vendorNote\":true},"
+            + "\"style\":{\"vendorStyle\":\"keep\",\"properties\":{\"vendorColor\":\"blue\"}},"
+            + "\"children\":{\"attached\":[{\"id\":\"c\",\"title\":\"旧分支\"}],\"vendorGroup\":[{\"id\":\"v\"}],"
+            + "\"detached\":[{\"id\":\"d\",\"position\":{\"x\":2,\"vendorUnit\":\"px\"}}]},"
+            + "\"vendorTopic\":[null,1]}}]";
+        string manifest = "{\"vendorRoot\":{\"version\":2},\"file-entries\":{\"content.json\":{\"type\":\"map\"},"
+            + "\"resources/附件.bin\":{\"media-type\":\"application/octet-stream\"},\"gone.bin\":{}}}";
+        byte[] payload = new byte[1024];
+        for (int i = 0; i < payload.Length; i = i + 1) { payload[i] = (byte)(i & 255); }
+        List<ZipEntry> entries = new List<ZipEntry>();
+        entries.Add(new ZipEntry("content.json", Encoding.GetBytes(content)));
+        entries.Add(new ZipEntry("content.xml", Encoding.GetBytes("<compatibility/>")));
+        entries.Add(new ZipEntry("metadata.json", Encoding.GetBytes("{\"activeSheetId\":\"two\",\"vendorMeta\":\"keep\"}")));
+        entries.Add(new ZipEntry("manifest.json", Encoding.GetBytes(manifest)));
+        entries.Add(new ZipEntry("resources/附件.bin", payload));
+        entries.Add(new ZipEntry("vendor/empty.dat", new byte[0]));
+        MindWorkbook wb = XMindArchiveCodec.LoadFromBytes(Zip.Create(entries, 6), "vendor.xmind");
+        MindMapTests.Assert(wb.activeSheetIndex == 1, "load active sheet from metadata");
+        MindTopic topic = wb.sheets[1].rootTopic;
+        topic.title = "已编辑";
+        topic.note = "new";
+        MindImageRef? originalImage = topic.image;
+        if (originalImage == null) { throw new Exception("Missing imported image"); }
+        originalImage.width = 80;
+        topic.children.Clear();
+        wb.PutResource("vendor/new.dat", payload);
+        for (int round = 0; round < 2; round = round + 1) {
+            byte[] saved = XMindArchiveCodec.SaveToBytes(wb);
+            List<ZipEntry> directory = Zip.Read(saved);
+            if (directory == null) { throw new Exception("Saved archive has no ZIP directory"); }
+            bool utf8 = false;
+            int central = BitConverter.ToInt32(saved, saved.Length - 6);
+            for (int i = 0; i < directory.Count; i = i + 1) {
+                ZipEntry file = directory[i];
+                if (file.name == "resources/附件.bin") {
+                    utf8 = (saved[file.localHeaderOffset + 7] & 8) != 0 && (saved[central + 9] & 8) != 0;
+                }
+                central = central + 46 + file.name.Length;
+            }
+            MindMapTests.Assert(utf8, "ZIP labels Chinese filenames as UTF-8 in both headers");
+            JsonValue sheet = MindMapTests.ReadArchiveJson(saved, "content.json").At(1);
+            JsonValue root = sheet.Get("rootTopic");
+            JsonValue meta = MindMapTests.ReadArchiveJson(saved, "metadata.json");
+            JsonValue index = MindMapTests.ReadArchiveJson(saved, "manifest.json");
+            JsonValue files = index.Get("file-entries");
+            MindMapTests.Assert(index.Get("vendorRoot").Int("version", 0) == 2 && files.Get("content.json").Str("type", "") == "map"
+                && files.Get("resources/附件.bin").Str("media-type", "") == "application/octet-stream", "manifest extension fields");
+            MindMapTests.Assert(!files.Has("gone.bin") && files.Has("vendor/new.dat") && files.Has("vendor/empty.dat")
+                && files.Has("content.xml") && files.Count() == 6 && directory.Count == 7, "manifest follows actual entries");
+            MindMapTests.Assert(meta.Str("activeSheetId", "") == "two" && meta.Str("vendorMeta", "") == "keep", "active sheet and metadata");
+            MindMapTests.Assert(sheet.Get("vendorSheet").Int("n", 0) == 7 && root.Get("vendorTopic").ToJson() == "[null,1]"
+                && root.Str("title", "") == "已编辑", "sheet and topic extensions alongside edits");
+            JsonValue crop = root.PathGet("image.vendorCrop");
+            JsonValue notes = root.PathGet("notes.plain");
+            JsonValue vendorGroup = root.PathGet("children.vendorGroup");
+            JsonValue properties = root.PathGet("style.properties");
+            JsonValue lineStyle = sheet.Get("relationships").At(0).PathGet("style.properties");
+            JsonValue detached = root.PathGet("children.detached");
+            MindMapTests.Assert(crop != null && crop.Int("left", 0) == 3 && root.Get("image").Int("width", 0) == 80,
+                "image extensions alongside resize");
+            MindMapTests.Assert(root.PathGet("notes.vendorNote") != null && notes != null && notes.Str("lang", "") == "zh"
+                && notes.Str("content", "") == "new", "note extensions alongside edit");
+            MindMapTests.Assert(vendorGroup != null && vendorGroup.At(0).Str("id", "") == "v" && root.PathGet("children.attached") == null,
+                "unknown child groups survive deletion of attached branches");
+            MindMapTests.Assert(root.Get("style").Str("vendorStyle", "") == "keep"
+                && properties != null && properties.Str("vendorColor", "") == "blue", "style extensions");
+            MindMapTests.Assert(lineStyle != null && lineStyle.Int("vendorLine", 0) == 1
+                && detached != null && detached.At(0).Get("position").Str("vendorUnit", "") == "px", "relationship and position extensions");
+            wb = XMindArchiveCodec.LoadFromBytes(saved, "roundtrip.xmind");
+            MindMapTests.Assert(MindMapTests.SameBytes(wb.GetResource("resources/附件.bin"), payload)
+                && MindMapTests.SameBytes(wb.GetResource("vendor/new.dat"), payload)
+                && MindMapTests.SameBytes(wb.GetResource("content.xml"), Encoding.GetBytes("<compatibility/>"))
+                && MindMapTests.SameBytes(wb.GetResource("vendor/empty.dat"), new byte[0]), "all attachment bytes and empty entry");
+        }
+        wb.sheets[1].rootTopic.image = null;
+        wb.sheets[1].rootTopic.note = "";
+        JsonValue cleared = XMindZenCodec.SerializeTopic(wb.sheets[1].rootTopic);
+        MindMapTests.Assert(!cleared.Has("image") && cleared.PathGet("notes.plain") == null, "removed content stays removed");
+
+        entries.Add(new ZipEntry("./resources/附件.bin", new byte[0]));
+        bool duplicate = false;
+        try { XMindArchiveCodec.LoadFromBytes(Zip.Create(entries, 6), "duplicate.xmind"); }
+        catch (IOException) { duplicate = true; }
+        MindMapTests.Assert(duplicate, "reject duplicate normalized attachment names");
+
+        List<ZipEntry> broken = new List<ZipEntry>();
+        broken.Add(new ZipEntry("content.json", Encoding.GetBytes("[{\"rootTopic\":{\"id\":\"ok\"}},{}]")));
+        bool rejected = false;
+        try { XMindArchiveCodec.LoadFromBytes(Zip.Create(broken, 6), "partial.xmind"); }
+        catch (IOException) { rejected = true; }
+        MindMapTests.Assert(rejected, "do not synthesize a blank sheet for damaged content");
+        broken.Clear();
+        broken.Add(new ZipEntry("content.json", Encoding.GetBytes(content)));
+        broken.Add(new ZipEntry("metadata.json", Encoding.GetBytes("[1,2]")));
+        rejected = false;
+        try { XMindArchiveCodec.LoadFromBytes(Zip.Create(broken, 6), "metadata.xmind"); }
+        catch (IOException) { rejected = true; }
+        MindMapTests.Assert(rejected, "do not silently discard invalid metadata");
+    }
+
     private static void TestXMindZenRoundTrip() {
-        MindMapTests.TestArchiveReplacement();
         MindWorkbook wb = MindWorkbook.CreateDemo();
         MindSheet s1 = wb.sheets[0];
         MindTopic b1 = s1.rootTopic.children[0];
@@ -76,6 +578,7 @@ public class MindMapTests {
         imgBytes[0] = (byte)137; imgBytes[1] = (byte)80; imgBytes[2] = (byte)78; imgBytes[3] = (byte)71;
         imgBytes[4] = (byte)13;  imgBytes[5] = (byte)10; imgBytes[6] = (byte)26; imgBytes[7] = (byte)10;
         wb.PutResource("resources/sample.png", imgBytes);
+        wb.PutResource("resources/示例.png", imgBytes);
 
         // 添加自由主题
         MindTopic detached = new MindTopic(MindIdGen.Next(), "自由浮动主题");
@@ -123,8 +626,9 @@ public class MindMapTests {
         MindMapTests.Assert(ls1.rootTopic.detachedChildren.Count == 1 && ls1.rootTopic.detachedChildren[0].title == "自由浮动主题", "detached topic preserved");
 
         // 验证未知字段 rawExtra 与二进制资源无损保留
-        MindMapTests.Assert(lb1.rawExtra != null && lb1.rawExtra.Str("customVendorTag", "") == "zanmind-keep-me", "rawExtra preserved");
-        byte[] res = loaded.GetResource("resources/sample.png");
+        JsonValue? retainedExtra = lb1.rawExtra;
+        MindMapTests.Assert(retainedExtra != null && retainedExtra.Str("customVendorTag", "") == "zanmind-keep-me", "rawExtra preserved");
+        byte[]? res = loaded.GetResource("resources/sample.png");
         MindMapTests.Assert(res != null && res.Length == 8 && (res[0] & 255) == 137 && (res[1] & 255) == 80, "binary resource preserved byte-for-byte");
 
         // 第二画布结构
@@ -171,6 +675,20 @@ public class MindMapTests {
         MindMapTests.Assert(sh.rootTopic.boundaries.Count == 1 && sh.rootTopic.boundaries[0].title == "旧版外框", "xmind-8 boundary parsed");
         MindMapTests.Assert(sh.relationships.Count == 1 && sh.relationships[0].title == "关联", "xmind-8 relationship parsed");
 
+        string legacyDir = Path.Combine("build/test_artifacts", "legacy-" + Guid.New());
+        string oldPath = Path.Combine(legacyDir, "legacy.xmind");
+        try {
+            MindFile.WriteBytes(oldPath, zipBytes);
+            MindWorkbook old = XMindArchiveCodec.LoadFile(oldPath);
+            bool denied = false;
+            try { XMindArchiveCodec.SaveFile(old, oldPath); } catch (IOException) { denied = true; }
+            MindMapTests.Assert(denied && XMindArchiveCodec.LoadFile(oldPath).sourceFormat == "xmind-8", "protect legacy source file");
+            string newPath = Path.Combine(legacyDir, "legacy-ZEN.xmind");
+            XMindArchiveCodec.SaveFile(old, newPath);
+            XMindArchiveCodec.SaveFile(old, newPath);
+            MindMapTests.Assert(old.sourceFormat == "xmind-zen" && XMindArchiveCodec.LoadFile(newPath).sourceFormat == "xmind-zen", "legacy save as then update");
+        } finally { Directory.DeleteRecursive(legacyDir); }
+
         // 升维保存为 Zen 格式再读回
         byte[] upgraded = XMindArchiveCodec.SaveToBytes(wb);
         MindWorkbook wb2 = XMindArchiveCodec.LoadFromBytes(upgraded, "upgraded.xmind");
@@ -184,6 +702,272 @@ public class MindMapTests {
         if (a.y + a.h <= b.y + eps) { return false; }
         if (b.y + b.h <= a.y + eps) { return false; }
         return true;
+    }
+
+    // 分离轴检测整个线段，包含两端节点，不能只检查采样点是否落在框内。
+    private static bool CrossesNode(List<double> xs, List<double> ys, MindLayoutNode n) {
+        double hw = n.w * 0.5 - 0.01;
+        double hh = n.h * 0.5 - 0.01;
+        double cx = n.x + n.w * 0.5;
+        double cy = n.y + n.h * 0.5;
+        for (int i = 1; i < xs.Count; i = i + 1) {
+            double dx = (xs[i] - xs[i - 1]) * 0.5;
+            double dy = (ys[i] - ys[i - 1]) * 0.5;
+            double mx = xs[i - 1] + dx - cx;
+            double my = ys[i - 1] + dy - cy;
+            if (Math.Abs(mx) > hw + Math.Abs(dx) || Math.Abs(my) > hh + Math.Abs(dy)) { continue; }
+            if (Math.Abs(mx * dy - my * dx) <= hw * Math.Abs(dy) + hh * Math.Abs(dx)) { return true; }
+        }
+        return false;
+    }
+
+    private static void CheckConnectors(MindLayoutResult res, string name) {
+        int hits = 0;
+        for (int i = 0; i < res.nodes.Count; i = i + 1) {
+            MindLayoutNode n = res.nodes[i];
+            for (int j = 0; j < res.edges.Count; j = j + 1) {
+                MindLayoutEdge e = res.edges[j];
+                if (MindMapTests.CrossesNode(e.sampleX, e.sampleY, n)) {
+                    Console.WriteLine(name + " branch to " + res.topicMap[e.toId].title + " crosses " + res.topicMap[n.topicId].title);
+                    hits = hits + 1;
+                }
+            }
+            for (int j = 0; j < res.relationships.Count; j = j + 1) {
+                MindLayoutRelationship r = res.relationships[j];
+                if (MindMapTests.CrossesNode(r.sampleX, r.sampleY, n)) {
+                    Console.WriteLine(name + " " + res.topicMap[r.end1Id].title + " to " + res.topicMap[r.end2Id].title + " crosses " + res.topicMap[n.topicId].title);
+                    hits = hits + 1;
+                }
+            }
+        }
+        MindMapTests.Assert(hits == 0, name + " connectors clear node interiors");
+    }
+
+    private static void CheckRibs(MindLayoutResult res) {
+        MindLayoutEdge bone = null;
+        int ribs = 0;
+        for (int i = 0; i < res.edges.Count; i = i + 1) {
+            MindLayoutEdge edge = res.edges[i];
+            if (res.nodeMap[edge.fromId].depth == 0) { bone = edge; continue; }
+            if (bone == null || edge.fromId != bone.toId) { continue; }
+            bool joined = false;
+            for (int j = 1; j < bone.sampleX.Count; j = j + 1) {
+                double dx = bone.sampleX[j] - bone.sampleX[j - 1];
+                double dy = bone.sampleY[j] - bone.sampleY[j - 1];
+                double px = edge.sampleX[0] - bone.sampleX[j - 1];
+                double py = edge.sampleY[0] - bone.sampleY[j - 1];
+                double dot = px * dx + py * dy;
+                if (Math.Abs(px * dy - py * dx) < 0.01 && dot >= 0.0 && dot <= dx * dx + dy * dy) { joined = true; }
+            }
+            MindMapTests.Assert(joined, "fishbone rib touches its parent line");
+            ribs = ribs + 1;
+        }
+        MindMapTests.Assert(ribs == 14, "all demo fishbone ribs present");
+    }
+
+    private static void TestConnectorObstacles() {
+        MindWorkbook wb = MindWorkbook.CreateBlank("Root");
+        MindSheet sheet = wb.ActiveSheet();
+        sheet.rootTopic.children.Clear();
+        string a = MindEditorOps.AddDetachedTopic(wb, null, "Start", -360.0, 0.0);
+        string b = MindEditorOps.AddDetachedTopic(wb, null, "End", 280.0, 0.0);
+        MindEditorOps.AddDetachedTopic(wb, null, "Obstruction", -45.0, -135.0);
+        MindEditorOps.AddRelationship(wb, null, a, b, "Route");
+        MindLayoutResult map = MindLayoutEngine.Compute(sheet, null);
+        MindMapTests.Assert(map.relationships.Count == 1, "obstructed relationship retained");
+        MindMapTests.CheckConnectors(map, "floating obstacle");
+        sheet.relationships[0].hasControlPoints = true;
+        sheet.relationships[0].ctrl1Dx = 100.0;
+        sheet.relationships[0].ctrl2Dx = -100.0;
+        MindMapTests.CheckConnectors(MindLayoutEngine.Compute(sheet, null), "imported controls");
+        MindEditorOps.AddDetachedTopic(wb, null, "Above", -360.0, -49.0);
+        MindEditorOps.AddDetachedTopic(wb, null, "Below", -360.0, 49.0);
+        MindLayoutResult tight = MindLayoutEngine.Compute(sheet, null);
+        MindMapTests.CheckConnectors(tight, "multiple obstacles");
+        MindLayoutRelationship rel = tight.relationships[0];
+        MindMapTests.Assert(rel.rerouted && rel.sampleX.Count > 2, "blocked arcs use a multi-segment detour");
+        MindMapTests.Assert(tight.HitTestRelationship(rel.labelX, rel.labelY, 4.0) == rel
+            && tight.HitTestRelationship(0.0, 0.0, 4.0) == null, "label follows detour and old path is not clickable");
+        string svg = MindSvgExporter.ExportSheet(sheet, tight, 40.0);
+        int marker = svg.IndexOf("zm-relationship", 0);
+        int end = svg.IndexOf("marker-end=", marker);
+        MindMapTests.Assert(marker > 0 && end > marker && svg.IndexOf(" L ", marker) < end
+            && svg.IndexOf(" L ", marker) > marker, "SVG uses routed relationship vertices");
+        MindMapTests.Assert(sheet.relationships[0].hasControlPoints && sheet.relationships[0].ctrl1Dx == 100.0
+            && sheet.relationships[0].ctrl2Dx == -100.0, "routing preserves imported control offsets");
+        sheet.rootTopic.detachedChildren.RemoveAt(4);
+        sheet.rootTopic.detachedChildren.RemoveAt(3);
+        MindEditorOps.MoveDetachedTopic(wb, null, b, 280.0, 350.0);
+        MindEditorOps.MoveDetachedTopic(wb, null, a, -360.0, 350.0);
+        MindLayoutResult free = MindLayoutEngine.Compute(sheet, null);
+        MindLayoutRelationship clear = free.relationships[0];
+        MindMapTests.Assert(!clear.rerouted && Math.Abs(clear.cx1 - clear.x0 - 100.0) < 0.01,
+            "original curve restored after obstacle clears");
+
+        MindWorkbook timeline = MindWorkbook.CreateDemo();
+        timeline.activeSheetIndex = 1;
+        MindEditorOps.AddDetachedTopic(timeline, null, "Block", 185.0, 0.0);
+        MindLayoutResult blocked = MindLayoutEngine.Compute(timeline.ActiveSheet(), null);
+        MindMapTests.CheckConnectors(blocked, "timeline spine");
+        MindMapTests.Assert(blocked.edges.Count == 9 && blocked.edges[3].rerouted, "spine keeps branches when rerouted");
+    }
+
+    private static void TestBlockedBranch() {
+        MindWorkbook wb = MindWorkbook.CreateBlank("Root");
+        MindSheet sheet = wb.ActiveSheet();
+        sheet.rootTopic.children.Clear();
+        sheet.rootTopic.structure = MindStructure.OrgChartDown;
+        MindTopic child = sheet.rootTopic.AddChild("Child");
+        string wall = MindEditorOps.AddDetachedTopic(wb, null, "Wall", 200.0, 200.0);
+        MindLayoutResult open = MindLayoutEngine.Compute(sheet, null);
+        MindLayoutNode n = open.nodeMap[child.id];
+        MindLayoutNode w = open.nodeMap[wall];
+        MindLayoutNode root = open.nodeMap[sheet.rootTopic.id];
+        double x = n.x + (n.w - w.w) * 0.5;
+        for (int i = 0; i < 2; i = i + 1) {
+            double y = i == 0 ? n.y - w.h * 0.5 : root.y + root.h + w.h * 0.5;
+            MindEditorOps.MoveDetachedTopic(wb, null, wall, x, y);
+            MindLayoutResult blocked = MindLayoutEngine.Compute(sheet, null);
+            MindMapTests.CheckConnectors(blocked, i == 0 ? "blocked child" : "blocked parent");
+            MindLayoutEdge e = blocked.edges[0];
+            int tail = e.sampleX.Count - 1;
+            MindMapTests.Assert(e.rerouted && tail >= 2 && e.x0 == e.sampleX[0] && e.y0 == e.sampleY[0]
+                && e.x1 == e.sampleX[tail] && e.y1 == e.sampleY[tail]
+                && (i == 0 ? e.y1 != n.y : e.y0 != root.y + root.h), "branch moves the blocked endpoint");
+            MindMapTests.Assert(tail == 3 && e.sampleX[1] == e.sampleX[2]
+                && e.y0 == e.sampleY[1] && e.y1 == e.sampleY[2], "detour preserves right angles");
+            MindLayoutNode owner = blocked.nodeMap[sheet.rootTopic.id];
+            MindMapTests.Assert(blocked.HitTestFoldButton(owner.foldBtnX, owner.foldBtnY) == owner
+                && blocked.HitTestFoldButton(root.foldBtnX, root.foldBtnY) == null
+                && blocked.HitTestNode(owner.foldBtnX, owner.foldBtnY) == null, "fold control clears detached topic");
+        }
+        MindEditorOps.MoveDetachedTopic(wb, null, wall, 200.0, 200.0);
+        MindLayoutResult restored = MindLayoutEngine.Compute(sheet, null);
+        MindMapTests.Assert(!restored.edges[0].rerouted && restored.edges[0].y1 == n.y
+            && restored.HitTestFoldButton(root.foldBtnX, root.foldBtnY) != null, "branch and fold button restored");
+        MindHistory history = new MindHistory();
+        string id = sheet.rootTopic.id;
+        MindMapTests.Assert(MindEditorOps.ToggleFold(wb, history, id), "root fold button accepts click");
+        MindLayoutResult folded = MindLayoutEngine.Compute(sheet, null);
+        MindMapTests.Assert(folded.edges.Count == 0 && folded.nodeMap[id].hiddenChildCount == 1
+            && folded.FindNode(wall) != null && folded.FindNode(child.id) == null, "detached topic remains visible");
+        MindMapTests.Assert(MindEditorOps.SetFoldAll(wb, history, id, false) && !sheet.rootTopic.folded,
+            "expand all restores a single folded root");
+        history.Undo(wb, id);
+        MindMapTests.Assert(wb.ActiveSheet().rootTopic.folded, "undo expand all");
+        history.Undo(wb, id);
+        MindMapTests.Assert(!wb.ActiveSheet().rootTopic.folded && MindLayoutEngine.Compute(wb.ActiveSheet(), null).edges.Count == 1,
+            "undo root fold restores connector");
+    }
+
+    private static void TestBlockedPorts() {
+        MindWorkbook book = MindWorkbook.CreateBlank("Root");
+        MindSheet sheet = book.ActiveSheet();
+        sheet.rootTopic.children.Clear();
+        string first = MindEditorOps.AddDetachedTopic(book, null, "Start", 200.0, 250.0);
+        string last = MindEditorOps.AddDetachedTopic(book, null, "End", 800.0, 250.0);
+        MindLayoutNode n = MindLayoutEngine.Compute(sheet, null).nodeMap[first];
+        MindEditorOps.AddDetachedTopic(book, null, "Wall", 200.0 + n.w, 250.0);
+        MindEditorOps.AddDetachedTopic(book, null, "Wall", 200.0, 250.0 + n.h);
+        string topLeft = MindEditorOps.AddDetachedTopic(book, null, "Wall", 200.0, 250.0 - n.h);
+        MindEditorOps.AddDetachedTopic(book, null, "Wall", 800.0 - n.w, 250.0);
+        MindEditorOps.AddDetachedTopic(book, null, "Wall", 800.0, 250.0 + n.h);
+        string topRight = MindEditorOps.AddDetachedTopic(book, null, "Wall", 800.0, 250.0 - n.h);
+        MindEditorOps.AddRelationship(book, null, first, last, "Around");
+        MindLayoutResult map = MindLayoutEngine.Compute(sheet, null);
+        MindMapTests.CheckConnectors(map, "three blocked sides");
+        MindLayoutRelationship r = map.relationships[0];
+        int tail = r.sampleX.Count - 1;
+        MindMapTests.Assert(r.rerouted && r.x0 == map.nodeMap[first].x && r.y0 == 250.0
+            && r.x1 == map.nodeMap[last].x + map.nodeMap[last].w && r.y1 == 250.0
+            && r.sampleX[0] == r.x0 && r.sampleY[0] == r.y0 && r.sampleX[tail] == r.x1 && r.sampleY[tail] == r.y1,
+            "canvas and SVG attach to the free sides");
+        MindMapTests.Assert(map.HitTestRelationship(r.labelX, r.labelY, 4.0) == r
+            && map.HitTestRelationship(200.0 + n.w + 2.0, 248.0, 3.0) == null, "hit testing follows the new path");
+        // Close the remaining sides, leaving only an off-centre gap on top of each endpoint.
+        MindEditorOps.MoveDetachedTopic(book, null, topLeft, 164.0, 250.0 - n.h);
+        MindEditorOps.MoveDetachedTopic(book, null, topRight, 836.0, 250.0 - n.h);
+        MindEditorOps.AddDetachedTopic(book, null, "Wall", 200.0 - n.w, 250.0);
+        MindEditorOps.AddDetachedTopic(book, null, "Wall", 800.0 + n.w, 250.0);
+        MindLayoutResult narrow = MindLayoutEngine.Compute(sheet, null);
+        MindMapTests.CheckConnectors(narrow, "all midpoints blocked");
+        MindLayoutRelationship gap = narrow.relationships[0];
+        int end = gap.sampleX.Count - 1;
+        MindMapTests.Assert(gap.rerouted && gap.x0 > 164.0 + n.w && gap.x0 < 200.0 + n.w
+            && gap.x1 > 800.0 && gap.x1 < 836.0 && gap.y0 == n.y && gap.y1 == n.y
+            && gap.sampleX[1] == gap.x0 && gap.sampleX[end - 1] == gap.x1
+            && gap.sampleY[1] < n.y && gap.sampleY[end - 1] < n.y, "both ends exit through exposed top edges");
+        MindMapTests.Assert(narrow.HitTestRelationship(gap.x0, gap.y0 - 6.0, 2.0) == gap
+            && narrow.HitTestRelationship(gap.x1, gap.y1 - 6.0, 2.0) == gap
+            && narrow.HitTestRelationship(200.0 + n.w + 2.0, 248.0, 3.0) == null,
+            "offset ports follow the detour for hit testing");
+        while (sheet.rootTopic.detachedChildren.Count > 2) {
+            sheet.rootTopic.detachedChildren.RemoveAt(sheet.rootTopic.detachedChildren.Count - 1);
+        }
+        MindLayoutRelationship clear = MindLayoutEngine.Compute(sheet, null).relationships[0];
+        MindMapTests.Assert(!clear.rerouted && clear.x0 == 200.0 + n.w && clear.x1 == 800.0,
+            "default ports return when the sides are open");
+    }
+
+    private static void TestConnectorTangent() {
+        MindWorkbook wb = MindWorkbook.CreateBlank("Root");
+        MindSheet sheet = wb.ActiveSheet();
+        sheet.rootTopic.children.Clear();
+        string a = MindEditorOps.AddDetachedTopic(wb, null, "Start", 200.0, 250.0);
+        string b = MindEditorOps.AddDetachedTopic(wb, null, "End", 6400.0, 250.0);
+        MindEditorOps.AddRelationship(wb, null, a, b, "Imported");
+        MindRelationship rel = sheet.relationships[0];
+        rel.hasControlPoints = true;
+        for (int side = 0; side < 2; side = side + 1) {
+            rel.ctrl1Dx = side == 0 ? -125.0 : 1600.0;
+            rel.ctrl2Dx = side == 0 ? -1600.0 : 125.0;
+            rel.ctrl1Dy = -50.0;
+            rel.ctrl2Dy = -50.0;
+            MindLayoutResult layout = MindLayoutEngine.Compute(sheet, null);
+            MindLayoutRelationship route = layout.relationships[0];
+            MindMapTests.CheckConnectors(layout, "imported tangent");
+            List<double> xs = new List<double>();
+            List<double> ys = new List<double>();
+            for (int i = 0; i <= 1024; i = i + 1) {
+                double t = (double)i / 1024.0;
+                double u = 1.0 - t;
+                xs.Add(u*u*u*route.x0 + 3.0*u*u*t*route.cx1 + 3.0*u*t*t*route.cx2 + t*t*t*route.x1);
+                ys.Add(u*u*u*route.y0 + 3.0*u*u*t*route.cy1 + 3.0*u*t*t*route.cy2 + t*t*t*route.y1);
+            }
+            MindMapTests.Assert(!MindMapTests.CrossesNode(xs, ys, layout.nodeMap[a])
+                && !MindMapTests.CrossesNode(xs, ys, layout.nodeMap[b]), "SVG tangent clears both endpoints");
+            MindMapTests.Assert(rel.hasControlPoints && (side == 0 ? rel.ctrl1Dx == -125.0 : rel.ctrl2Dx == 125.0),
+                "imported endpoint offsets preserved");
+        }
+    }
+
+    private static void TestDenseConnectorWall() {
+        MindWorkbook wb = MindWorkbook.CreateBlank("Root");
+        MindSheet sheet = wb.ActiveSheet();
+        sheet.rootTopic.children.Clear();
+        string a = MindEditorOps.AddDetachedTopic(wb, null, "Start", 200.0, 0.0);
+        string b = MindEditorOps.AddDetachedTopic(wb, null, "End", 800.0, 0.0);
+        string middle = MindEditorOps.AddDetachedTopic(wb, null, "Wall", 500.0, 0.0);
+        double step = MindLayoutEngine.Compute(sheet, null).nodeMap[middle].h + 1.0;
+        for (int i = 1; i <= 40; i = i + 1) {
+            MindEditorOps.AddDetachedTopic(wb, null, "Wall", 500.0, step * (double)i);
+            MindEditorOps.AddDetachedTopic(wb, null, "Wall", 500.0, -step * (double)i);
+        }
+        MindEditorOps.AddRelationship(wb, null, a, b, "Across");
+        MindEditorOps.AddRelationship(wb, null, b, a, "Back");
+        MindLayoutResult map = MindLayoutEngine.Compute(sheet, null);
+        MindMapTests.CheckConnectors(map, "81 floating topics");
+        MindMapTests.Assert(map.relationships.Count == 2 && map.relationships[0].rerouted
+            && map.relationships[1].rerouted, "dense wall retains both directions");
+        for (int i = 0; i < map.relationships.Count; i = i + 1) {
+            MindLayoutRelationship r = map.relationships[i];
+            double reach = 0.0;
+            for (int j = 0; j < r.sampleY.Count; j = j + 1) {
+                reach = Math.Max(reach, Math.Abs(r.sampleY[j]));
+            }
+            MindMapTests.Assert(reach > 40.5 * step && map.maxY >= r.labelY && map.minY <= r.labelY,
+                "connector clears the full wall and its label stays in bounds");
+        }
     }
 
     private static void TestAllSixLayoutsNoOverlap() {
@@ -206,6 +990,20 @@ public class MindMapTests {
             MindMapTests.Assert(res.nodes.Count >= 16, "layout nodes count for " + MindEnumCodec.StructureDisplayName(st));
             MindMapTests.Assert(res.edges.Count >= 15, "layout edges count for " + MindEnumCodec.StructureDisplayName(st));
 
+            MindMapTests.CheckConnectors(res, MindEnumCodec.StructureDisplayName(st));
+            if (st == MindStructure.FishboneLeftHeaded) {
+                MindMapTests.CheckRibs(res);
+                MindLayoutRelationship routed = res.relationships[0];
+                MindMapTests.Assert(Math.Abs(routed.labelY) > 15.0, "relationship caption clears fishbone spine");
+                MindMapTests.Assert(res.boundaries[0].alignTitleRight, "fishbone group caption clears slanted branch");
+                MindLayoutEdge first = res.edges[0];
+                string floating = MindEditorOps.AddDetachedTopic(wb, null, "Block", first.sampleX[1] - 40.0, 0.0);
+                MindLayoutResult obstructed = MindLayoutEngine.Compute(sheet, meas);
+                MindMapTests.Assert(floating.Length > 0 && obstructed.edges[0].rerouted, "blocked fishbone main branch reroutes");
+                MindMapTests.CheckRibs(obstructed);
+                MindMapTests.CheckConnectors(obstructed, "blocked fishbone");
+                sheet.rootTopic.detachedChildren.RemoveAt(0);
+            }
             int overlapCount = 0;
             for (int i = 0; i < res.nodes.Count; i = i + 1) {
                 MindLayoutNode a = res.nodes[i];
@@ -220,10 +1018,28 @@ public class MindMapTests {
             }
             MindMapTests.Assert(overlapCount == 0, "zero overlap in " + MindEnumCodec.StructureDisplayName(st) + " (overlaps=" + Convert.ToString(overlapCount) + ")");
 
+            // 穷举可见节点有向对，同时覆盖反向箭头和相邻父子节点。
+            int original = sheet.relationships.Count;
+            for (int i = 0; i < res.nodes.Count; i = i + 1) {
+                for (int j = 0; j < res.nodes.Count; j = j + 1) {
+                    if (i == j) { continue; }
+                    MindRelationship link = new MindRelationship();
+                    link.id = MindIdGen.Next();
+                    link.end1Id = res.nodes[i].topicId;
+                    link.end2Id = res.nodes[j].topicId;
+                    sheet.relationships.Add(link);
+                }
+            }
+            MindLayoutResult pairs = MindLayoutEngine.Compute(sheet, meas);
+            MindMapTests.Assert(pairs.relationships.Count == sheet.relationships.Count, "all visible relationships retained");
+            MindMapTests.CheckConnectors(pairs, "pairs " + MindEnumCodec.StructureDisplayName(st));
+            while (sheet.relationships.Count > original) { sheet.relationships.RemoveAt(sheet.relationships.Count - 1); }
+
             // 命中测试与空间方向导航
-            MindLayoutNode rootLn = res.FindNode(sheet.rootTopic.id);
+            MindLayoutNode? rootLn = res.FindNode(sheet.rootTopic.id);
             MindMapTests.Assert(rootLn != null, "root layout node found");
-            MindLayoutNode hit = res.HitTestNode(rootLn.x + rootLn.w * 0.5, rootLn.y + rootLn.h * 0.5);
+            if (rootLn == null) { continue; }
+            MindLayoutNode? hit = res.HitTestNode(rootLn.x + rootLn.w * 0.5, rootLn.y + rootLn.h * 0.5);
             MindMapTests.Assert(hit != null && hit.topicId == sheet.rootTopic.id, "hit test root works");
         }
 
@@ -232,7 +1048,8 @@ public class MindMapTests {
         MindTopic b1 = sheet.rootTopic.children[0];
         b1.folded = true;
         MindLayoutResult foldedRes = MindLayoutEngine.Compute(sheet, meas);
-        MindLayoutNode b1Ln = foldedRes.FindNode(b1.id);
+        MindMapTests.CheckConnectors(foldedRes, "folded");
+        MindLayoutNode? b1Ln = foldedRes.FindNode(b1.id);
         MindMapTests.Assert(b1Ln != null && b1Ln.folded && b1Ln.hiddenChildCount == 3, "folded hidden child count == 3");
         MindMapTests.Assert(foldedRes.FindNode(b1.children[0].id) == null, "folded child excluded from layout");
         b1.folded = false;
@@ -254,7 +1071,7 @@ public class MindMapTests {
         MindMapTests.Assert(wrapped.Length > 0, "insert parent");
 
         MindMapTests.Assert(MindEditorOps.RenameTopic(wb, hist, wrapped, "已改名父节点"), "rename topic");
-        MindTopic renamedNode = wb.ActiveSheet().FindTopic(wrapped);
+        MindTopic? renamedNode = wb.ActiveSheet().FindTopic(wrapped);
         MindMapTests.Assert(renamedNode != null && renamedNode.title == "已改名父节点", "rename applied");
 
         // 防循环移动：不可将父节点移动到其子节点内
@@ -274,8 +1091,37 @@ public class MindMapTests {
         while (hist.CanRedo()) {
             hist.Redo(wb, rootId);
         }
-        MindTopic redoneNode = wb.ActiveSheet().FindTopic(wrapped);
+        MindTopic? redoneNode = wb.ActiveSheet().FindTopic(wrapped);
         MindMapTests.Assert(redoneNode != null && redoneNode.title == "已改名父节点", "redo restores renamed parent");
+    }
+
+    private static void TestExportSnapshot() {
+        MindWorkbook wb = MindWorkbook.CreateBlank("Other");
+        MindEditorOps.AddSheet(wb, "Export");
+        MindSheet live = wb.ActiveSheet();
+        MindTopic topic = live.rootTopic.children[0];
+        topic.labels.Add("before-export");
+        byte[] image = new byte[2];
+        image[0] = (byte)42;
+        MindEditorOps.SetTopicImage(wb, null, topic.id, "test.png", image, 80, 60);
+        wb.PutResource("resources/unused.png", image);
+        MindLayoutResult layout = MindLayoutEngine.Compute(live, new ApproxTextMeasurer());
+        MindWorkbook snapshot = wb.SnapshotActiveSheet();
+        topic.labels[0] = "after-export";
+        wb.PutResource("resources/test.png", new byte[1]);
+        MindSheet sheet = snapshot.ActiveSheet();
+        MindLayoutResult view = layout.WithSnapshotTopics(sheet);
+        MindMapTests.Assert(snapshot.sheets.Count == 1 && sheet.id == live.id && sheet != live
+            && snapshot.resourceOrder.Count == 1 && snapshot.GetResource("resources/test.png")[0] == 42,
+            "export snapshot keeps only the active sheet and referenced resource versions");
+        MindMapTests.Assert(view.FindTopic(topic.id) == sheet.FindTopic(topic.id) && layout.FindTopic(topic.id) == topic
+            && view.nodes.Count == layout.nodes.Count && view.maxX == layout.maxX,
+            "export reuses geometry without rebinding the live layout");
+        string svg = MindSvgExporter.ExportSheetWithWorkbook(sheet, view, 32.0, snapshot);
+        string html = MindHtmlExporter.ExportSheet(sheet, view, snapshot);
+        MindMapTests.Assert(svg.IndexOf("before-export", 0) >= 0 && svg.IndexOf("after-export", 0) < 0
+            && html.IndexOf("before-export", 0) >= 0 && html.IndexOf("after-export", 0) < 0,
+            "SVG and HTML do not observe edits made after the export snapshot");
     }
 
     private static void TestExporters() {
@@ -426,6 +1272,108 @@ public class MindMapTests {
         MindMapTests.Assert(!restored.children[0].style.fontBold && !restored.children[1].style.fontBold, "undo restores all selected topics");
     }
 
+    private static void TestHistoryAcrossSheets() {
+        MindWorkbook wb = MindWorkbook.CreateBlank("A");
+        MindHistory history = new MindHistory();
+        MindSheet first = wb.ActiveSheet();
+        MindEditorOps.RenameTopic(wb, history, first.rootTopic.id, "Edited A");
+        MindEditorOps.AddSheet(wb, "B");
+        MindSheet second = wb.ActiveSheet();
+        string before = second.rootTopic.title;
+        MindEditorOps.RenameTopic(wb, history, second.rootTopic.id, "Edited B");
+        MindEditorOps.DuplicateSheet(wb, 0);
+        MindSheet inserted = wb.ActiveSheet();
+        history.Undo(wb, inserted.rootTopic.id);
+        MindMapTests.Assert(wb.activeSheetIndex == 2 && wb.sheets[1] == inserted
+            && wb.ActiveSheet().id == second.id && wb.ActiveSheet().rootTopic.title == before,
+            "undo follows sheet identity after insertion");
+        second.rootTopic.title = "Stale reference";
+        MindEditorOps.RemoveSheet(wb, 0);
+        history.Redo(wb, first.rootTopic.id);
+        MindMapTests.Assert(wb.activeSheetIndex == 1 && wb.sheets[0] == inserted
+            && wb.ActiveSheet().rootTopic.title == "Edited B", "redo survives index shift and stale references");
+        history.Undo(wb, second.rootTopic.id);
+        wb.dirty = false;
+        string selection = history.Undo(wb, second.rootTopic.id);
+        MindMapTests.Assert(!wb.dirty && !history.CanUndo() && selection == second.rootTopic.id
+            && wb.sheets[0] == inserted && wb.ActiveSheet().id == second.id,
+            "deleted sheet snapshot never overwrites surviving sheet");
+        history.ForgetSheet(second.id);
+        MindMapTests.Assert(!history.CanRedo(), "removing sheet drops its redo entries");
+    }
+
+    private static void TestDuplicateReferences() {
+        MindWorkbook wb = MindWorkbook.CreateBlank("Source");
+        MindSheet source = wb.ActiveSheet();
+        MindTopic root = source.rootTopic;
+        MindTopic child = root.children[0];
+        MindEditorOps.AddSummaryForTopic(wb, null, child.id, "Summary");
+        MindEditorOps.AddBoundaryForTopic(wb, null, child.id, "Group");
+        string floating = MindEditorOps.AddDetachedTopic(wb, null, "Floating", 1.0, 2.0);
+        MindEditorOps.SetTopicCallout(wb, null, child.id, "Tip");
+        root.href = MindAnalytics.MakeInternalTopicLink(MindMapTests.RequireTopic(child.callout, "child callout").id);
+        child.href = "zanmind://topic/" + floating;
+        MindMapTests.RequireTopic(child.callout, "child callout").href = "xmind:#outside";
+        root.children[1].href = "https://example.com/";
+        string rel = MindEditorOps.AddRelationship(wb, null, root.summaryTopics[0].id, floating, "Link");
+        source.relationships[0].lineColor = "#ABCDEF";
+        MindEditorOps.DuplicateSheet(wb, 0);
+        MindSheet copy = wb.ActiveSheet();
+        MindTopic r = copy.rootTopic;
+        MindTopic c = r.children[0];
+        MindMapTests.Assert(r.id != root.id && c.id != child.id && copy.id != source.id
+            && r.boundaries[0].id != root.boundaries[0].id && r.summaries[0].id != root.summaries[0].id,
+            "duplicate regenerates node and annotation IDs");
+        MindMapTests.Assert(r.summaries[0].topicId == r.summaryTopics[0].id
+            && r.summaries[0].topicId != root.summaries[0].topicId, "summary points at copied topic");
+        MindMapTests.Assert(copy.relationships.Count == 1 && copy.relationships[0].id != rel
+            && copy.relationships[0].end1Id == r.summaryTopics[0].id
+            && copy.relationships[0].end2Id == r.detachedChildren[0].id
+            && copy.relationships[0].lineColor == "#ABCDEF", "duplicate preserves relationship and remaps endpoints");
+        MindMapTests.Assert(MindAnalytics.ExtractInternalTopicId(r.href) == MindMapTests.RequireTopic(c.callout, "duplicated callout").id
+            && MindAnalytics.ExtractInternalTopicId(c.href) == r.detachedChildren[0].id
+            && MindMapTests.RequireTopic(c.callout, "duplicated callout").href == "xmind:#outside" && r.children[1].href == "https://example.com/",
+            "duplicate redirects local links and preserves outside links");
+        MindTopic branch = root.CloneDeep(true);
+        MindMapTests.Assert(branch.summaries[0].topicId == branch.summaryTopics[0].id
+            && source.relationships[0].end2Id == floating && root.summaries[0].topicId == root.summaryTopics[0].id,
+            "branch clone remaps summary without changing source");
+    }
+
+    private static void TestBatchSelectionAndNoOps() {
+        MindWorkbook wb = MindWorkbook.CreateBlank("Root");
+        MindSheet sheet = wb.ActiveSheet();
+        MindHistory history = new MindHistory();
+        MindTopic child = sheet.rootTopic.children[0];
+        MindEditorOps.AddSummaryForTopic(wb, null, child.id, "Summary");
+        string summary = sheet.rootTopic.summaryTopics[0].id;
+        string floating = MindEditorOps.AddDetachedTopic(wb, null, "Floating", 0.0, 0.0);
+        MindEditorOps.SetTopicCallout(wb, null, child.id, "Note");
+        List<string> ids = new List<string> { "missing", floating, child.id, child.id, summary, MindMapTests.RequireTopic(child.callout, "child callout").id };
+        List<MindTopic> found = sheet.FindTopics(ids, false);
+        MindMapTests.Assert(found.Count == 4 && found[0].id == floating && found[1] == child
+            && found[2].id == summary && found[3] == child.callout, "selection preserves order and visits all topic types once");
+        wb.dirty = false;
+        MindMapTests.Assert(!MindEditorOps.SetTopicsBold(wb, history, child.id, ids, true)
+            && !history.CanUndo() && !wb.dirty, "strict batch rejects missing ID atomically");
+        MindMapTests.Assert(MindEditorOps.BatchUpdateTopics(wb, history, child.id, ids, 1, 1, 1, 2, 2,
+            null, null, "tag", "flag") && child.style.fontSize == 15 && child.style.strikeThrough
+            && child.style.shape == MindNodeShape.Rect && child.markers.Contains("flag") && history.UndoCount() == 1,
+            "duplicate selections change font size and toggle marker once");
+        history.Undo(wb, child.id);
+        wb.dirty = false;
+        MindMapTests.Assert(!MindEditorOps.BatchUpdateTopics(wb, history, child.id, ids, 2, 2, 0, 0, -1,
+            null, null, null, null) && !wb.dirty && !history.CanUndo() && history.CanRedo(),
+            "no-op batch preserves redo and clean document");
+        MindMapTests.Assert(!MindEditorOps.SetTopicTaskStatus(wb, history, child.id, 0)
+            && !MindEditorOps.SetTopicsPriority(wb, history, child.id, new List<string> { "missing" }, 1)
+            && !wb.dirty && history.CanRedo(), "empty marker edits preserve history");
+        history.Redo(wb, child.id);
+        MindTopic? restored = wb.ActiveSheet().FindTopic(child.id);
+        MindMapTests.Assert(restored != null && restored.style.fontBold && restored.style.fontItalic && restored.labels.Count == 1,
+            "redo restores batch after empty edits");
+    }
+
     private static void TestInsertBranch() {
         MindWorkbook wb = MindWorkbook.CreateDemo();
         MindSheet sheet = wb.ActiveSheet();
@@ -506,15 +1454,17 @@ public class MindMapTests {
         string fid = MindEditorOps.AddDetachedTopic(wb, history, "Float A", 200.0, 150.0);
         MindMapTests.Assert(fid.Length > 0 && sheet.rootTopic.detachedChildren.Count == 1, "add floating topic");
         MindMapTests.Assert(MindEditorOps.MoveDetachedTopic(wb, history, fid, 340.0, 220.0), "move floating topic");
-        MindTopic movedF = sheet.FindTopic(fid);
+        MindTopic? movedF = sheet.FindTopic(fid);
         MindMapTests.Assert(movedF != null && movedF.posX > 339.0 && movedF.posY > 219.0, "floating coords updated");
 
         string cid = MindEditorOps.SetTopicCallout(wb, history, b1.id, "Important note");
-        MindMapTests.Assert(cid.Length > 0 && b1.callout != null && b1.callout.title == "Important note", "add callout");
+        MindTopic? addedCallout = b1.callout;
+        MindMapTests.Assert(cid.Length > 0 && addedCallout != null && addedCallout.title == "Important note", "add callout");
 
         byte[] fakePng = new byte[] { 0x89, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0 };
         MindMapTests.Assert(MindEditorOps.SetTopicImage(wb, history, b1.id, "pic.png", fakePng, 160, 90), "embed topic image");
-        MindMapTests.Assert(b1.image != null && b1.image.src == "xap:resources/pic.png", "image xap src");
+        MindImageRef? embeddedImage = b1.image;
+        MindMapTests.Assert(embeddedImage != null && embeddedImage.src == "xap:resources/pic.png", "image xap src");
         MindMapTests.Assert(wb.GetResource("resources/pic.png") != null, "image bytes stored in workbook");
 
         b1.AddChild("Sub 1");
@@ -522,10 +1472,12 @@ public class MindMapTests {
         MindMapTests.Assert(MindEditorOps.SetTopicStructure(wb, history, b1.id, MindStructure.OrgChartDown), "set sub-branch org structure");
         MindLayoutResult lay = MindLayoutEngine.Compute(sheet, new ApproxTextMeasurer());
         MindMapTests.Assert(lay.FindTopic(b1.id) == b1, "layout O(1) topicMap finds topic");
-        MindLayoutNode b1Node = lay.FindNode(b1.id);
+        MindMapTests.CheckConnectors(lay, "mixed org");
+        MindLayoutNode? b1Node = lay.FindNode(b1.id);
         MindMapTests.Assert(b1Node != null && b1Node.hasImage && b1Node.imageW > 0.0, "layout computes image box");
-        MindLayoutNode sub1Node = lay.FindNode(b1.children[0].id);
-        MindLayoutNode sub2Node = lay.FindNode(b1.children[1].id);
+        if (b1Node == null) { return; }
+        MindLayoutNode? sub1Node = lay.FindNode(b1.children[0].id);
+        MindLayoutNode? sub2Node = lay.FindNode(b1.children[1].id);
         MindMapTests.Assert(sub1Node != null && sub2Node != null && sub1Node.y > b1Node.y && Math.Abs(sub1Node.y - sub2Node.y) < 1.0,
             "sub-branch org chart places children horizontally below parent");
 
@@ -570,6 +1522,61 @@ public class MindMapTests {
         MindSheet mmBack = MindFreeMindCodec.Import(mm, "mm");
         MindMapTests.Assert(mmBack.rootTopic != null && mmBack.rootTopic.title == "Root" && mmBack.rootTopic.children.Count == 3,
             "FreeMind import restores tree");
+    }
+
+    private static void TestSuggestedNames() {
+        string prefix = "123456789012345678901234567890123456789012345";
+        MindMapTests.Assert(MindFile.SuggestedStem(prefix + "🚀计划") == prefix, "no partial emoji in file name");
+        MindMapTests.Assert(MindFile.SuggestedStem(prefix + "中🚀") == prefix + "中", "include exact byte limit");
+        MindMapTests.Assert(MindFile.SuggestedStem(prefix + "a中文") == prefix + "a", "no partial CJK in file name");
+        MindMapTests.Assert(MindFile.SuggestedStem("报告/2026:Q1. .") == "报告_2026_Q1", "normalize file stem");
+        MindMapTests.Assert(MindFile.SuggestedStem(" ... ") == "思维导图", "fallback for empty file stem");
+    }
+
+    private static void TestPagedTopicSources() {
+        MindSheet sheet = new MindSheet("sheet", "Plan", "Root");
+        MindTopic parent = sheet.rootTopic.AddChild("Parent");
+        for (int i = 0; i < 17; i = i + 1) {
+            MindTopic child = parent.AddChild("Task " + Convert.ToString(i));
+            child.labels.Add("Label " + Convert.ToString(i));
+            child.markers.Add("task-0");
+        }
+        MindTopic detached = new MindTopic("detached", "Floating");
+        parent.detachedChildren.Add(detached);
+        MindTopic summary = new MindTopic("summary", "Summary");
+        parent.summaryTopics.Add(summary);
+        summary.labels.Add("Unique");
+        MindTopic bubble = new MindTopic("callout", "Callout");
+        parent.callout = bubble;
+        bubble.labels.Add(" UNIQUE ");
+        MindFilterCriteria filter = new MindFilterCriteria();
+        List<MindTopic> all = MindAnalytics.FilterTopics(sheet, filter);
+        MindMapTests.Assert(all.Count == 22 && all[0] == sheet.rootTopic && all[18] == parent.children[16], "all topics includes non-tasks and late rows");
+        List<string> labels = MindAnalytics.CollectAllLabels(sheet);
+        MindMapTests.Assert(labels.Count == 18 && labels[17] == "Unique", "label picker deduplicates using matching semantics");
+        filter.label = "unique";
+        List<MindTopic> found = MindAnalytics.FilterTopics(sheet, filter);
+        MindSpotlightResult match = MindAnalytics.ComputeSpotlight(sheet, filter);
+        MindMapTests.Assert(found.Count == 2 && match.orderedMatchIds.Count == 2 && found[0].id == match.orderedMatchIds[0]
+            && found[1].id == match.orderedMatchIds[1] && match.visibleIds.ContainsKey(parent.id), "filter and spotlight agree on summaries and callouts");
+        filter.label = "";
+        filter.taskMode = 2;
+        MindMapTests.Assert(MindAnalytics.FilterTopics(sheet, filter).Count == 17, "open task filter excludes ordinary topics");
+        filter.taskMode = 0;
+        filter.query = "float";
+        MindMapTests.Assert(MindAnalytics.ComputeSpotlight(sheet, filter).matchedIds.ContainsKey(detached.id), "nested floating topic is searchable");
+        detached.markers.Add("task-done");
+        summary.markers.Add("task-50");
+        bubble.markers.Add("priority-1");
+        List<MindTaskItem> cards = MindAnalytics.CollectBoardItems(sheet, true);
+        MindMapTests.Assert(cards.Count == 20 && cards[17].status == 3 && cards[18].status == 2
+            && cards[19].priority == 1, "board includes nested tasks and priority annotations exactly once");
+        MindWorkbook book = new MindWorkbook();
+        book.sheets.Add(sheet);
+        book.sheets.Add(new MindSheet("second", "Links", "Destination"));
+        List<MindInternalLinkTarget> targets = MindAnalytics.ListAllLinkTargets(book);
+        MindMapTests.Assert(targets.Count == 23 && targets[21].topicId == "callout" && targets[22].sheetIndex == 1
+            && targets[22].sheetTitle == "Links", "link picker traverses annotations and later sheets");
     }
 
     private static void TestAnalyticsRollupSpotlightAndMermaid() {
@@ -626,20 +1633,20 @@ public class MindMapTests {
         wb.sheets.Add(sheet2);
         string linkHref = MindAnalytics.MakeInternalTopicLink(archChild.id);
         MindMapTests.Assert(MindAnalytics.IsInternalTopicLink(linkHref), "recognizes xmind:# internal link");
-        MindInternalLinkTarget resolved = MindAnalytics.ResolveInternalLink(wb, linkHref);
+        MindInternalLinkTarget? resolved = MindAnalytics.ResolveInternalLink(wb, linkHref);
         MindMapTests.Assert(resolved != null && resolved.sheetIndex == 1 && resolved.topicId == archChild.id,
             "resolves internal topic link across sheets");
 
         // Task status cycle + undo
         MindMapTests.Assert(MindEditorOps.CycleTopicTaskStatus(wb, history, t3.id) && MindAnalytics.TopicTaskStatus(t3) == 2,
             "cycle task status advances todo -> doing");
-        MindMapTests.Assert(history.Undo(wb, t3.id) != null && MindAnalytics.TopicTaskStatus(wb.ActiveSheet().FindTopic(t3.id)) == 1,
+        MindMapTests.Assert(history.Undo(wb, t3.id) != null && MindAnalytics.TopicTaskStatus(MindMapTests.RequireTopic(wb.ActiveSheet().FindTopic(t3.id), "undo task")) == 1,
             "undo restores previous task status");
         sheet = wb.ActiveSheet();
         b1 = sheet.rootTopic.children[0];
-        t1 = sheet.FindTopic(t1.id);
-        t2 = sheet.FindTopic(t2.id);
-        t3 = sheet.FindTopic(t3.id);
+        t1 = MindMapTests.RequireTopic(sheet.FindTopic(t1.id), "t1 after undo");
+        t2 = MindMapTests.RequireTopic(sheet.FindTopic(t2.id), "t2 after undo");
+        t3 = MindMapTests.RequireTopic(sheet.FindTopic(t3.id), "t3 after undo");
 
         // Mermaid roundtrip & CSV export
         t1.style.shape = MindNodeShape.Rect;
@@ -682,23 +1689,116 @@ public class MindMapTests {
             "batch task cycle advances all selected topics together");
     }
 
-    public static int Main() {
+    private static AtomicInt idWorkers = new AtomicInt(0);
+    private static AtomicInt idCompleted = new AtomicInt(0);
+    private static Dict<string, bool> generatedIds = new Dict<string, bool>();
+
+    private static void GenerateIds() {
+        idWorkers.Increment();
+        for (int wait = 0; wait < 5000 && idWorkers.Load() < 8; wait++) { Thread.Sleep(1); }
+        List<string> ids = new List<string>();
+        for (int i = 0; i < 4096; i++) { ids.Add(MindIdGen.Next()); }
+        lock (generatedIds) {
+            foreach (string id in ids) { generatedIds[id] = true; }
+        }
+        idCompleted.Increment();
+    }
+
+    private static void TestConcurrentIds() {
+        for (int i = 0; i < 8; i++) {
+            if (!Thread.Start(GenerateIds)) { throw new Exception("ID worker failed to start"); }
+        }
+        for (int wait = 0; wait < 10000 && idCompleted.Load() < 8; wait++) { Thread.Sleep(1); }
+        if (idCompleted.Load() != 8) { throw new Exception("ID worker timed out"); }
+        MindMapTests.Assert(generatedIds.Count == 32768,
+            "parallel IDs: unique=" + Convert.ToString(generatedIds.Count) + " expected=32768");
+        generatedIds.Clear();
+    }
+
+    private static int RunTests() {
+        MindMapTests.TestConcurrentIds();
+        MindMapTests.TestLongContentLayout();
+        MindMapTests.TestAiDraft();
         MindMapTests.TestI18nAndTemplates();
         MindMapTests.TestRichEditingAndMixedLayout();
+        MindMapTests.TestSuggestedNames();
+        MindMapTests.TestPagedTopicSources();
         MindMapTests.TestAnalyticsRollupSpotlightAndMermaid();
         MindMapTests.TestSharedSheet();
         MindMapTests.TestBranchAnnotations();
         MindMapTests.TestEditRelationship();
         MindMapTests.TestBatchBold();
+        MindMapTests.TestHistoryAcrossSheets();
+        MindMapTests.TestDuplicateReferences();
+        MindMapTests.TestBatchSelectionAndNoOps();
         MindMapTests.TestInsertBranch();
-        MindMapTests.TestXMindZenRoundTrip();
-        MindMapTests.TestXMind8LegacyXml();
+        MindMapTests.TestConnectorObstacles();
+        MindMapTests.TestConnectorTangent();
+        MindMapTests.TestBlockedPorts();
+        MindMapTests.TestBlockedBranch();
+        MindMapTests.TestDenseConnectorWall();
         MindMapTests.TestAllSixLayoutsNoOverlap();
         MindMapTests.TestCommandsAndUndoRedo();
         MindMapTests.TestExporters();
+        MindMapTests.TestExportSnapshot();
+        MindMapTests.TestArchiveReplacement();
+        MindMapTests.TestSaveNewFile();
+        MindMapTests.TestSaveConflict();
+        MindMapTests.TestArchiveFailures();
+        MindMapTests.TestExternalArchive();
+        MindMapTests.TestZenEditingExtensions();
+        MindMapTests.TestXMindZenRoundTrip();
+        MindMapTests.TestXMind8LegacyXml();
 
         Console.WriteLine("Zan.MindMap Tests: passed=" + Convert.ToString(MindMapTests.s_passed)
             + " failed=" + Convert.ToString(MindMapTests.s_failed));
         return MindMapTests.s_failed == 0 ? 0 : 1;
+    }
+
+    // tests/test_save_conflict.py starts independent copies in one isolated directory.
+    private static int SaveWorker(string name, string mode) {
+        if (name == "" || name != Path.GetFileName(name)) { return 2; }
+        string path = "共享.xmind";
+        if (name == "holder") {
+            long held = File.TryLock(".zanmind-共享.xmind.lock");
+            if (held == 0) { return 2; }
+            try {
+                File.WriteAllText("holder.ready", "");
+                Thread.Sleep(30000);
+            } finally {
+                File.Unlock(held);
+            }
+            return 2;
+        }
+        MindWorkbook wb = XMindArchiveCodec.LoadFile(path);
+        wb.sheets[0].rootTopic.title = name;
+        wb.dirty = true;
+        int crc = wb.diskCrc;
+        int size = wb.diskSize;
+        string digest = wb.diskSha256;
+        File.WriteAllText(name + ".ready", "");
+        for (int i = 0; i < 3000 && !File.Exists("go"); i = i + 1) { Thread.Sleep(10); }
+        if (!File.Exists("go")) { return 2; }
+        try {
+            if (mode == "--create-worker") { XMindArchiveCodec.SaveNewFile(wb, "唯一.xmind"); }
+            else if (mode == "--save-as-worker") { XMindArchiveCodec.SaveFile(wb, "唯一.xmind"); }
+            else { XMindArchiveCodec.SaveFile(wb, path); }
+        } catch (IOException ex) {
+            Console.WriteLine(ex.Message);
+            return wb.dirty && wb.diskCrc == crc && wb.diskSha256 == digest && wb.diskSize == size && wb.filePath == path ? 3 : 4;
+        }
+        return wb.dirty ? 4 : 0;
+    }
+
+    public static int Main(string[] args) {
+        try {
+            if (args.Length == 2 && (args[0] == "--save-worker" || args[0] == "--create-worker" || args[0] == "--save-as-worker")) {
+                return MindMapTests.SaveWorker(args[1], args[0]);
+            }
+            return MindMapTests.RunTests();
+        } catch (Exception ex) {
+            Console.WriteLine("FAIL: unexpected exception: " + ex.Message);
+            return 1;
+        }
     }
 }

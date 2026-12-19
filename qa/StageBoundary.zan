@@ -1,0 +1,71 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+
+namespace MindMap.Codec;
+
+// Run only in a disposable directory. Replace one byte in the flushed sibling
+// at the block boundary, then check the original, changed sibling and retry.
+class StageBoundary {
+    private static string ChangedPath = "";
+    private static int Position = 0;
+
+    private static bool Change(string path) {
+        List<string> files = Directory.GetFiles(".", ".zanmind-*.tmp");
+        if (files.Count != 1) { throw new IOException("Expected one temporary file"); }
+        StageBoundary.ChangedPath = files[0];
+        byte[] copy = File.ReadAllBytes(files[0]);
+        copy[StageBoundary.Position] = 255;
+        File.WriteAllBytes(files[0], copy);
+        return File.ReadAllText(path) == "original";
+    }
+
+    private static void Exercise(int size, int position) {
+        string target = "boundary.xmind";
+        byte[] payload = new byte[size];
+        if (position >= 0) {
+            File.WriteAllText(target, "original");
+            StageBoundary.Position = position;
+            bool rejected = false;
+            try {
+                // Mutate only the named fallback. The retry uses the default writer.
+                MindFile.WriteNamedBytesChecked(target, payload, (string path) => StageBoundary.Change(path), true);
+            } catch (IOException ex) {
+                rejected = ex.Message == MindFile.SaveConflict;
+            }
+            if (!rejected || File.ReadAllText(target) != "original") {
+                throw new IOException("Original not protected");
+            }
+            byte[] retained = File.ReadAllBytes(StageBoundary.ChangedPath);
+            if (retained.Length != size || retained[position] != 255) {
+                throw new IOException("Changed sibling not retained");
+            }
+            File.Delete(StageBoundary.ChangedPath);
+        }
+        MindFile.WriteBytes(target, payload);
+        byte[] actual = File.ReadAllBytes(target);
+        if (actual.Length != size) { throw new IOException("Retry length differs"); }
+        for (int i = 0; i < actual.Length; i = i + 1) {
+            if (actual[i] != 0) { throw new IOException("Retry bytes differ"); }
+        }
+        Console.WriteLine("PASS " + size.ToString() + " " + position.ToString());
+    }
+
+    static int Main() {
+        try {
+            if (!File.Exists("stage-boundary-fixture") || Directory.GetFiles(".").Count != 1) {
+                throw new IOException("Expected a new fixture directory");
+            }
+            StageBoundary.Exercise(0, -1);
+            StageBoundary.Exercise(1, 0);
+            StageBoundary.Exercise(65535, 65534);
+            StageBoundary.Exercise(65536, 65535);
+            StageBoundary.Exercise(65537, 65536);
+            StageBoundary.Exercise(131073, 131072);
+            return 0;
+        } catch (Exception ex) {
+            Console.WriteLine(ex.Message);
+            return 1;
+        }
+    }
+}

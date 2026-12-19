@@ -1,0 +1,157 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using MindMap.Codec;
+using Zan.Json;
+
+// One instance per application session. A write changes just one preference
+// group on the latest disk revision. Never refresh credentials from another
+// window or serialize the session key.
+internal class ZanMindPrefs {
+    public string language = "auto";
+    public int skinIndex;
+    public string aiBaseUrl = "";
+    public string aiModel = "";
+    public bool aiAnthropic;
+    public string aiApiKey = "";
+    public string aiKeyEndpoint = "";
+    public List<string> recentFiles = new List<string>();
+    public bool hasLegacyKey;
+    public bool conflict;
+    private string path = "";
+    private string defaultProtocol = "openai";
+
+    private JsonValue? Read() {
+        if (this.path == "" || Directory.Exists(this.path)) { return null; }
+        if (!File.Exists(this.path)) { return JsonValue.NewObject(); }
+        long size = File.GetSize64(this.path);
+        if (size <= 0 || size > 1048576) { return null; }
+        JsonValue root = JsonValue.Parse(File.ReadAllText(this.path));
+        if (root == null || !root.IsObject()) { return null; }
+        root.EnsureMutable();
+        Dict<string, bool> seen = new Dict<string, bool>();
+        for (int i = 0; i < root.Count(); i = i + 1) {
+            string name = root.KeyAt(i);
+            if (seen.ContainsKey(name)) { return null; }
+            seen[name] = true;
+            JsonValue v = root.Get(name);
+            if (name == "recentFiles") {
+                if (!v.IsArray()) { return null; }
+                for (int j = 0; j < v.Count(); j = j + 1) {
+                    if (!v.At(j).IsString()) { return null; }
+                }
+            } else if (name == "skinIndex") {
+                if (!v.IsInt() || v.AsLong(-1) < 0 || v.AsLong(-1) > 2147483647) { return null; }
+            } else if (name == "language" || name == "aiModel" || name == "aiBaseUrl" || name == "aiProtocol") {
+                if (!v.IsString()) { return null; }
+            }
+        }
+        return root;
+    }
+
+    private static List<string> Recent(JsonValue root, string first) {
+        List<string> files = new List<string>();
+        if (first != "") { files.Add(first); }
+        JsonValue arr = root.Get("recentFiles");
+        if (arr != null) {
+            for (int i = 0; i < arr.Count() && files.Count < 10; i = i + 1) {
+                string name = arr.At(i).AsString("").Trim();
+                if (name != "" && !files.Contains(name)) { files.Add(name); }
+            }
+        }
+        return files;
+    }
+
+    public bool Load(string filePath, bool anthropic) {
+        this.path = filePath;
+        this.defaultProtocol = anthropic ? "anthropic" : "openai";
+        this.aiAnthropic = anthropic;
+        try {
+            JsonValue? root = this.Read();
+            if (root == null) { return false; }
+            this.language = root.Str("language", "auto");
+            if (root.Has("skinIndex")) { this.skinIndex = (int)root.Get("skinIndex").AsLong(0); }
+            this.aiBaseUrl = root.Str("aiBaseUrl", "");
+            this.aiModel = root.Str("aiModel", "");
+            this.aiAnthropic = root.Str("aiProtocol", this.defaultProtocol) == "anthropic";
+            this.hasLegacyKey = root.Has("aiApiKey");
+            this.aiApiKey = this.aiBaseUrl.Trim() != "" ? root.Str("aiApiKey", "") : "";
+            this.recentFiles = ZanMindPrefs.Recent(root, "");
+            return true;
+        } catch (Exception) { return false; }
+    }
+
+    private bool Update(Func<JsonValue, bool> change) {
+        this.conflict = false;
+        if (this.path == "") { return false; }
+        long handle = 0;
+        try {
+            string dir = Path.GetDirectoryName(this.path);
+            if (!Directory.Exists(dir)) { Directory.CreateDirectoryRecursive(dir); }
+            handle = File.TryLock(this.path + ".lock");
+            if (handle == 0) { return false; }
+            JsonValue? root = this.Read();
+            if (root == null || !change(root)) { return false; }
+            root.Remove("aiApiKey");
+            string text = root.ToJson();
+            if (text.Length > 1048576) { return false; }
+            MindFile.WriteText(this.path, text);
+            this.hasLegacyKey = false;
+            return true;
+        } catch (Exception) { return false; }
+        finally { if (handle != 0) { File.Unlock(handle); } }
+    }
+
+    public bool Migrate() {
+        return this.Update((JsonValue root) => { return true; });
+    }
+
+    public bool SetLanguage(string code) {
+        if (!this.Update((JsonValue root) => { root.Set("language", JsonValue.NewStr(code)); return true; })) { return false; }
+        this.language = code;
+        return true;
+    }
+
+    public bool SetSkin(int index) {
+        if (!this.Update((JsonValue root) => { root.Set("skinIndex", JsonValue.NewInt(index)); return true; })) { return false; }
+        this.skinIndex = index;
+        return true;
+    }
+
+    public bool SaveProvider(string url, string model, bool anthropic, string key, string endpoint) {
+        bool saved = this.Update((JsonValue root) => {
+            string protocol = root.Str("aiProtocol", this.defaultProtocol);
+            if (root.Str("aiBaseUrl", "") != this.aiBaseUrl || root.Str("aiModel", "") != this.aiModel
+                || protocol != (this.aiAnthropic ? "anthropic" : "openai")) {
+                this.conflict = true;
+                return false;
+            }
+            root.Set("aiBaseUrl", JsonValue.NewStr(url));
+            root.Set("aiModel", JsonValue.NewStr(model));
+            root.Set("aiProtocol", JsonValue.NewStr(anthropic ? "anthropic" : "openai"));
+            return true;
+        });
+        if (!saved) { return false; }
+        this.aiBaseUrl = url;
+        this.aiModel = model;
+        this.aiAnthropic = anthropic;
+        this.aiApiKey = key;
+        this.aiKeyEndpoint = endpoint;
+        return true;
+    }
+
+    // An empty path explicitly clears history. Adding a file never republishes
+    // stale entries after a different window cleared the list.
+    public bool ChangeRecent(string first) {
+        List<string> files = new List<string>();
+        bool saved = this.Update((JsonValue root) => {
+            if (first != "") { files = ZanMindPrefs.Recent(root, first); }
+            JsonValue arr = JsonValue.NewArray();
+            for (int i = 0; i < files.Count; i = i + 1) { arr.Append(JsonValue.NewStr(files[i])); }
+            root.Set("recentFiles", arr);
+            return true;
+        });
+        if (saved) { this.recentFiles = files; }
+        return saved;
+    }
+}

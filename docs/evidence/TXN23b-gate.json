@@ -1,0 +1,43 @@
+{
+  "scope": "Local staging fixtures selected by digest in the running Windows release log. Simulated report mutations. Short Windows run only.",
+  "formal_acceptance": false,
+  "release_authorized": false,
+  "windows_exe": "20c1d7abb0b2e30c5c8b8000dd95d0908e33e427087232122c0d0881be0b9c10",
+  "windows_soak": {
+    "elapsed_seconds": 554.562,
+    "rest_seconds": 0,
+    "max_gap_seconds": 0.297,
+    "cycles": 100,
+    "report_sha256": "1d08a8977d8861123547a3a92ca1fb82be60b4a39f1cfecbca74ded23144b3ca",
+    "samples_sha256": "e8de8ac468c527feb1988eea9ecea5519e92102fe6c4edcc5e0ae452001795b8",
+    "runtime_sha256": "c91c51d3174b6585dff1adef39224448e2c3707faea2b08fd776c01f1377e728"
+  },
+  "protected": {
+    "scope": "Windows local NTFS",
+    "cases": 36,
+    "before_link_kills": 16,
+    "after_link_kills": 8,
+    "residuals": 0,
+    "power_loss_tested": false
+  },
+  "rejected_report_mutations": 216,
+  "receipt_sha256": {
+    "docs/evidence/TXN23b-integration.json": "a448c0e9b344a1d48ae9290593cf482a34e817e7de7c5a6eb90c61ec645ff706",
+    "build/txn23b/gate.py": "2d8e4099e4a9977a1aee2bfbfd3e5a1ab2fdc61360a7f4734727d253d202966d",
+    "build/test_artifacts/staging-f7d91d1865ba4db399d492ffb27ec722/protected.json": "a634d12669f7ff294a87f20bbe0310f4e071798b3867bdbf29905a74638d2953",
+    "build/test_artifacts/staging-f7d91d1865ba4db399d492ffb27ec722/protected.exe": "04d5373945f95fe4ed0445dc92c2b58c0d4aba373563fd412b5ec3fca45e1ea2",
+    "build/test_artifacts/staging-f7d91d1865ba4db399d492ffb27ec722/create.exe": "cfcf1b98eabe8c4e5cddc3e6b986c84899953a20a6f0ae40eda51ecf0c6f13f6",
+    "build/test_artifacts/staging-f7d91d1865ba4db399d492ffb27ec722/link.exe": "4f6f8f863e3fb4ff2e83e48a76f45fe4f80c3a760931d3785eda01b0374efd1b",
+    "build/test_artifacts/staging-f7d91d1865ba4db399d492ffb27ec722/barrier.exe": "51e462fc40e3d9b51e18d9519e3501c61de2ecce6334c98d620caf95021f92a4",
+    "build/test_artifacts/staging-f7d91d1865ba4db399d492ffb27ec722/report.json": "156666a8d808bfd05d54c13a99888307c337e78cc1dc91a63bb780f1244a6dc9",
+    "qa/storage_windows_replace.py": "2fa5d246ea514a77a3dbe5961a62fb8669d5f8815edfedb9b2a6c0f0f01835fe",
+    "qa/storage_replace_evidence.py": "a2fb803e65a4442c54f8bddb086caf3831d3c5fbedf603fd00dec0d453249176",
+    "qa/test_storage_late.ps1": "d3b75befc9af4165d71d1f959601a9f6da438791756bd30bfcb169e8cbd46979",
+    "build/test_artifacts/txn23-soak/summary.json": "1d08a8977d8861123547a3a92ca1fb82be60b4a39f1cfecbca74ded23144b3ca",
+    "build/test_artifacts/txn23-soak/samples.csv": "e8de8ac468c527feb1988eea9ecea5519e92102fe6c4edcc5e0ae452001795b8",
+    "build/txn23b/shared-negative.log": "056d05e8fbc4dd561bf51cbbb36472acd3f7ee05bcdfe57d1d52969e25f090d5",
+    "build/txn23b-linux-shared.log": "a4b5043b0a4c19c0f1c08d81e61e177f2e609ccaafaf1c552c628b244ab2752e",
+    "build/txn23b/metadata-negative.log": "9151cc1b8dafa2745d96a9157a663522c581e4b89b69a14a34494b0eaef85b7a",
+    "build/txn23b-linux-metadata.log": "709fc41cee21386ae00ccbf684471dedbd72a95ce0afa955cd50f9b9fbb75901"
+  }
+}

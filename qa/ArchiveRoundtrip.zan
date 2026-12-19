@@ -1,0 +1,99 @@
+using System;
+using System.IO;
+using MindMap.Codec;
+using MindMap.Commands;
+using MindMap.Models;
+using Zan.Json;
+using Zan.Security.Cryptography;
+
+// One process per synthetic archive. The Python driver owns the working directory
+// and checks both the model observations and the actual ZIP independently.
+class ArchiveRoundtrip {
+    static void Observe(MindWorkbook book, string stage) {
+        if (book.sheets.Count == 0) { throw new IOException("No sheets"); }
+        JsonValue state = JsonValue.NewObject();
+        state.PutStr("format", book.sourceFormat);
+        state.PutInt("active", book.activeSheetIndex);
+        MindTopic root = book.ActiveSheet().rootTopic;
+        state.PutStr("id", root.id);
+        state.PutStr("title", root.title);
+        state.PutStr("note", root.note);
+        JsonValue? metadata = book.metadataJson;
+        if (metadata != null) { state.Put("metadata", metadata.Clone()); }
+        JsonValue hashes = JsonValue.NewObject();
+        for (int i = 0; i < book.resourceOrder.Count; i = i + 1) {
+            string name = book.resourceOrder[i];
+            byte[]? data = book.GetResource(name);
+            if (data == null) { throw new IOException("Missing resource " + name); }
+            hashes.PutStr(name, Hex.Encode(Sha256.Hash(data), 32).ToLower());
+        }
+        state.Put("sha256", hashes);
+        File.WriteAllText(stage + ".json", state.ToJson());
+        File.WriteAllText(stage + "-content.json", XMindZenCodec.SerializeContentJson(book));
+    }
+
+    static int Run(string mode) {
+        string source = "原稿.xmind";
+        string target = "已编辑.xmin";
+        if (mode == "reject") {
+            try {
+                XMindArchiveCodec.LoadFile(source);
+            } catch (Exception ex) {
+                File.WriteAllText("rejection.txt", ex.Message);
+                return 0;
+            }
+            throw new IOException("Unexpectedly accepted input");
+        }
+
+        MindWorkbook book = XMindArchiveCodec.LoadFile(source);
+        Observe(book, "first");
+        string rootId = book.ActiveSheet().rootTopic.id;
+        if (!MindEditorOps.RenameTopic(book, null, rootId, "已编辑 · 東京 🌏")
+            || !MindEditorOps.SetTopicNote(book, null, rootId, "新备注\n第二行")
+            || !book.dirty) {
+            throw new IOException("Edit failed");
+        }
+        if (mode == "legacy") {
+            if (book.sourceFormat != "xmind-8") { throw new IOException("Expected XMind 8"); }
+            try {
+                XMindArchiveCodec.SaveFile(book, source);
+            } catch (Exception ex) {
+                File.WriteAllText("protection.txt", ex.Message);
+            }
+        }
+        if (mode == "write-limit") {
+            book.PutResource("resources/oversize.bin", new byte[67108865]);
+            try {
+                XMindArchiveCodec.SaveFile(book, target);
+            } catch (Exception ex) {
+                File.WriteAllText("rejection.txt", ex.Message);
+                if (!book.dirty || book.filePath != source) { throw new IOException("Lost unsaved state"); }
+                return 0;
+            }
+            throw new IOException("Unexpectedly saved oversized entry");
+        }
+        XMindArchiveCodec.SaveFile(book, target);
+        if (book.dirty) { throw new IOException("Dirty after save"); }
+        MindWorkbook reopened = XMindArchiveCodec.LoadFile(target);
+        Observe(reopened, "second");
+        if (reopened.ActiveSheet().rootTopic.id != rootId
+            || reopened.ActiveSheet().rootTopic.title != "已编辑 · 東京 🌏"
+            || reopened.ActiveSheet().rootTopic.note != "新备注\n第二行") {
+            throw new IOException("Reopened edits differ");
+        }
+        return 0;
+    }
+
+    static int Main(string[] args) {
+        if (args.Length != 1 || (args[0] != "zen" && args[0] != "legacy"
+            && args[0] != "reject" && args[0] != "write-limit")) {
+            return 2;
+        }
+        try {
+            return Run(args[0]);
+        } catch (Exception ex) {
+            Console.WriteLine("FAIL " + ex.Message);
+            return 1;
+        }
+    }
+}

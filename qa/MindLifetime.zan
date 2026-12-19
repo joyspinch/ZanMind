@@ -1,0 +1,83 @@
+using System;
+using System.IO;
+using MindMap;
+using MindMap.Codec;
+using MindMap.Layout;
+using MindMap.Models;
+
+// Keep all workbook references inside this frame. Sample after returning, without
+// forcing a collection, so a cycle cannot be hidden by the test itself.
+class MindLifetime {
+    [DllImport("crt", EntryPoint = "zan_rt_heap_diagnostics_enable")]
+    static extern void EnableHeapDiagnostics();
+    [DllImport("crt", EntryPoint = "zan_rt_heap_mutator_enter")]
+    static extern void HeapMutatorEnter();
+    [DllImport("crt", EntryPoint = "zan_rt_heap_mutator_leave")]
+    static extern void HeapMutatorLeave();
+
+    public weak MindTopic rootProbe;
+    public weak MindTopic calloutProbe;
+    public weak MindTopic summaryProbe;
+    public weak MindTopic detachedProbe;
+    public weak MindLayoutNode nodeProbe;
+    public weak MindLayoutRelationship linkProbe;
+
+    static bool RoundTrip(MindLifetime probe) {
+        MindWorkbook book = MindWorkbook.CreateBlank("Lifetime");
+        MindTopic root = book.ActiveSheet().rootTopic;
+        for (int i = 0; i < 20; i = i + 1) {
+            MindTopic branch = root.AddChild("Branch");
+            branch.callout = new MindTopic(MindIdGen.Next(), "Callout");
+            branch.summaryTopics.Add(new MindTopic(MindIdGen.Next(), "Summary"));
+            branch.detachedChildren.Add(new MindTopic(MindIdGen.Next(), "Detached"));
+            for (int j = 0; j < 46; j = j + 1) { branch.AddChild("Leaf"); }
+        }
+        byte[] bytes = XMindArchiveCodec.SaveToBytes(book.SnapshotActiveSheet());
+        MindWorkbook copy = XMindArchiveCodec.LoadFromBytes(bytes, "memory.xmind");
+        MindTopic item = copy.ActiveSheet().rootTopic.children[19];
+        probe.rootProbe = root;
+        MindTopic? bubble = item.callout;
+        if (bubble == null) { return false; }
+        probe.calloutProbe = bubble;
+        probe.summaryProbe = item.summaryTopics[0];
+        probe.detachedProbe = item.detachedChildren[0];
+        MindSheet sheet = MindWorkbook.CreateDemo().ActiveSheet();
+        sheet.rootTopic.structure = MindStructure.FishboneLeftHeaded;
+        MindLayoutResult layout = MindLayoutEngine.Compute(sheet, null);
+        if (layout.relationships.Count != 1 || layout.nodes.Count != 20) { return false; }
+        probe.nodeProbe = layout.nodes[0];
+        probe.linkProbe = layout.relationships[0];
+        return bubble.title == "Callout"
+            && item.summaryTopics.Count == 1 && item.detachedChildren.Count == 1 && item.children.Count == 46;
+    }
+
+    static int Main() {
+        HeapMutatorEnter();
+        try {
+            EnableHeapDiagnostics();
+            MindLifetime probe = new MindLifetime();
+            string dir = Path.Combine("build/test_artifacts", "lifetime-" + Guid.New());
+            Directory.CreateDirectoryRecursive(dir);
+            Console.WriteLine(dir);
+            long baseline = -1;
+            for (int i = 1; i <= 100; i = i + 1) {
+                if (!RoundTrip(probe)) { return 1; }
+                if (probe.rootProbe != null || probe.calloutProbe != null
+                    || probe.summaryProbe != null || probe.detachedProbe != null
+                    || probe.nodeProbe != null || probe.linkProbe != null) { return 5; }
+                if (i != 5 && i % 25 != 0) { continue; }
+                long cycles = GC.DetectCycles();
+                long live = GC.WriteHeapSnapshot(Path.Combine(dir, Convert.ToString(i) + ".txt"));
+                Console.WriteLine("round=" + Convert.ToString(i) + " live=" + Convert.ToString(live)
+                    + " cycles=" + Convert.ToString(cycles));
+                if (cycles != 0 || live < 0) { return 2; }
+                if (i == 5) { baseline = live; }
+                if (live > baseline + 10) { return 3; }
+            }
+            return 0;
+        } catch (Exception ex) {
+            Console.WriteLine(ex.Message);
+            return 4;
+        } finally { HeapMutatorLeave(); }
+    }
+}

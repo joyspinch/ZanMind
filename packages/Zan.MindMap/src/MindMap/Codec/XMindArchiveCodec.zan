@@ -1,7 +1,8 @@
 using System;
 using System.IO;
-using System.IO.Compression;
-using System.Json;
+using Zan.IO.Compression;
+using Zan.Json;
+using Zan.Security.Cryptography;
 using System.Text;
 using MindMap.Models;
 
@@ -34,7 +35,7 @@ public class XMindArchiveCodec {
         return false;
     }
 
-    private static string NormalizeEntryName(string entryName) {
+    internal static string NormalizeEntryName(string entryName) {
         string norm = entryName.Replace("\\", "/");
         while (norm.StartsWith("./")) {
             norm = norm.Substring(2, norm.Length - 2);
@@ -73,9 +74,10 @@ public class XMindArchiveCodec {
             throw new IOException("Corrupt ZIP archive: " + label);
         }
 
-        byte[] contentJsonBytes = null;
-        byte[] contentXmlBytes = null;
-        byte[] metadataBytes = null;
+        byte[]? contentJsonBytes = null;
+        byte[]? contentXmlBytes = null;
+        byte[]? metadataBytes = null;
+        Dict<string, bool> seen = new Dict<string, bool>();
         List<string> resourceNames = new List<string>();
         List<byte[]> resourceDatas = new List<byte[]>();
 
@@ -86,37 +88,37 @@ public class XMindArchiveCodec {
                 throw new IOException("Unsafe archive entry path: " + (e.name != null ? e.name : ""));
             }
             if (e.isDirectory) { continue; }
+            string normName = XMindArchiveCodec.NormalizeEntryName(e.name);
+            if (normName.StartsWith("/") || seen.ContainsKey(normName)) {
+                throw new IOException("Ambiguous archive entry: " + e.name);
+            }
+            seen[normName] = true;
             if (e.uncompressedSize < 0 || e.uncompressedSize > XMindArchiveCodec.MaxEntryBytes) {
                 throw new IOException("Archive entry exceeds 64 MB safety limit: " + e.name);
             }
 
-            byte[] extracted = Zip.Extract(bytes, e);
+            byte[] extracted = Zip.Extract(bytes, e, XMindArchiveCodec.MaxEntryBytes);
             if (extracted == null) {
                 throw new IOException("Failed to extract archive entry: " + e.name);
             }
-            if (extracted.Length > XMindArchiveCodec.MaxEntryBytes) {
-                throw new IOException("Extracted entry exceeds 64 MB safety limit: " + e.name);
-            }
-
-            string normName = XMindArchiveCodec.NormalizeEntryName(e.name);
             if (normName == "content.json") {
                 contentJsonBytes = extracted;
             } else if (normName == "content.xml") {
                 contentXmlBytes = extracted;
             } else if (normName == "metadata.json") {
                 metadataBytes = extracted;
-            } else if (normName == "manifest.json") {
-                // manifest.json 在保存时由 BuildManifestJson 重新生成
             } else {
+                // Keep the original manifest with resources so save snapshots retain it.
                 resourceNames.Add(normName);
                 resourceDatas.Add(extracted);
             }
         }
 
-        MindWorkbook wb = null;
+        MindWorkbook wb;
         if (contentJsonBytes != null) {
             string jsonText = File.StripBom(Encoding.GetString(contentJsonBytes));
             wb = XMindZenCodec.ParseContentJson(jsonText);
+            if (contentXmlBytes != null) { wb.PutResource("content.xml", contentXmlBytes); }
         } else if (contentXmlBytes != null) {
             string xmlText = File.StripBom(Encoding.GetString(contentXmlBytes));
             wb = XMindLegacyXmlCodec.ParseContentXml(xmlText);
@@ -127,10 +129,15 @@ public class XMindArchiveCodec {
         if (metadataBytes != null) {
             string metaText = File.StripBom(Encoding.GetString(metadataBytes)).Trim();
             if (metaText.Length > 0) {
-                try {
-                    wb.metadataJson = JsonValue.Parse(metaText);
-                } catch (Exception) {
-                    wb.metadataJson = null;
+                JsonValue metadata = JsonValue.Parse(metaText);
+                if (!metadata.IsObject()) { throw new IOException("Invalid metadata.json: " + label); }
+                wb.metadataJson = metadata;
+                string activeId = metadata.Str("activeSheetId", "");
+                for (int i = 0; i < wb.sheets.Count; i = i + 1) {
+                    if (wb.sheets[i].id == activeId) {
+                        wb.activeSheetIndex = i;
+                        break;
+                    }
                 }
             }
         }
@@ -142,47 +149,121 @@ public class XMindArchiveCodec {
         return wb;
     }
 
+    private static bool SameSource(MindWorkbook wb, string path) {
+        if (wb.diskPath == null || wb.diskPath == "") { return false; }
+#if WINDOWS
+        return path.ToLower() == wb.diskPath.ToLower();
+#else
+        return path == wb.diskPath;
+#endif
+    }
+
+    private static void RememberDisk(MindWorkbook wb, string path, byte[] bytes, string digest) {
+        wb.diskPath = path;
+        wb.diskSize = bytes.Length;
+        wb.diskCrc = Crc32.Compute(bytes, 0, bytes.Length, 0);
+        wb.diskSha256 = digest;
+    }
+
     public static MindWorkbook LoadFile(string path) {
         if (path == null || path.Length == 0) {
             throw new ArgumentException("File path cannot be empty");
         }
-        byte[] bytes = File.ReadAllBytes(path);
+        string source = Path.GetFullPath(path);
+        byte[] bytes = File.ReadAllBytes(source);
         MindWorkbook wb = XMindArchiveCodec.LoadFromBytes(bytes, path);
+        XMindArchiveCodec.RememberDisk(wb, source, bytes, Convert.ToHexString(Sha256.Hash(bytes)));
         wb.filePath = path;
         wb.dirty = false;
         return wb;
+    }
+
+    private static void AddEntry(List<ZipEntry> entries, string name, byte[]? data) {
+        if (data == null || data.Length > XMindArchiveCodec.MaxEntryBytes) {
+            throw new IOException("Missing archive data or entry exceeds 64 MB: " + name);
+        }
+        entries.Add(new ZipEntry(name, data));
     }
 
     public static byte[] SaveToBytes(MindWorkbook wb) {
         if (wb == null) {
             throw new ArgumentException("Workbook cannot be null");
         }
+        if (wb.resources == null || wb.resourceOrder == null || wb.resources.Count != wb.resourceOrder.Count) {
+            throw new IOException("Inconsistent archive resource index");
+        }
         List<ZipEntry> entries = new List<ZipEntry>();
 
-        string contentJson = XMindZenCodec.SerializeContentJson(wb);
-        string metadataJson = XMindZenCodec.BuildMetadataJson(wb);
-        string manifestJson = XMindZenCodec.BuildManifestJson(wb);
+        XMindArchiveCodec.AddEntry(entries, "content.json", Encoding.GetBytes(XMindZenCodec.SerializeContentJson(wb)));
+        XMindArchiveCodec.AddEntry(entries, "metadata.json", Encoding.GetBytes(XMindZenCodec.BuildMetadataJson(wb)));
+        XMindArchiveCodec.AddEntry(entries, "manifest.json", Encoding.GetBytes(XMindZenCodec.BuildManifestJson(wb)));
 
-        entries.Add(new ZipEntry("content.json", Encoding.GetBytes(contentJson)));
-        entries.Add(new ZipEntry("metadata.json", Encoding.GetBytes(metadataJson)));
-        entries.Add(new ZipEntry("manifest.json", Encoding.GetBytes(manifestJson)));
-
-        if (wb.resourceOrder != null) {
-            for (int i = 0; i < wb.resourceOrder.Count; i = i + 1) {
-                string key = wb.resourceOrder[i];
-                if (key == null || key.Length == 0) { continue; }
-                if (key == "content.json" || key == "metadata.json" || key == "manifest.json") {
-                    continue;
-                }
-                if (XMindArchiveCodec.HasUnsafePath(key)) { continue; }
-                byte[] rbytes = wb.GetResource(key);
-                if (rbytes != null) {
-                    entries.Add(new ZipEntry(key, rbytes));
-                }
+        Dict<string, bool> seen = new Dict<string, bool>();
+        for (int i = 0; i < wb.resourceOrder.Count; i = i + 1) {
+            string key = wb.resourceOrder[i];
+            if (XMindArchiveCodec.HasUnsafePath(key) || key.EndsWith("/")
+                || XMindArchiveCodec.NormalizeEntryName(key) != key || seen.ContainsKey(key)
+                || key == "content.json" || key == "metadata.json") {
+                throw new IOException("Invalid or conflicting archive resource: " + key);
             }
+            seen[key] = true;
+            byte[]? data = wb.GetResource(key);
+            if (key == "manifest.json" && data != null) { continue; }
+            XMindArchiveCodec.AddEntry(entries, key, data);
         }
 
         return Zip.Create(entries, 6);
+    }
+
+    // Compatibility checksum for callers of MatchesDisk. Never authorize a write or deletion with CRC32.
+    private static bool TryReadDiskCrc(string path, long size, out int crc) {
+        crc = 0;
+        FileStream input = FileStream.OpenRead(path);
+        try {
+            if (input.Length() != size) { return false; }
+            byte[] block = new byte[65536];
+            long remaining = size;
+            while (remaining > 0) {
+                int count = remaining < block.Length ? (int)remaining : block.Length;
+                int read = input.ReadBytes(block, 0, count);
+                if (read <= 0) { return false; }
+                crc = Crc32.Compute(block, 0, read, crc);
+                remaining = remaining - read;
+            }
+            return input.Length() == size;
+        } finally {
+            input.Close();
+        }
+    }
+
+    public static bool MatchesDisk(string path, long size, int crc) {
+        if (size < 0) { return !File.Exists(path); }
+        int actual = 0;
+        return File.Exists(path) && XMindArchiveCodec.TryReadDiskCrc(path, size, out actual) && actual == crc;
+    }
+
+    public static bool MatchesDiskVersion(string path, long size, string digest) {
+        return size >= 0 && digest != null && digest.Length == 64 && File.Exists(path)
+            && File.GetSize64(path) == size && Convert.ToHexString(Sha256.HashFile(path)) == digest;
+    }
+
+    private static void FinishSave(MindWorkbook wb, string path, string destination, byte[] bytes, string digest) {
+        XMindArchiveCodec.RememberDisk(wb, destination, bytes, digest);
+        wb.sourceFormat = "xmind-zen";
+        wb.filePath = path;
+        wb.dirty = false;
+    }
+
+    // Only for fresh, unique draft and snapshot names. Never create a save lock or replace a file.
+    public static void SaveNewFile(MindWorkbook wb, string path) {
+        string destination = Path.GetFullPath(path);
+        if (File.Exists(destination) || Directory.Exists(destination)) {
+            throw new IOException("目标已存在，无法创建新文件");
+        }
+        byte[] bytes = XMindArchiveCodec.SaveToBytes(wb);
+        string digest = Convert.ToHexString(Sha256.Hash(bytes));
+        MindFile.WriteBytesChecked(destination, bytes, null, false);
+        XMindArchiveCodec.FinishSave(wb, path, destination, bytes, digest);
     }
 
     public static void SaveFile(MindWorkbook wb, string path) {
@@ -193,28 +274,28 @@ public class XMindArchiveCodec {
             throw new ArgumentException("File path cannot be empty");
         }
 
-        byte[] bytes = XMindArchiveCodec.SaveToBytes(wb);
         string destination = Path.GetFullPath(path);
-        string dir = Path.GetDirectoryName(destination);
-        if (!Directory.Exists(dir)) {
-            Directory.CreateDirectoryRecursive(dir);
+        // For Save As, protect the version present before serialization, including absence.
+        MindFile.CheckDestination(destination);
+        long size = -1;
+        string expected = "";
+        if (XMindArchiveCodec.SameSource(wb, destination)) {
+            if (wb.sourceFormat == "xmind-8") { throw new IOException("XMind 8 原稿受保护，请另存为新的 ZEN 文件"); }
+            size = wb.diskSize;
+            expected = wb.diskSha256;
+            if (size < 0 || expected == null || expected.Length != 64) {
+                throw new IOException("无法确认原稿版本，请另存为");
+            }
+        } else if (File.Exists(destination)) {
+            size = File.GetSize64(destination);
+            // HashFile streams 64 KiB at a time and rejects incomplete reads.
+            expected = Convert.ToHexString(Sha256.HashFile(destination));
         }
-
-        string tmpPath = Path.Combine(dir, ".zanmind-" + Guid.New() + ".tmp");
-        try {
-            File.WriteAllBytes(tmpPath, bytes);
-            File.FlushToDisk(tmpPath);
-            // Both Win32 and POSIX replace the destination in one rename.
-            File.Move(tmpPath, destination);
-        } catch (Exception) {
-            try { if (File.Exists(tmpPath)) { File.Delete(tmpPath); } } catch (Exception) { }
-            throw;
-        }
-#if !WINDOWS
-        Directory.FlushToDisk(dir);
-#endif
-
-        wb.filePath = path;
-        wb.dirty = false;
+        byte[] bytes = XMindArchiveCodec.SaveToBytes(wb);
+        string digest = Convert.ToHexString(Sha256.Hash(bytes));
+        MindFile.WriteBytesChecked(destination, bytes,
+            (string target) => size < 0 ? !File.Exists(target) : XMindArchiveCodec.MatchesDiskVersion(target, size, expected),
+            size >= 0);
+        XMindArchiveCodec.FinishSave(wb, path, destination, bytes, digest);
     }
 }

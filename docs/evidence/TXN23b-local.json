@@ -1,0 +1,181 @@
+{
+  "scope": "Local package fingerprints and 30-second portable precheck. Interim observations for six earlier builds only.",
+  "windows_exe": "20c1d7abb0b2e30c5c8b8000dd95d0908e33e427087232122c0d0881be0b9c10",
+  "packages": {
+    "ZanMind-0.1.0-windows-x64-05f939745893.msi": "05f939745893e9157a234271d10bc096568271ad168d4104e349e81fe3969c42",
+    "ZanMind-0.1.0-windows-portable-8ef2a5063b12.zip": "8ef2a5063b12265a97557b96862f9dd52d808af6e6eb6f5ed890c24800651a34"
+  },
+  "sdk_zip": "817797519dca75e1b2f2d9aef108682c736d77d2c1c12ea781904396bf119068",
+  "precheck": {
+    "requested": 30,
+    "report_sha256": "66069e3ed7f88bfdc9d023fae03d886e3ad894c9b687e3ea7d3690dc07b07bf6",
+    "scope": "short precheck",
+    "default": {
+      "samples": 16,
+      "elapsed": 30.062000000005355,
+      "max_gap": 2.0780000000086147,
+      "cpu_core_percent": 0.4158073315147952,
+      "private_mib": {
+        "first_median": 92.0,
+        "last_median": 87.14453125,
+        "fitted_growth": -4.38793944919234,
+        "final": 87.14453125,
+        "peak": 92.00390625,
+        "limit": 32
+      },
+      "handles": {
+        "first_median": 325,
+        "last_median": 324,
+        "fitted_growth": 0.29766637450717803,
+        "final": 324,
+        "peak": 326,
+        "limit": 16
+      },
+      "threads": {
+        "first_median": 19,
+        "last_median": 13,
+        "fitted_growth": -3.0953170296105204,
+        "final": 13,
+        "peak": 21,
+        "limit": 4
+      },
+      "gdi_objects": {
+        "first_median": 23,
+        "last_median": 23,
+        "fitted_growth": 0.0,
+        "final": 23,
+        "peak": 23,
+        "limit": 8
+      },
+      "user_objects": {
+        "first_median": 31,
+        "last_median": 30,
+        "fitted_growth": -0.8792244989429082,
+        "final": 30,
+        "peak": 32,
+        "limit": 8
+      },
+      "runtime_sha256": "11b209b42a7191d4063c6328531979a2c67981debf87e0914d7b5e35b7656af2"
+    },
+    "cpu": {
+      "samples": 16,
+      "elapsed": 30.062000000005355,
+      "max_gap": 2.0780000000086147,
+      "cpu_core_percent": 0.9875424123476386,
+      "private_mib": {
+        "first_median": 41.1953125,
+        "last_median": 41.03515625,
+        "fitted_growth": -0.12501169545965474,
+        "final": 41.03515625,
+        "peak": 41.21484375,
+        "limit": 32
+      },
+      "handles": {
+        "first_median": 257,
+        "last_median": 256,
+        "fitted_growth": -0.1849335525230301,
+        "final": 256,
+        "peak": 257,
+        "limit": 16
+      },
+      "threads": {
+        "first_median": 47,
+        "last_median": 41,
+        "fitted_growth": -5.0257167377313525,
+        "final": 41,
+        "peak": 47,
+        "limit": 4
+      },
+      "gdi_objects": {
+        "first_median": 20,
+        "last_median": 20,
+        "fitted_growth": 0.0,
+        "final": 20,
+        "peak": 20,
+        "limit": 8
+      },
+      "user_objects": {
+        "first_median": 26,
+        "last_median": 25,
+        "fitted_growth": -1.1205244624580122,
+        "final": 25,
+        "peak": 27,
+        "limit": 8
+      },
+      "runtime_sha256": "6bfa770b0f32c096bc78a63d3acf275546a114e3dbe6f5ca4d2a54d760d08804"
+    }
+  },
+  "interim": {
+    "TXN13-long": {
+      "verified": 221,
+      "total": 1450,
+      "jumps_pending_final_idle": 15,
+      "sample": "2026-12-19T18:19:49+08:00"
+    },
+    "TXN15-long": {
+      "verified": 184,
+      "total": 1450,
+      "jumps_pending_final_idle": 13,
+      "sample": "2026-12-19T18:19:32+08:00"
+    },
+    "TXN16": {
+      "verified": 156,
+      "total": 1450,
+      "jumps_pending_final_idle": 11,
+      "sample": "2026-12-19T18:20:06+08:00"
+    },
+    "TXN20b": {
+      "verified": 80,
+      "total": 1450,
+      "jumps_pending_final_idle": 2,
+      "sample": "2026-12-19T18:20:23+08:00"
+    },
+    "TXN21b": {
+      "verified": 54,
+      "total": 1450,
+      "jumps_pending_final_idle": 3,
+      "sample": "2026-12-19T18:19:46+08:00"
+    },
+    "TXN22": {
+      "verified": 41,
+      "total": 1450,
+      "jumps_pending_final_idle": 1,
+      "sample": "2026-12-19T18:18:58+08:00"
+    }
+  },
+  "formal_acceptance": false,
+  "release_authorized": false,
+  "receipt_sha256": {
+    "build/release-0.1.0-20c1d7abb0b2-c3678e/release.json": "a7cbc154b6ee038c4f68df4a9e792434820fcad9ea616c610f148648b8334b91",
+    "build/txn23b/local-inputs.log": "c3b453e3648f68aaa6c77bb5b301b126ffc3fde5efd52e969b4d09516473e5b0",
+    "build/txn23b/progress.ps1": "94e1f7fd81bee995aa5f364980cf1f928151301fcc6432b25d20e233228b786d",
+    "build/txn23b/progress.log": "ea0b131e97e85628d46b8c04b61be7d6d22cea563bae5e9a3720cc8688b4beb5",
+    "build/txn23b/progress.err": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "build/txn23b/handoff.py": "dd7f9204ac5f45d430d4b1b79fca304c66c93faa7a150f2016487898bc000132",
+    "docs/evidence/TXN23b-recovery.json": "1a8df02095f78876e605f2b11f554c9f9d4e2d0abd980580ae32a0ed1c33c82f",
+    "docs/evidence/TXN23c-integration.json": "95c868e127fbb53bd24439098c1415c6d36499faa1692a5124b2c0f4000a91b9",
+    "build/txn23b/release.log": "3cbdbd8f51992a0461f754747bb83d51fcab4ebb326ba5e9fc57595cc1603736",
+    "build/txn23b/release.err": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "build/txn23b-release.log": "30085256fd6f7f93e1a3612c8fb87cf0908780918823a541b5931b0fe1d245ab",
+    "build/txn23b-release.err": "bea04ec4dfb5ea220e881a45335ca2236a779e10725880082b86da8e4cc1a87c",
+    "build/txn23b-delivery.log": "dc1d582f4611a8129eab66730955d2bf7e44a87e34a770e1f3b3a337a6037f6d",
+    "build/txn23b-delivery.err": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "build/release-0.1.0-20c1d7abb0b2-c3678e/ZanMind-0.1.0-windows-x64-05f939745893.msi": "05f939745893e9157a234271d10bc096568271ad168d4104e349e81fe3969c42",
+    "build/release-0.1.0-20c1d7abb0b2-c3678e/ZanMind-0.1.0-windows-x64-05f939745893.msi.sha256": "2d68530dadea9faccedfea8887828409d6053746630b3ec642262ec6e28d10d2",
+    "build/release-0.1.0-20c1d7abb0b2-c3678e/ZanMind-0.1.0-windows-portable-8ef2a5063b12.zip": "8ef2a5063b12265a97557b96862f9dd52d808af6e6eb6f5ed890c24800651a34",
+    "build/release-0.1.0-20c1d7abb0b2-c3678e/ZanMind-0.1.0-windows-portable-8ef2a5063b12.zip.sha256": "c49a5f1fc6e11a53156315db5aa71a01fc379b291e35b4ca3b4c025e65a1fd7b",
+    "build/test_artifacts/portable-idle-lj7gzllp/report.json": "66069e3ed7f88bfdc9d023fae03d886e3ad894c9b687e3ea7d3690dc07b07bf6",
+    "build/txn23b/progress/TXN13-long.json": "7810e224690d3b253c63eca518e750eca6e0df8ba597e43e22de1ab7b65ea73e",
+    "build/txn23b/progress/TXN13-long-start.json": "f683b7a69da440d13c481f1ec858e4f820df242cc5ccfc96a25db6b2398bec7e",
+    "build/txn23b/progress/TXN15-long.json": "1242c23c4bf876410454c7ba2fc98fab97dd665e01cd1a44422e75f364db4410",
+    "build/txn23b/progress/TXN15-long-start.json": "93eb723a38483089ef52c4ae3a9dcac4c1fa70a492805f7e72fb0823dbdff00a",
+    "build/txn23b/progress/TXN16.json": "bdbedbdf77e4dd9089e74b6b986e9bd7e1f902b347b99436aa77ea8a2b9bcfdd",
+    "build/txn23b/progress/TXN16-start.json": "d67bf2a974a940af4b83764a416348e48fcc250a82ed91b126b3dd3faa24718f",
+    "build/txn23b/progress/TXN20b.json": "d03989e3d5ddb580007169902b422fe39a25d53a2cb08c23065a68fab6115611",
+    "build/txn23b/progress/TXN20b-start.json": "bf7e65f5e0f056cbb79918b5aee6d1dcde3699aef451c7d22b606b3657764af3",
+    "build/txn23b/progress/TXN21b.json": "99c8a9b3197f89bb61a86315213ba878ced964679abd55988d7000c3e3c2b40b",
+    "build/txn23b/progress/TXN21b-start.json": "8e35ab7076d7eb2e6c28f9de7fae0fbb1680af3aa042619db4a2d26d14841645",
+    "build/txn23b/progress/TXN22.json": "bd8e42b610c2d02859182a8b9d7ae2e54ef6142b65e7ef3ad9fd52ad79107d7e",
+    "build/txn23b/progress/TXN22-start.json": "b22a9c25c98935e022220e872c0998f5f5461fad8c87f2dbe3e35cab3c8095bc"
+  }
+}

@@ -1,7 +1,8 @@
+using MindMap.Codec;
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.IO.Compression;
+using Zan.IO.Compression;
 using System.Text;
 
 namespace Gui.MindMap;
@@ -161,7 +162,7 @@ internal class MindImagePdf {
             }
             pdf.Write("trailer\n<< /Size " + Convert.ToString(totalObjs + 1)
                 + " /Root 1 0 R >>\nstartxref\n" + Convert.ToString(xref) + "\n%%EOF\n");
-            File.WriteAllBytes(path, pdf.ToArray());
+            MindFile.WriteBytes(path, pdf.ToArray());
         }
         return true;
     }

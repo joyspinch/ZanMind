@@ -1,0 +1,37 @@
+name: Windows release checks
+on:
+  workflow_dispatch:
+    inputs:
+      compiler_sha256:
+        description: SHA-256 of the approved Windows x64 Zan compiler
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: zanmind-desktop
+  cancel-in-progress: false
+jobs:
+  verify:
+    # Dedicated interactive desktop with a complete SDK, Python 3.11+ and WiX 5 on PATH.
+    runs-on: [self-hosted, Windows, X64, zan-desktop]
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise release policy in an isolated offline fixture
+        shell: pwsh
+        run: python -I -B tests/test_release_policy.py
+      - name: Build, exercise desktop and verify installation packages
+        shell: pwsh
+        env:
+          EXPECTED_ZANC: ${{ inputs.compiler_sha256 }}
+        run: |
+          if ($env:EXPECTED_ZANC -notmatch '^[a-fA-F0-9]{64}$') { throw 'Expected compiler SHA-256' }
+          pwsh -NoProfile -File scripts/release_windows.ps1 -RequireClean -CompilerSha256 $env:EXPECTED_ZANC
+          if ($LASTEXITCODE) { throw 'Release checks failed' }
+          $release = @(Get-ChildItem -Path build/release-* -Directory)
+          if ($release.Count -ne 1) { throw 'Expected exactly one release in the clean checkout' }
+          python -B tests/test_delivery.py $release[0].FullName
+          if ($LASTEXITCODE) { throw 'Delivery verification failed' }

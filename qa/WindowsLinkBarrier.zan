@@ -1,0 +1,28 @@
+using System;
+using System.IO;
+using System.Text;
+using System.Threading;
+
+// Test the SDK interval after the link succeeds and before Close releases it.
+class WindowsLinkBarrier {
+    static int Main() {
+        try {
+            if (!File.Exists("link-fixture")) { return 2; }
+            bool replace = File.Exists("replace");
+            WindowsFileStage stage = WindowsFileStage.TryWrite("链接.xmind", Encoding.GetBytes("published"), replace);
+            if (stage == null) { return 3; }
+            try {
+                if (!stage.Publish()) { return 4; }
+                File.WriteAllText("linked", "ready");
+                for (int i = 0; i < 1000; i = i + 1) {
+                    if (File.Exists("resume")) { return 0; }
+                    Thread.Sleep(10);
+                }
+                return 5;
+            } finally { stage.Close(); }
+        } catch (Exception ex) {
+            Console.WriteLine(ex.Message);
+            return 7;
+        }
+    }
+}

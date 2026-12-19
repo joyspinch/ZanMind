@@ -1,108 +1,205 @@
+using System;
 using System.Collections.Generic;
-using Gui;
-using Gui.Widget;
+using Zan.Gui;
+using Zan.Gui.Widget;
+using MindMap;
 using MindMap.Models;
+
+internal class AnnotationEntry {
+    public string ownerId;
+    public string id;
+    public bool summary;
+    public string draft;
+    public string ownerTitle;
+    public MindRelationship? link;
+
+    public AnnotationEntry(MindRelationship link) {
+        this.link = link;
+        this.ownerId = "";
+        this.id = link.id;
+        this.draft = link.title != null ? link.title : "";
+    }
+
+    public AnnotationEntry(MindTopic owner, string id, bool summary, string title) {
+        this.ownerId = owner.id;
+        this.ownerTitle = owner.title;
+        this.id = id;
+        this.summary = summary;
+        this.draft = title != null ? title : "";
+    }
+}
 
 partial class ZanMindApp {
     public void OnManageRelationships() {
+        if (ui == null || canvas == null || canvas.IsEditing() || documentPrompt != null) { return; }
+        App app = ui.GetApp();
         MindSheet sheet = canvas.ActiveSheet();
-        MindTopic topic = canvas.SelectedTopic();
-        if (sheet == null || topic == null || canvas.IsEditing()) { return; }
-        ScrollColumn list = new ScrollColumn();
-        list.InlineStyle("height:280px");
+        MindTopic? topic = canvas.SelectedTopic();
+        if (app == null || sheet == null || topic == null) { return; }
         int editAtStart = docEditSeq;
-        Modal dialog = new Modal("当前主题的注释对象");
-        List<Button> actions = new List<Button>();
+        List<AnnotationEntry> entries = new List<AnnotationEntry>();
         for (int i = 0; i < sheet.relationships.Count; i = i + 1) {
             MindRelationship rel = sheet.relationships[i];
             if (rel.end1Id != topic.id && rel.end2Id != topic.id) { continue; }
-            MindTopic first = sheet.FindTopic(rel.end1Id);
-            MindTopic second = sheet.FindTopic(rel.end2Id);
-            string source = first != null ? first.title : "缺失主题";
-            string target = second != null ? second.title : "缺失主题";
-            AddAnnotationRow(list, actions, dialog, sheet, editAtStart, source + " → " + target, "", rel.id, false, rel.title);
+            entries.Add(new AnnotationEntry(rel));
         }
-        AddBranchAnnotations(list, actions, dialog, sheet, editAtStart, topic);
-        MindTopic parent = sheet.FindParent(topic.id);
-        if (parent != null) {
-            if (parent.IndexOfChild(topic.id) >= 0) { AddBranchAnnotations(list, actions, dialog, sheet, editAtStart, parent); }
-        }
-        if (actions.Count == 0) {
-            SetStatusMessage("当前主题没有联系线、外框或概要");
+        AddBranchAnnotations(entries, topic);
+        MindTopic? parent = sheet.FindParent(topic.id);
+        if (parent != null && parent.IndexOfChild(topic.id) >= 0) { AddBranchAnnotations(entries, parent); }
+        if (entries.Count == 0) {
+            SetStatusMessage(EmptyAnnotationsMessage());
             RefreshStatusBar();
             return;
         }
-        App app = ui.GetApp();
-        dialog.Width(560);
-        SetModalBody(dialog, list);
-        dialog.Actions(new List<Control>());
+
+        List<string> selection = canvas.SelectedTopicIds();
+        Modal dialog = new Modal(AnnotationsTitle());
+        dialog.Width(640);
+        Flex body = Flex.Column();
+        body.ClassName = "column gap-medium";
+        MindPages pages = new MindPages("Annotation", 5);
+        body.Add(pages.row);
+        Flex list = Flex.Column();
+        list.ClassName = "column gap-medium";
+        list.InlineStyle("min-width:0");
+        body.Add(list);
+        SetModalBody(dialog, body);
+        List<Button> actions = new List<Button>();
+        List<Input> titles = new List<Input>();
+        Action clearRows = () => {
+            for (int i = 0; i < actions.Count; i = i + 1) { actions[i].Click.Clear(); }
+            for (int i = 0; i < titles.Count; i = i + 1) { titles[i].Change.Clear(); }
+            actions.Clear();
+            titles.Clear();
+            list.RemoveAll();
+        };
+        Action rebuild = () => {
+            clearRows();
+            pages.Update(entries.Count);
+            for (int i = pages.start; i < pages.end; i = i + 1) {
+                AddAnnotationRow(list, actions, titles, dialog, sheet, editAtStart, selection, entries[i], i);
+            }
+            app.RequestRedraw();
+        };
+        pages.Bind(rebuild);
+        rebuild();
+        Button close = new Button(MindI18n.T("dlg.close"));
+        close.ControlId = "AnnotationClose";
+        close.ClassName = "secondary small";
+        close.Click.Add(() => { dialog.Hide(); });
+        dialog.Actions(new List<Control> { close });
         dialog.Close.Add(() => {
             app.Post(() => {
-                for (int i = 0; i < actions.Count; i = i + 1) { actions[i].Click.Clear(); }
+                pages.Unbind();
+                clearRows();
+                close.Click.Clear();
+                dialog.Close.Clear();
             });
         });
         dialog.Show(app);
     }
 
-    static void AddBranchAnnotations(ScrollColumn list, List<Button> actions, Modal dialog,
-        MindSheet sheet, int editAtStart, MindTopic owner) {
+    static void AddBranchAnnotations(List<AnnotationEntry> entries, MindTopic owner) {
         for (int i = 0; i < owner.boundaries.Count; i = i + 1) {
             MindBoundary item = owner.boundaries[i];
-            AddAnnotationRow(list, actions, dialog, sheet, editAtStart, "外框 · " + owner.title, owner.id, item.id, false, item.title);
+            entries.Add(new AnnotationEntry(owner, item.id, false, item.title));
         }
         for (int i = 0; i < owner.summaries.Count; i = i + 1) {
             MindSummary item = owner.summaries[i];
-            AddAnnotationRow(list, actions, dialog, sheet, editAtStart, "概要 · " + owner.title, owner.id, item.id, true, item.title);
+            entries.Add(new AnnotationEntry(owner, item.id, true, item.title));
         }
     }
 
-    static void AddAnnotationRow(ScrollColumn list, List<Button> actions, Modal dialog, MindSheet sheet,
-        int editAtStart, string label, string ownerId, string id, bool summary, string value) {
-        list.Add(new Label(label));
-        Input title = new Input("标题");
-        title.SetText(value != null ? value : "");
+    static string AnnotationTopicTitle(MindTopic? topic) {
+        if (topic == null) { return MissingTopicLabel(); }
+        if (topic.title == null || topic.title.Trim() == "") { return MindI18n.T("outline.unnamed"); }
+        return topic.title;
+    }
+
+    static Label AnnotationCaption(MindSheet sheet, AnnotationEntry entry) {
+        App app = ui.GetApp();
+        int fs = app.Scale(15);
+        string caption = "";
+        string full = "";
+        MindRelationship? link = entry.link;
+        if (link != null) {
+            // Fit each endpoint independently so even a very long source cannot hide the target.
+            string source = AnnotationTopicTitle(sheet.FindTopic(link.end1Id));
+            string target = AnnotationTopicTitle(sheet.FindTopic(link.end2Id));
+            int width = app.Scale(270);
+            caption = Ellipsis.Fit(source.Replace("\n", " ").Replace("\r", " "), width, fs) + " → "
+                + Ellipsis.Fit(target.Replace("\n", " ").Replace("\r", " "), width, fs);
+            full = source + " → " + target;
+        } else {
+            full = MindI18n.T(entry.summary ? "tb.summary" : "tb.boundary") + " · " + entry.ownerTitle;
+            caption = Ellipsis.Fit(full.Replace("\n", " ").Replace("\r", " "), app.Scale(570), fs);
+        }
+        Label label = new Label(caption);
+        label.InlineStyle("width:100%;min-width:0");
+        label.Tip = full;
+        return label;
+    }
+
+    static void AddAnnotationRow(Flex list, List<Button> actions, List<Input> titles, Modal dialog, MindSheet sheet,
+        int editAtStart, List<string> selection, AnnotationEntry entry, int index) {
+        string key = "AnnotationItem" + Convert.ToString(index);
+        Flex item = Flex.Column();
+        item.ClassName = "column gap-small";
+        item.InlineStyle("min-width:0");
+        item.Add(AnnotationCaption(sheet, entry));
         Flex row = Flex.Row();
-        row.ClassName = "row gap-small";
+        row.ClassName = "row gap-small align-center";
+        row.InlineStyle("min-width:0");
+        Input title = new Input(AnnotationTitleHint());
+        title.ControlId = key + "Title";
         title.InlineStyle("flex:1;min-width:0");
+        title.SetText(entry.draft);
+        title.Change.Add(() => { entry.draft = title.GetText(); });
+        titles.Add(title);
         row.Add(title);
-        Button save = new Button("改名");
-        save.Click.Add(() => { ApplyAnnotationEdit(dialog, sheet, editAtStart, ownerId, id, summary, title.GetText().Trim()); });
+        Button save = new Button(MindI18n.T("dlg.rename"));
+        save.ControlId = key + "Rename";
+        save.InlineStyle("flex-shrink:0");
+        save.Click.Add(() => { ApplyAnnotationEdit(dialog, sheet, editAtStart, entry, title.GetText().Trim()); });
         row.Add(save);
         actions.Add(save);
-        Button remove = new Button("删除");
-        remove.Click.Add(() => { ApplyAnnotationEdit(dialog, sheet, editAtStart, ownerId, id, summary, null); });
+        Button remove = new Button(MindI18n.T("dlg.delete"));
+        remove.ControlId = key + "Delete";
+        remove.InlineStyle("flex-shrink:0");
+        remove.Click.Add(() => { ApplyAnnotationEdit(dialog, sheet, editAtStart, entry, null); });
         row.Add(remove);
         actions.Add(remove);
-        if (ownerId != "") {
-            List<string> selection = canvas.SelectedTopicIds();
-            Button resize = new Button("应用选区");
+        if (entry.link == null) {
+            Button resize = new Button(ApplyRangeLabel());
+            resize.ControlId = key + "Range";
+            resize.InlineStyle("flex-shrink:0");
             resize.Click.Add(() => {
                 if (canvas.ActiveSheet() != sheet || docEditSeq != editAtStart) {
                     dialog.Hide();
-                    SetStatusMessage("导图已变化，请重新打开注释对象列表");
-                } else if (canvas.SetBranchAnnotationRange(ownerId, id, summary, selection)) {
+                    SetStatusMessage(StaleAnnotationsMessage());
+                } else if (canvas.SetBranchAnnotationRange(entry.ownerId, entry.id, entry.summary, selection)) {
                     dialog.Hide();
                 } else {
-                    SetStatusMessage("请选中此父主题下连续的子主题，且范围需有变化");
+                    SetStatusMessage(RangeSelectionMessage());
                 }
                 RefreshStatusBar();
             });
             row.Add(resize);
             actions.Add(resize);
         }
-        list.Add(row);
+        item.Add(row);
+        list.Add(item);
     }
 
-    static void ApplyAnnotationEdit(Modal dialog, MindSheet sheet, int editAtStart,
-        string ownerId, string id, bool summary, string title) {
+    static void ApplyAnnotationEdit(Modal dialog, MindSheet sheet, int editAtStart, AnnotationEntry entry, string? title) {
         if (canvas.ActiveSheet() != sheet || docEditSeq != editAtStart) {
             dialog.Hide();
-            SetStatusMessage("导图已变化，请重新打开注释对象列表");
+            SetStatusMessage(StaleAnnotationsMessage());
         } else {
-            bool changed = ownerId == "" ? canvas.EditRelationship(id, title)
-                : canvas.EditBranchAnnotation(ownerId, id, summary, title);
+            bool changed = entry.link != null ? canvas.EditRelationship(entry.id, title)
+                : canvas.EditBranchAnnotation(entry.ownerId, entry.id, entry.summary, title);
             if (changed) { dialog.Hide(); }
-            else { SetStatusMessage("标题无需更新"); }
+            else { SetStatusMessage(TitleUnchangedMessage()); }
         }
         RefreshStatusBar();
     }

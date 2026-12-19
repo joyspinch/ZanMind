@@ -1,30 +1,40 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Json;
-using Gui;
-using Gui.Widget;
+using Zan.Json;
+using Zan.Security.Cryptography;
+using Zan.Gui;
+using Zan.Gui.Widget;
 using MindMap;
 using MindMap.Codec;
 using MindMap.Models;
 
-class SnapshotRecord {
-    public string id;
-    public string label;
-    public string timestamp;
-    public int topicCount;
-    public string filePath;
-
-    public SnapshotRecord() {
-        this.id = "";
-        this.label = "";
-        this.timestamp = "";
-        this.topicCount = 0;
-        this.filePath = "";
-    }
+internal class SnapshotIndex {
+    public string original = "";
+    // Keep the full records, including legacy entries and unknown fields.
+    public List<JsonValue> records = new List<JsonValue>();
 }
 
 partial class ZanMindApp {
+    static int snapshotGeneration = -1;
+    static string untitledSnapshotKey = "";
+
+    static string SnapshotDocumentKey() {
+        if (currentFilePath != "") {
+            string path = Path.GetFullPath(currentFilePath);
+#if WINDOWS
+            path = path.ToLower();
+#endif
+            return "file-" + Convert.ToHexString(Sha256.Hash(path));
+        }
+        // An untitled book can change its root title and active sheet.
+        if (snapshotGeneration != docGen) {
+            untitledSnapshotKey = "draft-" + Guid.New();
+            snapshotGeneration = docGen;
+        }
+        return untitledSnapshotKey;
+    }
+
     static string SnapshotsDirectory() {
         string settingsPath = SettingsFilePath();
         if (settingsPath == "") { return ""; }
@@ -39,69 +49,187 @@ partial class ZanMindApp {
         return Path.Combine(dir, "index.json");
     }
 
-    static List<SnapshotRecord> LoadSnapshotIndex() {
-        List<SnapshotRecord> list = new List<SnapshotRecord>();
-        string idxPath = SnapshotsIndexFile();
-        if (idxPath == "" || !File.Exists(idxPath)) { return list; }
-        try {
-            string txt = File.ReadAllText(idxPath);
-            JsonValue root = txt != null ? JsonValue.Parse(txt) : null;
-            if (root == null || !root.IsArray()) { return list; }
-            for (int i = 0; i < root.Count(); i = i + 1) {
-                JsonValue item = root.At(i);
-                if (item == null || !item.IsObject()) { continue; }
-                SnapshotRecord rec = new SnapshotRecord();
-                JsonValue vId = item.Get("id");
-                if (vId != null && vId.IsString()) { rec.id = vId.AsString(""); }
-                JsonValue vLbl = item.Get("label");
-                if (vLbl != null && vLbl.IsString()) { rec.label = vLbl.AsString(""); }
-                JsonValue vTs = item.Get("timestamp");
-                if (vTs != null && vTs.IsString()) { rec.timestamp = vTs.AsString(""); }
-                JsonValue vCnt = item.Get("topicCount");
-                if (vCnt != null && vCnt.IsNumber()) { rec.topicCount = (int)vCnt.AsInt(0); }
-                JsonValue vPath = item.Get("filePath");
-                if (vPath != null && vPath.IsString()) { rec.filePath = vPath.AsString(""); }
-                if (rec.filePath != "" && File.Exists(rec.filePath)) {
-                    list.Add(rec);
-                }
+    static bool ValidSnapshotRecord(JsonValue item) {
+        if (item == null || !item.IsObject()) { return false; }
+        item.EnsureMutable();
+        Dict<string, bool> fields = new Dict<string, bool>();
+        for (int j = 0; j < item.Count(); j = j + 1) {
+            string key = item.KeyAt(j);
+            if (fields.ContainsKey(key)) { return false; }
+            fields[key] = true;
+            if (key == "id" || key == "label" || key == "timestamp" || key == "filePath"
+                || key == "documentKey" || key == "documentName" || key == "archiveSha256"
+                || key == "zanMindPendingCreation" || key == "zanMindPendingRemoval") {
+                JsonValue value = item.Get(key);
+                if (value == null || !value.IsString()) { return false; }
             }
-        } catch (Exception) { }
-        return list;
+        }
+        JsonValue count = item.Get("topicCount");
+        if (count == null || !count.IsInt() || count.AsLong(-1) < 0 || count.AsLong(-1) > 2147483647
+            || !item.Has("label") || item.Str("timestamp", "") == "") { return false; }
+        // Derive paths only from a safe basename. Never trust filePath from disk.
+        string id = item.Str("id", "");
+        if (id == "" || id.Length > 128) { return false; }
+        for (int i = 0; i < id.Length; i = i + 1) {
+            int c = id[i];
+            if ((c < 48 || c > 57) && (c < 65 || c > 90) && (c < 97 || c > 122) && c != 45 && c != 95) { return false; }
+        }
+        return true;
     }
 
-    static void SaveSnapshotIndex(List<SnapshotRecord> list) {
-        string idxPath = SnapshotsIndexFile();
-        if (idxPath == "") { return; }
+    static bool IsSnapshotDigest(string value) {
+        if (value.Length != 64) { return false; }
+        for (int i = 0; i < value.Length; i = i + 1) {
+            int c = value[i];
+            if ((c < 48 || c > 57) && (c < 97 || c > 102)) { return false; }
+        }
+        return true;
+    }
+
+    static SnapshotIndex? LoadSnapshotIndex() {
         try {
-            JsonValue arr = JsonValue.NewArray();
-            for (int i = 0; i < list.Count && i < 20; i = i + 1) {
-                SnapshotRecord r = list[i];
-                JsonValue obj = JsonValue.NewObject();
-                obj.PutStr("id", r.id);
-                obj.PutStr("label", r.label);
-                obj.PutStr("timestamp", r.timestamp);
-                obj.PutInt("topicCount", r.topicCount);
-                obj.PutStr("filePath", r.filePath);
-                arr.Append(obj);
+            string idxPath = SnapshotsIndexFile();
+            if (idxPath == "" || Directory.Exists(idxPath)) { return null; }
+            SnapshotIndex index = new SnapshotIndex();
+            if (!File.Exists(idxPath)) {
+                string dir = SnapshotsDirectory();
+                if (File.Exists(dir) || (Directory.Exists(dir) && Directory.GetFiles(dir, "*.xmind").Count > 0)) { return null; }
+                return index;
             }
-            WriteTextFileAtomic(idxPath, arr.ToJson());
-        } catch (Exception) { }
+            index.original = File.ReadAllText(idxPath);
+            if (index.original == null || index.original == "") { return null; }
+            JsonValue root = JsonValue.Parse(index.original);
+            if (root == null || !root.IsArray()) { return null; }
+            Dict<string, bool> ids = new Dict<string, bool>();
+            for (int i = 0; i < root.Count(); i = i + 1) {
+                JsonValue item = root.At(i);
+                if (!ValidSnapshotRecord(item)) { return null; }
+                string id = item.Str("id", "").ToLower();
+                if (ids.ContainsKey(id)) { return null; }
+                ids[id] = true;
+                bool creating = item.Has("zanMindPendingCreation");
+                bool removing = item.Has("zanMindPendingRemoval");
+                if (creating || removing) {
+                    // The atomic archive move/delete decides what survived a crash.
+                    // Never replay an operation, remove unmarked history, or adopt
+                    // temporary files that might contain only part of an archive.
+                    if (creating && removing) { return null; }
+                    string field = creating ? "zanMindPendingCreation" : "zanMindPendingRemoval";
+                    string pending = item.Str(field, "");
+                    if (!IsSnapshotDigest(pending)
+                        || ((creating || item.Has("archiveSha256")) && pending != item.Str("archiveSha256", ""))) {
+                        return null;
+                    }
+                    string path = Path.Combine(SnapshotsDirectory(), item.Str("id", "") + ".xmind");
+                    if (!File.Exists(path) && !File.IsReparsePoint(path) && !Directory.Exists(path)) { continue; }
+                    item.Remove(field);
+                }
+                index.records.Add(item);
+            }
+            return index;
+        } catch (Exception) { return null; }
+    }
+
+    static bool SnapshotIndexUnchanged(string path, string original) {
+        if (path == "" || Directory.Exists(path)) { return false; }
+        if (original == "") { return !File.Exists(path); }
+        return File.Exists(path) && File.ReadAllText(path) == original;
+    }
+
+    // All mutations hold the same stable lock, including file publication and
+    // deletion. Readers skip reserved entries until the atomic file move.
+    static long LockSnapshotIndex() {
+        string dir = SnapshotsDirectory();
+        if (dir == "") { return 0; }
+        if (!Directory.Exists(dir)) { Directory.CreateDirectoryRecursive(dir); }
+        return File.TryLock(SnapshotsIndexFile() + ".lock");
+    }
+
+    static bool SaveLockedSnapshotIndex(SnapshotIndex index) {
+        JsonValue arr = JsonValue.NewArray();
+        for (int i = 0; i < index.records.Count; i = i + 1) { arr.Append(index.records[i]); }
+        string text = arr.ToJson();
+        string idxPath = SnapshotsIndexFile();
+        if (!SnapshotIndexUnchanged(idxPath, index.original)) { return false; }
+        WriteTextFileAtomic(idxPath, text);
+        index.original = text;
+        return true;
+    }
+
+    // Pre-digest history can only be checked against the file shown in the dialog.
+    // Never use this fallback for automatic expiration.
+    static string SnapshotDigestForDisplay(JsonValue item, string path) {
+        if (item.Has("archiveSha256")) { return item.Str("archiveSha256", ""); }
+        try { return Convert.ToHexString(Sha256.HashFile(path)); }
+        catch (Exception) { return ""; }
+    }
+
+    static bool RemoveIndexedSnapshot(SnapshotIndex index, int position, string digest) {
+        JsonValue rec = index.records[position];
+        string path = Path.Combine(SnapshotsDirectory(), rec.Str("id", "") + ".xmind");
+        if (digest.Length != 64 || IsCurrentDocument(path) || File.IsReparsePoint(path)
+            || !File.Exists(path) || HasDocumentLock(path)) { return false; }
+
+        // Commit intent while the original record and file are still intact.
+        // An inaccessible, full or concurrently changed index cannot authorize a delete.
+        JsonValue pending = rec.Clone();
+        // A digest observed when displaying a legacy file must not make it
+        // eligible for automatic expiration if this operation is interrupted.
+        pending.PutStr("zanMindPendingRemoval", digest);
+        index.records[position] = pending;
+        bool prepared = false;
+        try { prepared = SaveLockedSnapshotIndex(index); }
+        finally { index.records[position] = rec; }
+        if (!prepared) { return false; }
+
+        bool removed = false;
+        try {
+            if (!File.IsReparsePoint(path) && Convert.ToHexString(Sha256.HashFile(path)) == digest
+                && SnapshotIndexUnchanged(SnapshotsIndexFile(), index.original) && !HasDocumentLock(path)) {
+                File.Delete(path);
+                removed = !File.Exists(path);
+            }
+        } finally {
+            // On failure restore all original metadata, including unknown and legacy fields.
+            if (removed) { index.records.RemoveAt(position); }
+            if (!SaveLockedSnapshotIndex(index)) { throw new IOException("Snapshot index changed"); }
+        }
+        return removed;
+    }
+
+    static bool DeleteLocalSnapshot(JsonValue displayed, string digest) {
+        long handle = 0;
+        try {
+            handle = LockSnapshotIndex();
+            if (handle == 0) { return false; }
+            SnapshotIndex? current = LoadSnapshotIndex();
+            if (current == null) { return false; }
+            for (int i = 0; i < current.records.Count; i = i + 1) {
+                JsonValue rec = current.records[i];
+                if (rec.Str("id", "") != displayed.Str("id", "")) { continue; }
+                if (rec.ToJson() != displayed.ToJson()) { return false; }
+                return RemoveIndexedSnapshot(current, i, digest);
+            }
+            return false;
+        } catch (Exception) { return false; }
+        finally { if (handle != 0) { File.Unlock(handle); } }
     }
 
     static bool CreateLocalSnapshot(string labelText) {
         if (canvas == null) { return false; }
-        string dir = SnapshotsDirectory();
-        if (dir == "") { return false; }
+        long handle = 0;
         try {
-            if (!Directory.Exists(dir)) {
-                Directory.CreateDirectoryRecursive(dir);
-            }
+            handle = LockSnapshotIndex();
+            if (handle == 0) { return false; }
+            SnapshotIndex? index = LoadSnapshotIndex();
+            if (index == null) { return false; }
+            string dir = SnapshotsDirectory();
+            string documentKey = SnapshotDocumentKey();
             MindWorkbook wb = CloneWorkbookForSave(canvas.Workbook());
+            byte[] archive = XMindArchiveCodec.SaveToBytes(wb);
             long unixMs = DateTime.GetCurrentUnixMilliseconds();
-            string sid = Convert.ToString(unixMs) + "-" + Guid.New().Substring(0, 6);
+            string sid = Convert.ToString(unixMs) + "-" + Guid.New();
             string snapPath = Path.Combine(dir, sid + ".xmind");
-            XMindArchiveCodec.SaveFile(wb, snapPath);
-
             int totalTopics = 0;
             for (int i = 0; i < wb.sheets.Count; i = i + 1) {
                 if (wb.sheets[i] != null && wb.sheets[i].rootTopic != null) {
@@ -112,25 +240,56 @@ partial class ZanMindApp {
             string cleanLabel = (labelText != null && labelText.Trim().Length > 0)
                 ? labelText.Trim()
                 : DocumentDisplayName();
-            SnapshotRecord rec = new SnapshotRecord();
-            rec.id = sid;
-            rec.label = cleanLabel;
-            rec.timestamp = DateTime.Now().ToString();
-            rec.topicCount = totalTopics;
-            rec.filePath = snapPath;
+            JsonValue rec = JsonValue.NewObject();
+            rec.PutStr("id", sid);
+            rec.PutStr("label", cleanLabel);
+            rec.PutStr("timestamp", DateTime.Now().ToString());
+            rec.PutInt("topicCount", totalTopics);
+            rec.PutStr("filePath", snapPath);
+            rec.PutStr("documentKey", documentKey);
+            rec.PutStr("documentName", DocumentDisplayName());
+            string digest = Convert.ToHexString(Sha256.Hash(archive));
+            rec.PutStr("archiveSha256", digest);
+            rec.PutStr("zanMindPendingCreation", digest);
+            index.records.Insert(0, rec);
 
-            List<SnapshotRecord> all = LoadSnapshotIndex();
-            all.Insert(0, rec);
-            while (all.Count > 20) {
-                SnapshotRecord old = all[all.Count - 1];
-                all.RemoveAt(all.Count - 1);
-                try { if (File.Exists(old.filePath)) { File.Delete(old.filePath); } } catch (Exception) { }
+            // Reserve the metadata first. Even if the process exits just after
+            // publishing the archive, its history entry is already durable.
+            if (File.Exists(snapPath) || !SaveLockedSnapshotIndex(index)) { return false; }
+            try { MindFile.WriteNewBytes(snapPath, archive); }
+            catch (Exception) {
+                if (!File.Exists(snapPath)) {
+                    index.records.RemoveAt(0);
+                    SaveLockedSnapshotIndex(index);
+                }
+                return false;
             }
-            SaveSnapshotIndex(all);
+            // Finalize before expiring any previous copy. If this write fails,
+            // the durable reservation still identifies the published archive.
+            rec.Remove("zanMindPendingCreation");
+            if (!SaveLockedSnapshotIndex(index)) { return false; }
+
+            // Expire only available copies of this book after a durable save.
+            // A locked old copy stays visible and is retried next time.
+            int kept = 1;
+            bool cleanupFailed = false;
+            for (int i = 1; i < index.records.Count; i = i + 1) {
+                JsonValue old = index.records[i];
+                if (old.Str("documentKey", "") != documentKey || !old.Has("archiveSha256")) { continue; }
+                string oldPath = Path.Combine(dir, old.Str("id", "") + ".xmind");
+                if (!File.Exists(oldPath)) { continue; }
+                kept = kept + 1;
+                if (kept > 20) {
+                    try {
+                        if (!RemoveIndexedSnapshot(index, i, old.Str("archiveSha256", ""))) { cleanupFailed = true; continue; }
+                    } catch (Exception) { cleanupFailed = true; break; }
+                    i = i - 1;
+                }
+            }
+            if (cleanupFailed) { ShowToast("warning", MindI18n.T("snap.cleanup_failed")); }
             return true;
-        } catch (Exception) {
-            return false;
-        }
+        } catch (Exception) { return false; }
+        finally { if (handle != 0) { File.Unlock(handle); } }
     }
 
     public void OnOpenSnapshots() {
@@ -150,13 +309,18 @@ partial class ZanMindApp {
         Flex createRow = Flex.Row();
         createRow.ClassName = "row gap-small";
         Input noteIn = new Input(MindI18n.T("snap.note_ph"));
-        noteIn.InlineStyle("flex:1");
+        noteIn.ControlId = "SnapshotNote";
+        noteIn.InlineStyle("flex:1;min-width:0");
         Button takeBtn = new Button(MindI18n.T("snap.take"));
+        takeBtn.ControlId = "SnapshotTake";
+        takeBtn.InlineStyle("flex-shrink:0");
         takeBtn.ClassName = "primary small";
         createRow.Add(noteIn);
         createRow.Add(takeBtn);
         root.Add(createRow);
 
+        MindPages pages = new MindPages("Snapshot", 8);
+        root.Add(pages.row);
         Flex listBox = Flex.Column();
         listBox.ClassName = "column gap-small";
         root.Add(listBox);
@@ -171,54 +335,86 @@ partial class ZanMindApp {
             rowBtns.Clear();
             listBox.RemoveAll();
 
-            List<SnapshotRecord> snaps = LoadSnapshotIndex();
+            SnapshotIndex? index = LoadSnapshotIndex();
+            if (index == null) {
+                pages.Update(0);
+                Label problem = new Label(MindI18n.T("snap.index_failed"));
+                problem.IsWrap = true;
+                listBox.Add(problem);
+                app.RequestRedraw();
+                return;
+            }
+            string dir = SnapshotsDirectory();
+            List<JsonValue> snaps = new List<JsonValue>();
+            for (int i = 0; i < index.records.Count; i = i + 1) {
+                JsonValue item = index.records[i];
+                if (File.Exists(Path.Combine(dir, item.Str("id", "") + ".xmind"))) { snaps.Add(item); }
+            }
+            pages.Update(snaps.Count);
             if (snaps.Count == 0) {
-                Label emptyLbl = new Label(MindI18n.T("snap.empty"));
+                Label emptyLbl = new Label(MindI18n.T(index.records.Count == 0 ? "snap.empty" : "snap.failed"));
                 emptyLbl.ClassName = "text-secondary";
                 listBox.Add(emptyLbl);
             } else {
-                int maxShow = snaps.Count < 8 ? snaps.Count : 8;
-                for (int i = 0; i < maxShow; i = i + 1) {
-                    SnapshotRecord rec = snaps[i];
-                    string recPath = rec.filePath;
-                    string recLabel = rec.label;
-                    string recId = rec.id;
+                for (int i = pages.start; i < pages.end; i = i + 1) {
+                    JsonValue rec = snaps[i];
+                    string recId = rec.Str("id", "");
+                    string recPath = Path.Combine(dir, recId + ".xmind");
+                    string expectedDigest = SnapshotDigestForDisplay(rec, recPath);
+                    string recLabel = rec.Str("label", "");
+                    string book = rec.Str("documentName", "");
+                    if (book != "" && book != recLabel) { recLabel = book + " · " + recLabel; }
+                    recLabel = recLabel.Replace("\r", " ").Replace("\n", " ");
 
                     Flex row = Flex.Row();
                     row.ClassName = "row gap-small";
 
-                    Label info = new Label(rec.label + " · " + Convert.ToString(rec.topicCount) + " · " + rec.timestamp);
-                    info.InlineStyle("flex:1");
+                    Label info = new Label(FileCaption(recLabel, 176));
+                    info.ControlId = "SnapshotTitle" + Convert.ToString(i);
+                    info.Tip = recLabel;
+                    info.InlineStyle("flex:1;min-width:0");
                     row.Add(info);
+                    string detail = Convert.ToString(rec.Int("topicCount", 0)) + " · " + rec.Str("timestamp", "").Replace("\r", " ").Replace("\n", " ");
+                    Label meta = new Label(FileCaption(detail, 180));
+                    meta.ControlId = "SnapshotMeta" + Convert.ToString(i);
+                    meta.Tip = detail;
+                    meta.ClassName = "text-secondary";
+                    meta.InlineStyle("flex-shrink:0");
+                    row.Add(meta);
 
                     Button restoreBtn = new Button(MindI18n.T("snap.restore"));
+                    restoreBtn.ControlId = "SnapshotRestore" + Convert.ToString(i);
+                    restoreBtn.InlineStyle("flex-shrink:0");
                     restoreBtn.ClassName = "primary small";
                     restoreBtn.Click.Add(() => {
                         try {
                             MindWorkbook loaded = XMindArchiveCodec.LoadFile(recPath);
                             if (loaded != null) {
+                                if (loaded.diskSha256 != expectedDigest) {
+                                    ShowToast("error", MindI18n.T("snap.changed"));
+                                    return;
+                                }
                                 dialog.Hide();
-                                string keepPath = currentFilePath;
-                                LoadWorkbookOnUi(loaded, keepPath, false);
-                                canvas.SetDirty(true);
-                                SetStatusMessage(MindI18n.TFmt("snap.restored", recLabel));
-                                RefreshWindowTitle();
-                                RefreshStatusBar();
+                                // Snapshots are shared by all workbooks. Restore into an untitled copy.
+                                ConfirmDocumentChange(MindI18n.T("snap.restore"), () => {
+                                    LoadWorkbookOnUi(loaded, "", false);
+                                    canvas.SetDirty(true);
+                                    SetStatusMessage(MindI18n.TFmt("snap.restored", recLabel));
+                                    RefreshWindowTitle();
+                                    RefreshStatusBar();
+                                });
                             }
-                        } catch (Exception) { }
+                        } catch (Exception) { ShowToast("error", MindI18n.T("snap.failed")); }
                     });
 
                     Button delBtn = new Button(MindI18n.T("dlg.delete"));
+                    delBtn.ControlId = "SnapshotDelete" + Convert.ToString(i);
+                    delBtn.InlineStyle("flex-shrink:0");
                     delBtn.ClassName = "secondary small";
                     delBtn.Click.Add(() => {
-                        List<SnapshotRecord> curList = LoadSnapshotIndex();
-                        for (int k = curList.Count - 1; k >= 0; k = k - 1) {
-                            if (curList[k].id == recId) {
-                                try { if (File.Exists(curList[k].filePath)) { File.Delete(curList[k].filePath); } } catch (Exception) { }
-                                curList.RemoveAt(k);
-                            }
+                        if (!DeleteLocalSnapshot(rec, expectedDigest)) {
+                            ShowToast("error", MindI18n.T("snap.failed"));
                         }
-                        SaveSnapshotIndex(curList);
                         rebuild();
                     });
 
@@ -232,14 +428,16 @@ partial class ZanMindApp {
             app.RequestRedraw();
         };
 
+        pages.Bind(rebuild);
         takeBtn.Click.Add(() => {
             string lbl = noteIn.GetText().Trim();
             if (CreateLocalSnapshot(lbl)) {
+                pages.start = 0;
                 noteIn.SetText("");
                 SetStatusMessage(MindI18n.TFmt("snap.saved", lbl.Length > 0 ? lbl : DocumentDisplayName()));
                 RefreshStatusBar();
                 rebuild();
-            }
+            } else { ShowToast("error", MindI18n.T("snap.failed")); rebuild(); }
         });
 
         Button closeBtn = new Button(MindI18n.T("dlg.close"));
@@ -248,6 +446,7 @@ partial class ZanMindApp {
         dialog.Actions(new List<Control> { closeBtn });
         dialog.Close.Add(() => {
             app.Post(() => {
+                pages.Unbind();
                 takeBtn.Click.Clear();
                 closeBtn.Click.Clear();
                 for (int i = 0; i < rowBtns.Count; i = i + 1) { rowBtns[i].Click.Clear(); }

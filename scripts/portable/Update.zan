@@ -1,0 +1,92 @@
+using System;
+using System.IO;
+using System.Text;
+using Zan.AppUpdate;
+
+// Separate executable, shipped only in portable builds with a pinned publisher.
+// The update cannot replace this tool, its trust anchor or arbitrary user files.
+class PortableUpdate {
+    static bool VersionOk(string value) {
+        if (value == null || value.Length < 5 || value.Length > 20) { return false; }
+        int dots = 0;
+        int digits = 0;
+        for (int i = 0; i < value.Length; i = i + 1) {
+            if (value[i] == 46) {
+                if (digits == 0) { return false; }
+                dots = dots + 1;
+                digits = 0;
+            } else {
+                if (value[i] < 48 || value[i] > 57 || digits >= 6) { return false; }
+                if (digits == 1 && value[i - 1] == 48) { return false; }
+                digits = digits + 1;
+            }
+        }
+        return dots == 2 && digits > 0;
+    }
+
+    static bool Accept(UpdateManifest m) {
+        if (m == null || m.appName != "org.zan.zanmind.windows-x64.portable.stable"
+            || !VersionOk(m.version) || m.files.Count != 4
+            || !AppUpdater.VerifyManifestSignature(m, null)) { return false; }
+        // Version is published last, and bound to the signed version number.
+        return m.files[0].path == "ZanMind.exe" && m.files[0].size > 0
+            && m.files[1].path == "README.md" && m.files[2].path == "PRIVACY.md"
+            && m.files[3].path == "portable.version"
+            && m.files[3].sha256 == AppUpdater.HashBytes(Encoding.UTF8.GetBytes(m.version));
+    }
+
+    static int Apply(string root, string source) {
+        if (!AppUpdater.SafeDestination(root, "portable.version")
+            || !AppUpdater.SafeDestination(root, "portable.lock")
+            || !File.Exists(root + "/portable.version") || !File.Exists(root + "/ZanMind.exe")) { return 3; }
+        if (!AppUpdater.SafeDestination(source, "manifest.json")
+            || !AppUpdater.SafeDestination(source, "release.zip")) { return 4; }
+        AppUpdater.SetTrustedSigner(PortableTrust.Modulus, "010001");
+        UpdateManifest m = UpdateManifest.LoadFromFile(source + "/manifest.json");
+        if (m == null || !Accept(m)) { return 4; }
+        // Serialize version selection with publication, across updater processes.
+        long handle = File.TryLock(root + "/portable.lock");
+        if (handle == 0) { return 5; }
+        try {
+            string marker = root + "/portable.version";
+            if (File.GetSize64(marker) > 20) { return 3; }
+            string current = File.ReadAllText(marker);
+            if (!VersionOk(current) || AppUpdater.HasNewVersion(current, PortableTrust.Floor)) { return 3; }
+            string zip = source + "/release.zip";
+            if (current == m.version && File.Exists(root + "/_appupdate/phase")) {
+                // The marker can be visible before commit or after commit but before
+                // cleanup. Reinstalling over an already committed build destroys the
+                // only known-good backup. Resolve the phase first and re-read it.
+                if (!AppUpdater.RecoverPendingPackage(zip, m, root)) { return 7; }
+                if (!File.Exists(marker) || File.GetSize64(marker) > 20) { return 3; }
+                current = File.ReadAllText(marker);
+                if (!VersionOk(current) || AppUpdater.HasNewVersion(current, PortableTrust.Floor)) { return 3; }
+            } else if (!AppUpdater.HasNewVersion(current, m.version)) { return 6; }
+            if (current != m.version) {
+                if (!AppUpdater.HasNewVersion(current, m.version)) { return 6; }
+                if (!AppUpdater.ApplyPackage(zip, m, root, true, null)) { return 7; }
+            }
+            if (!TamperDetector.Check(root, m, null).isClean) { return 8; }
+            Console.WriteLine("ZanMind " + m.version + " installed and verified.");
+            return 0;
+        } finally { File.Unlock(handle); }
+    }
+
+    static int Main(string[] args) {
+        if (args == null || args.Count != 2 || args[0] != "--apply" || args[1].Length == 0) {
+            Console.WriteLine("Save your work and close ZanMind. Usage: ZanMindUpdate.exe --apply <update-directory>");
+            return 2;
+        }
+        int result = 9;
+        try {
+            string root = Path.GetDirectoryName(Path.GetFullPath(Environment.ProcessPath));
+            result = Apply(root, Path.GetFullPath(args[1]));
+        } catch (Exception ex) { result = 9; }
+        if (result == 3) { Console.WriteLine("Expected a valid portable ZanMind installation."); }
+        if (result == 4) { Console.WriteLine("Update origin, product or manifest rejected."); }
+        if (result == 5) { Console.WriteLine("Update busy or installation not writable."); }
+        if (result == 6) { Console.WriteLine("A newer release is required."); }
+        if (result >= 7) { Console.WriteLine("Update not confirmed. Close ZanMind, keep the original update files and retry."); }
+        return result;
+    }
+}

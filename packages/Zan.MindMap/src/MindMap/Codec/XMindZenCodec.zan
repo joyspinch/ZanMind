@@ -1,6 +1,6 @@
 using System;
 using System.IO;
-using System.Json;
+using Zan.Json;
 using System.Text;
 using MindMap.Models;
 
@@ -152,7 +152,7 @@ public class XMindZenCodec {
             || k == "controlPoints" || k == "style";
     }
 
-    private static void MergeObjectRawExtra(JsonValue target, JsonValue rawExtra) {
+    private static void MergeObjectRawExtra(JsonValue target, JsonValue? rawExtra) {
         if (rawExtra == null || !rawExtra.IsObject()) { return; }
         if (rawExtra.keys == null || rawExtra.vals == null) { return; }
         int n = rawExtra.keys.Count;
@@ -165,11 +165,77 @@ public class XMindZenCodec {
         }
     }
 
-    private static JsonValue ExtractUnknownKeys(JsonValue src, int kindTag) {
+    // Keep only unmodelled parts of containers. In particular, never copy the
+    // attached subtree into rawExtra or it could reappear after a deletion.
+    private static JsonValue? NestedExtras(string key, JsonValue value, int kindTag) {
+        // These containers are merged against live values on write. rawExtra is
+        // deep-cloned by both sheet history and branch copies.
+        if (kindTag == 1 && key == "markers" && value.IsArray()) { return value.Clone(); }
+        if (kindTag == 5 && key == "controlPoints" && (value.IsArray() || value.IsObject())) {
+            return value.Clone();
+        }
+        if (!value.IsObject()) { return null; }
+        if (key == "children") {
+            JsonValue? groups = null;
+            for (int i = 0; i < value.Count(); i = i + 1) {
+                string group = value.KeyAt(i);
+                if (group == "attached" || group == "detached" || group == "summary" || group == "callout") { continue; }
+                JsonValue children = groups ?? JsonValue.NewObject();
+                groups = children;
+                children.Put(group, value.ValAt(i).Clone());
+            }
+            return groups;
+        }
+        if (key != "image" && key != "notes" && key != "position" && key != "style") { return null; }
+        JsonValue extra = value.Clone();
+        if (key == "image") {
+            extra.Remove("width");
+            extra.Remove("height");
+            // Keep src for matching extensions to the same image on write.
+            if (extra.Count() == 1 && extra.Has("src")) { return null; }
+        } else if (key == "position") {
+            extra.Remove("x");
+            extra.Remove("y");
+        } else if (key == "notes") {
+            for (int i = extra.Count() - 1; i >= 0; i = i - 1) {
+                string name = extra.KeyAt(i);
+                if (name != "plain" && name != "realHTML" && name != "html") { continue; }
+                JsonValue part = extra.ValAt(i);
+                part.Remove("content");
+                if (part.Count() == 0) { extra.Remove(name); }
+            }
+        } else if (kindTag == 1) {
+            // Topic style properties already round-trip through MindStyle.rawProps.
+            extra.Remove("id");
+            extra.Remove("properties");
+        } else {
+            JsonValue props = extra.Get("properties");
+            if (props != null && props.IsObject()) {
+                props.Remove("line-color");
+                if (kindTag == 3) {
+                    props.Remove("svg:fill");
+                    props.Remove("border-line-color");
+                    props.Remove("shape-class");
+                } else {
+                    props.Remove("line-pattern");
+                }
+                if (props.Count() == 0) { extra.Remove("properties"); }
+            }
+        }
+        return extra.Count() > 0 ? extra : null;
+    }
+
+    // The caller owns the merged output object, so edits never mutate rawExtra.
+    private static JsonValue ObjectField(JsonValue obj, string name) {
+        JsonValue field = obj.Get(name);
+        return field != null && field.IsObject() ? field : JsonValue.NewObject();
+    }
+
+    private static JsonValue? ExtractUnknownKeys(JsonValue src, int kindTag) {
         if (src == null || !src.IsObject() || src.keys == null || src.vals == null) {
             return null;
         }
-        JsonValue extra = null;
+        JsonValue? extra = null;
         int n = src.keys.Count;
         for (int i = 0; i < n; i = i + 1) {
             string k = src.keys[i];
@@ -182,10 +248,12 @@ public class XMindZenCodec {
             else if (kindTag == 3) { known = XMindZenCodec.IsKnownBoundaryKey(k); }
             else if (kindTag == 4) { known = XMindZenCodec.IsKnownSummaryKey(k); }
             else if (kindTag == 5) { known = XMindZenCodec.IsKnownRelationshipKey(k); }
-            if (!known) {
-                if (extra == null) { extra = JsonValue.NewObject(); }
-                if (!extra.Has(k)) {
-                    extra.Put(k, v.Clone());
+            JsonValue? retained = known ? XMindZenCodec.NestedExtras(k, v, kindTag) : v.Clone();
+            if (retained != null) {
+                JsonValue fields = extra ?? JsonValue.NewObject();
+                extra = fields;
+                if (!fields.Has(k)) {
+                    fields.Put(k, retained);
                 }
             }
         }
@@ -195,39 +263,34 @@ public class XMindZenCodec {
     public static MindWorkbook ParseContentJson(string jsonText) {
         MindWorkbook wb = new MindWorkbook();
         wb.sourceFormat = "xmind-zen";
-        if (jsonText == null || jsonText.Length == 0) { return wb; }
+        if (jsonText == null || jsonText.Length == 0) { throw new IOException("Empty content.json"); }
         string clean = File.StripBom(jsonText).Trim();
-        if (clean.Length == 0) { return wb; }
+        if (clean.Length == 0) { throw new IOException("Empty content.json"); }
 
         JsonValue root = JsonValue.Parse(clean);
-        if (root == null) { return wb; }
-
         if (root.IsArray()) {
             int n = root.Count();
             for (int i = 0; i < n; i = i + 1) {
-                JsonValue sheetVal = root.At(i);
-                if (sheetVal != null && sheetVal.IsObject()) {
-                    wb.sheets.Add(XMindZenCodec.ParseSheet(sheetVal));
-                }
+                wb.sheets.Add(XMindZenCodec.ParseSheet(root.At(i)));
             }
         } else if (root.IsObject()) {
             wb.sheets.Add(XMindZenCodec.ParseSheet(root));
         }
 
+        if (wb.sheets.Count == 0) { throw new IOException("No sheets in content.json"); }
         wb.activeSheetIndex = 0;
         return wb;
     }
 
     public static MindSheet ParseSheet(JsonValue obj) {
+        JsonValue rt = obj != null ? obj.Get("rootTopic") : null;
+        if (rt == null || !rt.IsObject()) { throw new IOException("Missing rootTopic in content.json"); }
         string id = obj.Str("id", "");
         if (id.Length == 0) { id = MindIdGen.Next(); }
         string title = obj.Str("title", "画布 1");
         MindSheet sheet = new MindSheet(id, title, "中心主题");
 
-        JsonValue rt = obj.Get("rootTopic");
-        if (rt != null && rt.IsObject()) {
-            sheet.rootTopic = XMindZenCodec.ParseTopicDepth(rt, 0);
-        }
+        sheet.rootTopic = XMindZenCodec.ParseTopicDepth(rt, 0);
 
         JsonValue rels = obj.Get("relationships");
         if (rels != null && rels.IsArray()) {
@@ -313,13 +376,8 @@ public class XMindZenCodec {
             int mn = markersVal.Count();
             for (int i = 0; i < mn; i = i + 1) {
                 JsonValue mv = markersVal.At(i);
-                if (mv != null && mv.IsObject()) {
-                    string mid = mv.Str("markerId", "");
-                    if (mid.Length > 0) { topic.markers.Add(mid); }
-                } else if (mv != null && mv.IsString()) {
-                    string mid = mv.AsString("");
-                    if (mid.Length > 0) { topic.markers.Add(mid); }
-                }
+                string mid = XMindZenCodec.MarkerId(mv);
+                if (mid.Length > 0) { topic.markers.Add(mid); }
             }
         }
 
@@ -378,9 +436,15 @@ public class XMindZenCodec {
 
                 JsonValue calloutVal = childrenVal.Get("callout");
                 if (calloutVal != null && calloutVal.IsArray() && calloutVal.Count() > 0) {
-                    JsonValue c0 = calloutVal.At(0);
-                    if (c0 != null && c0.IsObject()) {
-                        topic.callout = XMindZenCodec.ParseTopicDepth(c0, depth + 1);
+                    for (int i = 0; i < calloutVal.Count(); i = i + 1) {
+                        JsonValue item = calloutVal.At(i);
+                        if (item == null || !item.IsObject()) { continue; }
+                        MindTopic child = XMindZenCodec.ParseTopicDepth(item, depth + 1);
+                        if (topic.callout == null) { topic.callout = child; }
+                        else {
+                            if (topic.additionalCallouts == null) { topic.additionalCallouts = new List<MindTopic>(); }
+                            topic.additionalCallouts.Add(child);
+                        }
                     }
                 } else if (calloutVal != null && calloutVal.IsObject()) {
                     topic.callout = XMindZenCodec.ParseTopicDepth(calloutVal, depth + 1);
@@ -576,11 +640,15 @@ public class XMindZenCodec {
     }
 
     public static string SerializeContentJson(MindWorkbook wb) {
+        if (wb == null || wb.sheets == null || wb.sheets.Count == 0) {
+            throw new IOException("Cannot save a workbook without sheets");
+        }
         JsonValue arr = JsonValue.NewArray();
-        if (wb != null && wb.sheets != null) {
-            for (int i = 0; i < wb.sheets.Count; i = i + 1) {
-                arr.Append(XMindZenCodec.SerializeSheet(wb.sheets[i]));
+        for (int i = 0; i < wb.sheets.Count; i = i + 1) {
+            if (wb.sheets[i] == null || wb.sheets[i].rootTopic == null) {
+                throw new IOException("Cannot save a sheet without a root topic");
             }
+            arr.Append(XMindZenCodec.SerializeSheet(wb.sheets[i]));
         }
         return arr.ToJson();
     }
@@ -605,8 +673,9 @@ public class XMindZenCodec {
             obj.Set("relationships", rArr);
         }
 
-        if (sheet.rawTheme != null) {
-            obj.Set("theme", sheet.rawTheme.Clone());
+        JsonValue? savedTheme = sheet.rawTheme;
+        if (savedTheme != null) {
+            obj.Set("theme", savedTheme.Clone());
         } else if (sheet.themeId != null && sheet.themeId.Length > 0) {
             MindTheme t = sheet.ResolveTheme();
             JsonValue thObj = JsonValue.NewObject();
@@ -621,6 +690,51 @@ public class XMindZenCodec {
         }
 
         return obj;
+    }
+
+    private static string MarkerId(JsonValue item) {
+        if (item == null) { return ""; }
+        if (item.IsObject()) { return item.Str("markerId", ""); }
+        return item.IsString() ? item.AsString("") : "";
+    }
+
+    private static void WriteMarkers(JsonValue obj, List<string> markers) {
+        JsonValue raw = obj.Get("markers");
+        int n = raw != null && raw.IsArray() ? raw.Count() : 0;
+        int count = markers != null ? markers.Count : 0;
+        if (n == 0 && count == 0) { return; }
+        // Match by ID and occurrence, never by the edited list index. Keep
+        // unrecognised objects in their original slots among the live markers.
+        Dict<string, List<JsonValue>> byId = new Dict<string, List<JsonValue>>();
+        for (int i = n - 1; i >= 0; i = i - 1) {
+            JsonValue item = raw.At(i);
+            string id = XMindZenCodec.MarkerId(item);
+            if (id == "") { continue; }
+            if (!byId.ContainsKey(id)) { byId[id] = new List<JsonValue>(); }
+            byId[id].Add(item);
+        }
+        JsonValue result = JsonValue.NewArray();
+        int next = 0;
+        for (int i = 0; i < n || next < count; i = i + 1) {
+            if (i < n && XMindZenCodec.MarkerId(raw.At(i)) == "") {
+                result.Append(raw.At(i));
+                continue;
+            }
+            if (next >= count) { continue; }
+            string id = markers[next];
+            next = next + 1;
+            List<JsonValue> matches;
+            if (byId.TryGetValue(id, out matches) && matches.Count > 0) {
+                result.Append(matches[matches.Count - 1]);
+                matches.RemoveAt(matches.Count - 1);
+            } else {
+                JsonValue item = JsonValue.NewObject();
+                item.PutStr("markerId", id);
+                result.Append(item);
+            }
+        }
+        if (result.Count() > 0) { obj.Set("markers", result); }
+        else { obj.Remove("markers"); }
     }
 
     public static JsonValue SerializeTopic(MindTopic topic) {
@@ -643,7 +757,7 @@ public class XMindZenCodec {
         }
 
         if (topic.hasCustomPos) {
-            JsonValue pos = JsonValue.NewObject();
+            JsonValue pos = XMindZenCodec.ObjectField(obj, "position");
             pos.PutDouble("x", topic.posX);
             pos.PutDouble("y", topic.posY);
             obj.Set("position", pos);
@@ -651,19 +765,24 @@ public class XMindZenCodec {
 
         bool hasPlainNote = topic.note != null && topic.note.Length > 0;
         bool hasHtmlNote = topic.noteHtml != null && topic.noteHtml.Length > 0;
-        if (hasPlainNote || hasHtmlNote) {
-            JsonValue notesObj = JsonValue.NewObject();
+        if (hasPlainNote || hasHtmlNote || obj.Has("notes")) {
+            JsonValue notesObj = XMindZenCodec.ObjectField(obj, "notes");
             if (hasPlainNote) {
-                JsonValue plainObj = JsonValue.NewObject();
-                plainObj.PutStr("content", topic.note);
-                notesObj.Put("plain", plainObj);
-            }
+                JsonValue plainObj = XMindZenCodec.ObjectField(notesObj, "plain");
+                plainObj.Set("content", JsonValue.NewStr(topic.note));
+                notesObj.Set("plain", plainObj);
+            } else { notesObj.Remove("plain"); }
             if (hasHtmlNote) {
-                JsonValue htmlObj = JsonValue.NewObject();
-                htmlObj.PutStr("content", topic.noteHtml);
-                notesObj.Put("realHTML", htmlObj);
+                string htmlKey = notesObj.Has("html") && !notesObj.Has("realHTML") ? "html" : "realHTML";
+                JsonValue htmlObj = XMindZenCodec.ObjectField(notesObj, htmlKey);
+                htmlObj.Set("content", JsonValue.NewStr(topic.noteHtml));
+                notesObj.Set(htmlKey, htmlObj);
+            } else {
+                notesObj.Remove("html");
+                notesObj.Remove("realHTML");
             }
-            obj.Set("notes", notesObj);
+            if (notesObj.Count() > 0) { obj.Set("notes", notesObj); }
+            else { obj.Remove("notes"); }
         }
 
         if (topic.href != null && topic.href.Length > 0) {
@@ -678,34 +797,30 @@ public class XMindZenCodec {
             obj.Set("labels", lArr);
         }
 
-        if (topic.markers != null && topic.markers.Count > 0) {
-            JsonValue mArr = JsonValue.NewArray();
-            for (int i = 0; i < topic.markers.Count; i = i + 1) {
-                JsonValue mo = JsonValue.NewObject();
-                mo.PutStr("markerId", topic.markers[i]);
-                mArr.Append(mo);
-            }
-            obj.Set("markers", mArr);
-        }
+        XMindZenCodec.WriteMarkers(obj, topic.markers);
 
-        if (topic.image != null && topic.image.src != null && topic.image.src.Length > 0) {
-            JsonValue imObj = JsonValue.NewObject();
-            imObj.PutStr("src", topic.image.src);
-            if (topic.image.width > 0) { imObj.PutInt("width", (long)topic.image.width); }
-            if (topic.image.height > 0) { imObj.PutInt("height", (long)topic.image.height); }
+        MindImageRef? picture = topic.image;
+        if (picture != null && picture.src != null && picture.src.Length > 0) {
+            JsonValue imObj = XMindZenCodec.ObjectField(obj, "image");
+            if (imObj.Str("src", "") != picture.src) { imObj = JsonValue.NewObject(); }
+            imObj.Set("src", JsonValue.NewStr(picture.src));
+            if (picture.width > 0) { imObj.PutInt("width", (long)picture.width); }
+            if (picture.height > 0) { imObj.PutInt("height", (long)picture.height); }
             obj.Set("image", imObj);
-        }
+        } else { obj.Remove("image"); }
 
         if (topic.style != null && (!topic.style.IsEmpty() || (topic.style.styleId != null && topic.style.styleId.Length > 0))) {
-            obj.Set("style", XMindZenCodec.SerializeStyle(topic.style));
+            JsonValue style = XMindZenCodec.SerializeStyle(topic.style);
+            XMindZenCodec.MergeObjectRawExtra(style, obj.Get("style"));
+            obj.Set("style", style);
         }
 
         bool hasAttached = topic.children != null && topic.children.Count > 0;
         bool hasDetached = topic.detachedChildren != null && topic.detachedChildren.Count > 0;
         bool hasSummaryTopics = topic.summaryTopics != null && topic.summaryTopics.Count > 0;
-        bool hasCallout = topic.callout != null;
+        bool hasCallout = topic.callout != null || (topic.additionalCallouts != null && topic.additionalCallouts.Count > 0);
         if (hasAttached || hasDetached || hasSummaryTopics || hasCallout) {
-            JsonValue chObj = JsonValue.NewObject();
+            JsonValue chObj = XMindZenCodec.ObjectField(obj, "children");
             if (hasAttached) {
                 chObj.Put("attached", XMindZenCodec.SerializeTopicList(topic.children));
             }
@@ -717,7 +832,13 @@ public class XMindZenCodec {
             }
             if (hasCallout) {
                 JsonValue cArr = JsonValue.NewArray();
-                cArr.Append(XMindZenCodec.SerializeTopic(topic.callout));
+                MindTopic? bubble = topic.callout;
+                if (bubble != null) { cArr.Append(XMindZenCodec.SerializeTopic(bubble)); }
+                if (topic.additionalCallouts != null) {
+                    foreach (MindTopic item in topic.additionalCallouts) {
+                        cArr.Append(XMindZenCodec.SerializeTopic(item));
+                    }
+                }
                 chObj.Put("callout", cArr);
             }
             obj.Set("children", chObj);
@@ -824,8 +945,8 @@ public class XMindZenCodec {
         bool hasBorder = b.borderColor != null && b.borderColor.Length > 0;
         bool hasShape = b.shapeClass != null && b.shapeClass.Length > 0 && b.shapeClass != "org.xmind.boundaryShape.roundedRect";
         if (hasFill || hasBorder || hasShape) {
-            JsonValue stObj = JsonValue.NewObject();
-            JsonValue props = JsonValue.NewObject();
+            JsonValue stObj = XMindZenCodec.ObjectField(obj, "style");
+            JsonValue props = XMindZenCodec.ObjectField(stObj, "properties");
             if (hasFill) { props.Set("svg:fill", JsonValue.NewStr(b.fillColor)); }
             if (hasBorder) { props.Set("line-color", JsonValue.NewStr(b.borderColor)); }
             if (b.shapeClass != null && b.shapeClass.Length > 0) {
@@ -853,6 +974,27 @@ public class XMindZenCodec {
         return obj;
     }
 
+    private static JsonValue ControlPoint(JsonValue points, int index) {
+        if (!points.IsArray()) { return points.Get(Convert.ToString(index)); }
+        return index < points.Count() ? points.At(index) : null;
+    }
+
+    private static void WriteControlPoint(JsonValue points, int index, double x, double y, bool fresh) {
+        string key = Convert.ToString(index);
+        JsonValue point = XMindZenCodec.ControlPoint(points, index);
+        if (point == null || !point.IsObject()) {
+            if (!fresh && x == 0.0 && y == 0.0) { return; }
+            point = JsonValue.NewObject();
+            if (points.IsArray()) {
+                while (points.Count() <= index) { points.Append(JsonValue.NewNull()); }
+                points.SetAt(index, point);
+            } else { points.Set(key, point); }
+            fresh = true;
+        }
+        if (fresh || point.Has("x") || x != 0.0) { point.Set("x", JsonValue.NewDouble(x)); }
+        if (fresh || point.Has("y") || y != 0.0) { point.Set("y", JsonValue.NewDouble(y)); }
+    }
+
     private static JsonValue SerializeRelationship(MindRelationship rel) {
         JsonValue obj = JsonValue.NewObject();
         XMindZenCodec.MergeObjectRawExtra(obj, rel.rawExtra);
@@ -865,23 +1007,25 @@ public class XMindZenCodec {
             obj.Set("title", JsonValue.NewStr(rel.title));
         }
 
+        JsonValue cps = obj.Get("controlPoints");
         if (rel.hasControlPoints) {
-            JsonValue cps = JsonValue.NewObject();
-            JsonValue cp0 = JsonValue.NewObject();
-            cp0.PutDouble("x", rel.ctrl1Dx);
-            cp0.PutDouble("y", rel.ctrl1Dy);
-            JsonValue cp1 = JsonValue.NewObject();
-            cp1.PutDouble("x", rel.ctrl2Dx);
-            cp1.PutDouble("y", rel.ctrl2Dy);
-            cps.Put("0", cp0);
-            cps.Put("1", cp1);
-            obj.Set("controlPoints", cps);
+            bool fresh = cps == null;
+            if (fresh) { cps = JsonValue.NewObject(); }
+            XMindZenCodec.WriteControlPoint(cps, 0, rel.ctrl1Dx, rel.ctrl1Dy, fresh);
+            XMindZenCodec.WriteControlPoint(cps, 1, rel.ctrl2Dx, rel.ctrl2Dy, fresh);
+            if (fresh) { obj.Set("controlPoints", cps); }
+        } else if (cps != null) {
+            JsonValue first = XMindZenCodec.ControlPoint(cps, 0);
+            JsonValue second = XMindZenCodec.ControlPoint(cps, 1);
+            if ((first != null && first.IsObject()) || (second != null && second.IsObject())) {
+                obj.Remove("controlPoints");
+            }
         }
 
         bool hasLineColor = rel.lineColor != null && rel.lineColor.Length > 0;
         if (hasLineColor || !rel.dashed) {
-            JsonValue stObj = JsonValue.NewObject();
-            JsonValue props = JsonValue.NewObject();
+            JsonValue stObj = XMindZenCodec.ObjectField(obj, "style");
+            JsonValue props = XMindZenCodec.ObjectField(stObj, "properties");
             if (hasLineColor) {
                 props.Set("line-color", JsonValue.NewStr(rel.lineColor));
             }
@@ -894,9 +1038,10 @@ public class XMindZenCodec {
     }
 
     public static string BuildMetadataJson(MindWorkbook wb) {
-        JsonValue meta = null;
-        if (wb != null && wb.metadataJson != null && wb.metadataJson.IsObject()) {
-            meta = wb.metadataJson.Clone();
+        JsonValue meta;
+        JsonValue? saved = wb != null ? wb.metadataJson : null;
+        if (saved != null && saved.IsObject()) {
+            meta = saved.Clone();
         } else {
             meta = JsonValue.NewObject();
         }
@@ -922,10 +1067,26 @@ public class XMindZenCodec {
 
     public static string BuildManifestJson(MindWorkbook wb) {
         JsonValue root = JsonValue.NewObject();
+        JsonValue previous = JsonValue.NewObject();
+        if (wb != null) {
+            byte[]? raw = wb.GetResource("manifest.json");
+            if (raw != null) {
+                root = JsonValue.Parse(File.StripBom(Encoding.GetString(raw)));
+                if (!root.IsObject()) { throw new IOException("Invalid manifest.json"); }
+                JsonValue files = root.Get("file-entries");
+                if (files != null) {
+                    if (!files.IsObject()) { throw new IOException("Invalid manifest file-entries"); }
+                    for (int i = 0; i < files.Count(); i = i + 1) {
+                        string name = XMindArchiveCodec.NormalizeEntryName(files.KeyAt(i));
+                        previous.Set(name, files.ValAt(i));
+                    }
+                }
+            }
+        }
+        // Only carry descriptors for files that are actually written.
         JsonValue fileEntries = JsonValue.NewObject();
-
-        fileEntries.Set("content.json", JsonValue.NewObject());
-        fileEntries.Set("metadata.json", JsonValue.NewObject());
+        XMindZenCodec.AddManifestEntry(fileEntries, previous, "content.json");
+        XMindZenCodec.AddManifestEntry(fileEntries, previous, "metadata.json");
 
         if (wb != null && wb.resourceOrder != null) {
             for (int i = 0; i < wb.resourceOrder.Count; i = i + 1) {
@@ -934,11 +1095,16 @@ public class XMindZenCodec {
                 if (entryPath == "content.json" || entryPath == "metadata.json" || entryPath == "manifest.json") {
                     continue;
                 }
-                fileEntries.Set(entryPath, JsonValue.NewObject());
+                XMindZenCodec.AddManifestEntry(fileEntries, previous, entryPath);
             }
         }
 
         root.Set("file-entries", fileEntries);
         return root.ToJson();
+    }
+
+    private static void AddManifestEntry(JsonValue files, JsonValue previous, string name) {
+        JsonValue descriptor = previous.Get(name);
+        files.Set(name, descriptor != null ? descriptor : JsonValue.NewObject());
     }
 }

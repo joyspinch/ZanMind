@@ -1,0 +1,43 @@
+{
+  "windows_exe": "ae87072b4a3ec0185ec3cda62b188e1c0305f991411ad44ad23258f819da0c58",
+  "linux_elf": "c04aff77c24cdfda052ae15abcf6d7d3db77552a538200c5ba14f76f59a1c288",
+  "sdk_zip": "c1973c90d84ac6fd2cf9015351e78cfd555c6660ce7f37243cccbb5effffdeb2",
+  "manifest": "bfa38dca598ae01f7eb1e050a0b8df750f3ac99e0167c0cfaa9364f53f11aaef",
+  "compiler": "4dc2b50417815cbdc98c0efe0ce86787432207c9245118f4a0f91b5978cdc3ce",
+  "packages": {
+    "ZanMind-0.1.0-windows-x64-c79baf85fdf2.msi": "c79baf85fdf2a8efaa4d5182f71ef8cdf8760cd6ed643822c08ea0217b4f2ca3",
+    "ZanMind-0.1.0-windows-portable-b0ca3a31c39e.zip": "b0ca3a31c39eb578a4f99b5db9a6bac2ca4d9614dbf193c4332f7db70f939013",
+    "ZanMind-0.1.0-linux-x64-488073f1b755.deb": "488073f1b755ba09d85eb421d9fd2620a4e66deccfb51aabe8f70ec234c62590"
+  },
+  "scope": "Historical session only. Observer attached after launch.",
+  "formal_acceptance": false,
+  "release_authorized": false,
+  "long_interaction": "soak48-ae87072b4a3e",
+  "long_idle": "portable-idle-tm9l9qie",
+  "long_exits": "build/txn14/txn13-exits.jsonl",
+  "pinned_exe": "build/test_artifacts/txn13-pinned/ZanMind.exe",
+  "observer_header_sha256": "c0b272eb7ab6988b4bfd3187f089eb5e131b76311c883763eb9bec3536a86445",
+  "project_differences_at_checkpoint": [
+    "packages/Zan.MindMap/src/MindMap/Codec/MindFile.zan",
+    "packages/Zan.MindMap/src/MindMap/MindI18n.zan",
+    "qa/save_identity.py",
+    "qa/snapshot_transaction.py",
+    "scripts/release_windows.ps1",
+    "scripts/test_ai.py",
+    "src/ZanMindApp.zan",
+    "tests/test_release_policy.py",
+    "tests/test_save_conflict.py"
+  ],
+  "receipt_sha256": {
+    "build/release-0.1.0-ae87072b4a3e-a3dec1/release.json": "aad57bb0d08dd120ff1e880e6c9de13e60bd5279ddacb9b416867de79f828e02",
+    "docs/evidence/TXN13.json": "2bbd4dbec9c4a4e0a56c79f68773c8be2be5c93f16ce16e96742cb923d180add",
+    "docs/evidence/TXN14.json": "8b2c4c650fa46ca47b532ae9148ee6f2718d3d15a3263019b806fed6347666f2",
+    "build/txn13-verified.json": "ddbf2ba9b1ba1ae48d4ac37f5986c283813ad9f816795223bf68c26f9951de5c",
+    "build/txn14/txn13-current.json": "731b5f37cd1299b301ff8f09e17984dc604d60428daa27543f0119cff8a614b6",
+    "qa/long_session.py": "5a3bcd086a5c8224ac101192fa8d7c76baa1df69dc4798c7bd79d9b81820f206",
+    "qa/verify_delivery.py": "b614b376163346ed1840e2519abda8090cca72a42b38c05b7917dfc16cb2c803",
+    "build/txn16b/history.py": "ee2407bdb2889a97a4974d4a779e4af0c982e63f4eb895c302f1b1c124d0b97a",
+    "build/txn16b/history/verified.json": "ddbf2ba9b1ba1ae48d4ac37f5986c283813ad9f816795223bf68c26f9951de5c",
+    "build/txn16b/history/long-initial.json": "731b5f37cd1299b301ff8f09e17984dc604d60428daa27543f0119cff8a614b6"
+  }
+}

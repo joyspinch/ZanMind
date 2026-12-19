@@ -9,6 +9,10 @@ public class MindHistoryEntry {
     public int sheetIndex;
     public MindSheet sheetSnapshot;
     public string selectedTopicId;
+    // A sheet insertion alternates between removing and restoring that sheet by ID.
+    public bool removeCreated;
+    public bool restoreCreated;
+    public string previousSheetId;
 
     public MindHistoryEntry(string label, int sheetIndex, MindSheet sheetSnapshot, string selectedTopicId) {
         this.label = label != null ? label : "";
@@ -41,12 +45,23 @@ public class MindHistory {
         MindSheet active = wb.ActiveSheet();
         MindSheet snap = active.CloneDeep();
         MindHistoryEntry entry = new MindHistoryEntry(label, wb.activeSheetIndex, snap, selectedTopicId);
+        this.PushEntry(entry);
+    }
+
+    private void PushEntry(MindHistoryEntry entry) {
         this.undoStack.Add(entry);
         this.redoStack.Clear();
         int cap = this.maxDepth > 0 ? this.maxDepth : 100;
         while (this.undoStack.Count > cap) {
             this.undoStack.RemoveAt(0);
         }
+    }
+
+    public void RecordNewSheet(MindWorkbook wb, MindSheet added, string selectedId, string label) {
+        MindHistoryEntry entry = new MindHistoryEntry(label, wb.sheets.Count, added.CloneDeep(), selectedId);
+        entry.removeCreated = true;
+        entry.previousSheetId = wb.ActiveSheet().id;
+        this.PushEntry(entry);
     }
 
     public bool CanUndo() {
@@ -75,48 +90,89 @@ public class MindHistory {
         return this.redoStack[this.redoStack.Count - 1].label;
     }
 
+    // 表的下标会随插入、删除发生变化。下标仅作快速路径，恢复前须核对表 ID。
+    private static int ResolveSheet(MindWorkbook wb, MindHistoryEntry entry) {
+        string id = entry.sheetSnapshot.id;
+        int index = entry.sheetIndex;
+        if (index >= 0 && index < wb.sheets.Count && wb.sheets[index].id == id) { return index; }
+        for (int i = 0; i < wb.sheets.Count; i = i + 1) {
+            if (wb.sheets[i].id == id) { return i; }
+        }
+        return -1;
+    }
+
+    private static void RemoveEntries(List<MindHistoryEntry> stack, string sheetId) {
+        for (int i = stack.Count - 1; i >= 0; i = i - 1) {
+            if (stack[i].sheetSnapshot.id == sheetId) { stack.RemoveAt(i); }
+        }
+    }
+
+    public void ForgetSheet(string sheetId) {
+        MindHistory.RemoveEntries(this.undoStack, sheetId);
+        MindHistory.RemoveEntries(this.redoStack, sheetId);
+    }
+
+    private static string Restore(MindWorkbook wb, string selectedId,
+        List<MindHistoryEntry> source, List<MindHistoryEntry> destination) {
+        string selection = selectedId != null ? selectedId : "";
+        while (wb != null && source.Count > 0) {
+            int last = source.Count - 1;
+            MindHistoryEntry entry = source[last];
+            int index = MindHistory.ResolveSheet(wb, entry);
+            if (entry.restoreCreated) {
+                source.RemoveAt(last);
+                if (index >= 0) { continue; }
+                entry.restoreCreated = false;
+                entry.removeCreated = true;
+                int at = entry.sheetIndex < wb.sheets.Count ? entry.sheetIndex : wb.sheets.Count;
+                wb.sheets.Insert(at, entry.sheetSnapshot.CloneDeep());
+                wb.activeSheetIndex = at;
+                wb.dirty = true;
+                destination.Add(entry);
+                return wb.ActiveSheet().rootTopic.id;
+            }
+            if (index < 0) {
+                source.RemoveAt(last);
+                continue;
+            }
+            if (entry.removeCreated) {
+                source.RemoveAt(last);
+                if (wb.sheets.Count <= 1) { continue; }
+                entry.sheetSnapshot = wb.sheets[index].CloneDeep();
+                entry.sheetIndex = index;
+                entry.removeCreated = false;
+                entry.restoreCreated = true;
+                MindEditorOps.RemoveSheet(wb, index);
+                destination.Add(entry);
+                for (int i = 0; i < wb.sheets.Count; i = i + 1) {
+                    if (wb.sheets[i].id == entry.previousSheetId) {
+                        wb.activeSheetIndex = i;
+                        return entry.selectedTopicId;
+                    }
+                }
+                return wb.ActiveSheet().rootTopic.id;
+            }
+            MindSheet current = wb.sheets[index];
+            if (index != wb.activeSheetIndex) {
+                selection = current.rootTopic != null ? current.rootTopic.id : "";
+            }
+            // 外部可能还持有当前表的引用。反向历史必须隔离，出栈的私有快照可直接移交。
+            destination.Add(new MindHistoryEntry(entry.label, index, current.CloneDeep(), selection));
+            source.RemoveAt(last);
+            wb.activeSheetIndex = index;
+            wb.sheets[index] = entry.sheetSnapshot;
+            wb.dirty = true;
+            return entry.selectedTopicId;
+        }
+        return selection;
+    }
+
     public string Undo(MindWorkbook wb, string currentSelectedId) {
-        if (wb == null || this.undoStack.Count == 0) {
-            return currentSelectedId != null ? currentSelectedId : "";
-        }
-        int lastIdx = this.undoStack.Count - 1;
-        MindHistoryEntry entry = this.undoStack[lastIdx];
-        this.undoStack.RemoveAt(lastIdx);
-
-        if (entry.sheetIndex >= 0 && entry.sheetIndex < wb.sheets.Count) {
-            wb.activeSheetIndex = entry.sheetIndex;
-        }
-        MindSheet cur = wb.ActiveSheet();
-        string curSel = currentSelectedId != null ? currentSelectedId : "";
-        this.redoStack.Add(new MindHistoryEntry(entry.label, wb.activeSheetIndex, cur.CloneDeep(), curSel));
-
-        if (entry.sheetSnapshot != null) {
-            wb.sheets[wb.activeSheetIndex] = entry.sheetSnapshot.CloneDeep();
-        }
-        wb.dirty = true;
-        return entry.selectedTopicId;
+        return MindHistory.Restore(wb, currentSelectedId, this.undoStack, this.redoStack);
     }
 
     public string Redo(MindWorkbook wb, string currentSelectedId) {
-        if (wb == null || this.redoStack.Count == 0) {
-            return currentSelectedId != null ? currentSelectedId : "";
-        }
-        int lastIdx = this.redoStack.Count - 1;
-        MindHistoryEntry entry = this.redoStack[lastIdx];
-        this.redoStack.RemoveAt(lastIdx);
-
-        if (entry.sheetIndex >= 0 && entry.sheetIndex < wb.sheets.Count) {
-            wb.activeSheetIndex = entry.sheetIndex;
-        }
-        MindSheet cur = wb.ActiveSheet();
-        string curSel = currentSelectedId != null ? currentSelectedId : "";
-        this.undoStack.Add(new MindHistoryEntry(entry.label, wb.activeSheetIndex, cur.CloneDeep(), curSel));
-
-        if (entry.sheetSnapshot != null) {
-            wb.sheets[wb.activeSheetIndex] = entry.sheetSnapshot.CloneDeep();
-        }
-        wb.dirty = true;
-        return entry.selectedTopicId;
+        return MindHistory.Restore(wb, currentSelectedId, this.redoStack, this.undoStack);
     }
 
     public void Clear() {
@@ -127,7 +183,7 @@ public class MindHistory {
 
 // 商业级高阶编辑操作集（自动记录撤销历史、维护边界/概要/联系线一致性并置 dirty）
 public partial class MindEditorOps {
-    internal static void Record(MindWorkbook wb, MindHistory history, string selectedTopicId, string label) {
+    internal static void Record(MindWorkbook wb, MindHistory? history, string selectedTopicId, string label) {
         if (history != null) {
             history.PushUndo(wb, selectedTopicId, label);
         }
@@ -210,8 +266,9 @@ public partial class MindEditorOps {
         for (int i = 0; i < node.summaryTopics.Count; i = i + 1) {
             MindEditorOps.CollectSubtreeIds(node.summaryTopics[i], ids);
         }
-        if (node.callout != null) {
-            MindEditorOps.CollectSubtreeIds(node.callout, ids);
+        MindTopic? bubble = node.callout;
+        if (bubble != null) {
+            MindEditorOps.CollectSubtreeIds(bubble, ids);
         }
     }
 
@@ -225,10 +282,10 @@ public partial class MindEditorOps {
         }
     }
 
-    public static string AddChildTopic(MindWorkbook wb, MindHistory history, string parentId, string title) {
+    public static string AddChildTopic(MindWorkbook wb, MindHistory? history, string parentId, string title) {
         if (wb == null) { return ""; }
         MindSheet sheet = wb.ActiveSheet();
-        MindTopic parent = (parentId != null && parentId.Length > 0) ? sheet.FindTopic(parentId) : sheet.rootTopic;
+        MindTopic? parent = (parentId != null && parentId.Length > 0) ? sheet.FindTopic(parentId) : sheet.rootTopic;
         if (parent == null) { return ""; }
 
         MindEditorOps.Record(wb, history, parent.id, "添加子主题");
@@ -239,9 +296,9 @@ public partial class MindEditorOps {
         return child.id;
     }
 
-    public static bool InsertBranch(MindWorkbook wb, MindHistory history, string parentId, MindTopic branch) {
+    public static bool InsertBranch(MindWorkbook wb, MindHistory? history, string parentId, MindTopic branch) {
         if (wb == null || branch == null || parentId == null || parentId.Length == 0) { return false; }
-        MindTopic parent = wb.ActiveSheet().FindTopic(parentId);
+        MindTopic? parent = wb.ActiveSheet().FindTopic(parentId);
         if (parent == null) { return false; }
 
         MindTopic copy = branch.CloneDeep(true);
@@ -252,7 +309,7 @@ public partial class MindEditorOps {
         return true;
     }
 
-    public static string AddSiblingTopic(MindWorkbook wb, MindHistory history, string topicId, string title) {
+    public static string AddSiblingTopic(MindWorkbook wb, MindHistory? history, string topicId, string title) {
         if (wb == null) { return ""; }
         MindSheet sheet = wb.ActiveSheet();
         if (sheet.rootTopic == null) { return ""; }
@@ -266,7 +323,7 @@ public partial class MindEditorOps {
             return child.id;
         }
 
-        MindTopic parent = sheet.FindParent(topicId);
+        MindTopic? parent = sheet.FindParent(topicId);
         if (parent == null) { return ""; }
         int idx = parent.IndexOfChild(topicId);
         if (idx < 0) { return ""; }
@@ -280,12 +337,12 @@ public partial class MindEditorOps {
         return sib.id;
     }
 
-    public static string InsertParentTopic(MindWorkbook wb, MindHistory history, string topicId, string title) {
+    public static string InsertParentTopic(MindWorkbook wb, MindHistory? history, string topicId, string title) {
         if (wb == null) { return ""; }
         MindSheet sheet = wb.ActiveSheet();
         if (sheet.rootTopic == null || topicId == null || topicId == sheet.rootTopic.id) { return ""; }
 
-        MindTopic oldParent = sheet.FindParent(topicId);
+        MindTopic? oldParent = sheet.FindParent(topicId);
         if (oldParent == null) { return ""; }
         int idx = oldParent.IndexOfChild(topicId);
         if (idx < 0) { return ""; }
@@ -301,10 +358,10 @@ public partial class MindEditorOps {
         return newParent.id;
     }
 
-    public static bool RenameTopic(MindWorkbook wb, MindHistory history, string topicId, string newTitle) {
+    public static bool RenameTopic(MindWorkbook wb, MindHistory? history, string topicId, string newTitle) {
         if (wb == null) { return false; }
         MindSheet sheet = wb.ActiveSheet();
-        MindTopic topic = sheet.FindTopic(topicId);
+        MindTopic? topic = sheet.FindTopic(topicId);
         if (topic == null) { return false; }
 
         string t = newTitle != null ? newTitle : "";
@@ -316,10 +373,10 @@ public partial class MindEditorOps {
         return true;
     }
 
-    public static bool SetTopicNote(MindWorkbook wb, MindHistory history, string topicId, string note) {
+    public static bool SetTopicNote(MindWorkbook wb, MindHistory? history, string topicId, string note) {
         if (wb == null) { return false; }
         MindSheet sheet = wb.ActiveSheet();
-        MindTopic topic = sheet.FindTopic(topicId);
+        MindTopic? topic = sheet.FindTopic(topicId);
         if (topic == null) { return false; }
 
         string n = note != null ? note : "";
@@ -331,10 +388,10 @@ public partial class MindEditorOps {
         return true;
     }
 
-    public static bool SetTopicHref(MindWorkbook wb, MindHistory history, string topicId, string href) {
+    public static bool SetTopicHref(MindWorkbook wb, MindHistory? history, string topicId, string href) {
         if (wb == null) { return false; }
         MindSheet sheet = wb.ActiveSheet();
-        MindTopic topic = sheet.FindTopic(topicId);
+        MindTopic? topic = sheet.FindTopic(topicId);
         if (topic == null) { return false; }
 
         string h = href != null ? href : "";
@@ -346,11 +403,11 @@ public partial class MindEditorOps {
         return true;
     }
 
-    public static bool ToggleFold(MindWorkbook wb, MindHistory history, string topicId) {
+    public static bool ToggleFold(MindWorkbook wb, MindHistory? history, string topicId) {
         if (wb == null) { return false; }
         MindSheet sheet = wb.ActiveSheet();
-        if (sheet.rootTopic == null || topicId == sheet.rootTopic.id) { return false; }
-        MindTopic topic = sheet.FindTopic(topicId);
+        if (sheet == null || sheet.rootTopic == null) { return false; }
+        MindTopic? topic = sheet.FindTopic(topicId);
         if (topic == null) { return false; }
         if (topic.children.Count == 0 && !topic.folded) { return false; }
 
@@ -360,7 +417,7 @@ public partial class MindEditorOps {
         return true;
     }
 
-    public static string DeleteTopic(MindWorkbook wb, MindHistory history, string topicId) {
+    public static string DeleteTopic(MindWorkbook wb, MindHistory? history, string topicId) {
         if (wb == null) { return ""; }
         MindSheet sheet = wb.ActiveSheet();
         if (sheet.rootTopic == null) { return ""; }
@@ -368,7 +425,7 @@ public partial class MindEditorOps {
             return sheet.rootTopic.id;
         }
 
-        MindTopic parent = sheet.FindParent(topicId);
+        MindTopic? parent = sheet.FindParent(topicId);
         if (parent == null) { return ""; }
 
         int idx = parent.IndexOfChild(topicId);
@@ -422,21 +479,21 @@ public partial class MindEditorOps {
         return "";
     }
 
-    public static bool MoveTopic(MindWorkbook wb, MindHistory history, string sourceId, string targetParentId, int insertIndex) {
+    public static bool MoveTopic(MindWorkbook wb, MindHistory? history, string sourceId, string targetParentId, int insertIndex) {
         if (wb == null) { return false; }
         MindSheet sheet = wb.ActiveSheet();
         if (sheet.rootTopic == null) { return false; }
         if (sourceId == null || targetParentId == null || sourceId == sheet.rootTopic.id) { return false; }
         if (sourceId == targetParentId) { return false; }
 
-        MindTopic src = sheet.FindTopic(sourceId);
-        MindTopic dst = sheet.FindTopic(targetParentId);
+        MindTopic? src = sheet.FindTopic(sourceId);
+        MindTopic? dst = sheet.FindTopic(targetParentId);
         if (src == null || dst == null) { return false; }
 
         // 环路保护：禁止把节点移动到自身或其任意后代下
         if (src.ContainsDescendant(targetParentId)) { return false; }
 
-        MindTopic srcParent = sheet.FindParent(sourceId);
+        MindTopic? srcParent = sheet.FindParent(sourceId);
         if (srcParent == null) { return false; }
         int oldIdx = srcParent.IndexOfChild(sourceId);
         if (oldIdx < 0) { return false; }
@@ -468,12 +525,12 @@ public partial class MindEditorOps {
         return true;
     }
 
-    public static bool ReorderTopic(MindWorkbook wb, MindHistory history, string topicId, int delta) {
+    public static bool ReorderTopic(MindWorkbook wb, MindHistory? history, string topicId, int delta) {
         if (wb == null || delta == 0) { return false; }
         MindSheet sheet = wb.ActiveSheet();
         if (sheet.rootTopic == null || topicId == sheet.rootTopic.id) { return false; }
 
-        MindTopic parent = sheet.FindParent(topicId);
+        MindTopic? parent = sheet.FindParent(topicId);
         if (parent == null) { return false; }
         int idx = parent.IndexOfChild(topicId);
         if (idx < 0) { return false; }
@@ -491,10 +548,10 @@ public partial class MindEditorOps {
         return true;
     }
 
-    public static bool SetTopicStyleColors(MindWorkbook wb, MindHistory history, string topicId, string fillHex, string textHex, string borderHex) {
+    public static bool SetTopicStyleColors(MindWorkbook wb, MindHistory? history, string topicId, string? fillHex, string? textHex, string? borderHex) {
         if (wb == null) { return false; }
         MindSheet sheet = wb.ActiveSheet();
-        MindTopic topic = sheet.FindTopic(topicId);
+        MindTopic? topic = sheet.FindTopic(topicId);
         if (topic == null) { return false; }
 
         MindEditorOps.Record(wb, history, topicId, "设置主题配色");
@@ -506,30 +563,27 @@ public partial class MindEditorOps {
         return true;
     }
 
-    public static bool SetTopicsBold(MindWorkbook wb, MindHistory history, string selectedId, List<string> ids, bool bold) {
+    public static bool SetTopicsBold(MindWorkbook wb, MindHistory? history, string selectedId, List<string> ids, bool bold) {
         if (wb == null || ids == null) { return false; }
         MindSheet sheet = wb.ActiveSheet();
-        List<MindTopic> changes = new List<MindTopic>();
-        for (int i = 0; i < ids.Count; i = i + 1) {
-            MindTopic topic = sheet.FindTopic(ids[i]);
-            if (topic == null) { return false; }
-            if ((topic.style != null && topic.style.fontBold) != bold) { changes.Add(topic); }
-        }
-        if (changes.Count == 0) { return false; }
-        MindEditorOps.Record(wb, history, selectedId, "批量修改粗体");
-        for (int i = 0; i < changes.Count; i = i + 1) {
-            MindTopic topic = changes[i];
+        List<MindTopic> targets = sheet.FindTopics(ids, true);
+        bool changed = false;
+        for (int i = 0; i < targets.Count; i = i + 1) {
+            MindTopic topic = targets[i];
+            if ((topic.style != null && topic.style.fontBold) == bold) { continue; }
+            if (!changed) { MindEditorOps.Record(wb, history, selectedId, "批量修改粗体"); }
+            changed = true;
             if (topic.style == null) { topic.style = new MindStyle(); }
             topic.style.fontBold = bold;
         }
-        wb.dirty = true;
-        return true;
+        if (changed) { wb.dirty = true; }
+        return changed;
     }
 
-    public static bool SetTopicShape(MindWorkbook wb, MindHistory history, string topicId, MindNodeShape shape) {
+    public static bool SetTopicShape(MindWorkbook wb, MindHistory? history, string topicId, MindNodeShape shape) {
         if (wb == null) { return false; }
         MindSheet sheet = wb.ActiveSheet();
-        MindTopic topic = sheet.FindTopic(topicId);
+        MindTopic? topic = sheet.FindTopic(topicId);
         if (topic == null) { return false; }
         if (topic.style != null && topic.style.shape == shape) { return false; }
 
@@ -540,10 +594,10 @@ public partial class MindEditorOps {
         return true;
     }
 
-    public static bool ToggleMarker(MindWorkbook wb, MindHistory history, string topicId, string markerId) {
+    public static bool ToggleMarker(MindWorkbook wb, MindHistory? history, string topicId, string markerId) {
         if (wb == null || markerId == null || markerId.Length == 0) { return false; }
         MindSheet sheet = wb.ActiveSheet();
-        MindTopic topic = sheet.FindTopic(topicId);
+        MindTopic? topic = sheet.FindTopic(topicId);
         if (topic == null) { return false; }
 
         MindEditorOps.Record(wb, history, topicId, "切换标记");
@@ -563,10 +617,10 @@ public partial class MindEditorOps {
         return true;
     }
 
-    public static bool AddLabel(MindWorkbook wb, MindHistory history, string topicId, string label) {
+    public static bool AddLabel(MindWorkbook wb, MindHistory? history, string topicId, string label) {
         if (wb == null || label == null || label.Length == 0) { return false; }
         MindSheet sheet = wb.ActiveSheet();
-        MindTopic topic = sheet.FindTopic(topicId);
+        MindTopic? topic = sheet.FindTopic(topicId);
         if (topic == null) { return false; }
         if (topic.labels.Contains(label)) { return false; }
 
@@ -576,10 +630,10 @@ public partial class MindEditorOps {
         return true;
     }
 
-    public static bool RemoveLabel(MindWorkbook wb, MindHistory history, string topicId, string label) {
+    public static bool RemoveLabel(MindWorkbook wb, MindHistory? history, string topicId, string label) {
         if (wb == null || label == null || label.Length == 0) { return false; }
         MindSheet sheet = wb.ActiveSheet();
-        MindTopic topic = sheet.FindTopic(topicId);
+        MindTopic? topic = sheet.FindTopic(topicId);
         if (topic == null) { return false; }
 
         int idx = -1;
@@ -597,7 +651,7 @@ public partial class MindEditorOps {
         return true;
     }
 
-    public static string AddBoundaryForTopic(MindWorkbook wb, MindHistory history, string topicId, string title) {
+    public static string AddBoundaryForTopic(MindWorkbook wb, MindHistory? history, string topicId, string title) {
         if (wb == null) { return ""; }
         MindSheet sheet = wb.ActiveSheet();
         if (sheet.rootTopic == null) { return ""; }
@@ -616,7 +670,7 @@ public partial class MindEditorOps {
             return bnd.id;
         }
 
-        MindTopic parent = sheet.FindParent(topicId);
+        MindTopic? parent = sheet.FindParent(topicId);
         if (parent == null) { return ""; }
         int idx = parent.IndexOfChild(topicId);
         if (idx < 0) { return ""; }
@@ -632,7 +686,7 @@ public partial class MindEditorOps {
         return b.id;
     }
 
-    public static string AddSummaryForTopic(MindWorkbook wb, MindHistory history, string topicId, string title) {
+    public static string AddSummaryForTopic(MindWorkbook wb, MindHistory? history, string topicId, string title) {
         if (wb == null) { return ""; }
         MindSheet sheet = wb.ActiveSheet();
         if (sheet.rootTopic == null) { return ""; }
@@ -654,7 +708,7 @@ public partial class MindEditorOps {
             return sm.id;
         }
 
-        MindTopic parent = sheet.FindParent(topicId);
+        MindTopic? parent = sheet.FindParent(topicId);
         if (parent == null) { return ""; }
         int idx = parent.IndexOfChild(topicId);
         if (idx < 0) { return ""; }
@@ -673,16 +727,16 @@ public partial class MindEditorOps {
         return s.id;
     }
 
-    public static bool EditBranchAnnotation(MindWorkbook wb, MindHistory history, string ownerId,
-        string id, bool summary, string title) {
+    public static bool EditBranchAnnotation(MindWorkbook wb, MindHistory? history, string ownerId,
+        string id, bool summary, string? title) {
         if (wb == null || id == null || id.Length == 0) { return false; }
-        MindTopic owner = wb.ActiveSheet().FindTopic(ownerId);
+        MindTopic? owner = wb.ActiveSheet().FindTopic(ownerId);
         if (owner == null) { return false; }
         if (summary) {
             for (int i = 0; i < owner.summaries.Count; i = i + 1) {
                 MindSummary item = owner.summaries[i];
                 if (item.id != id) { continue; }
-                MindTopic linked = null;
+                MindTopic? linked = null;
                 for (int j = 0; j < owner.summaryTopics.Count; j = j + 1) {
                     if (owner.summaryTopics[j].id == item.topicId) { linked = owner.summaryTopics[j]; break; }
                 }
@@ -719,10 +773,10 @@ public partial class MindEditorOps {
         return false;
     }
 
-    public static bool SetBranchAnnotationRange(MindWorkbook wb, MindHistory history, string ownerId,
+    public static bool SetBranchAnnotationRange(MindWorkbook wb, MindHistory? history, string ownerId,
         string id, bool summary, List<string> topicIds) {
         if (wb == null || topicIds == null || topicIds.Count == 0) { return false; }
-        MindTopic owner = wb.ActiveSheet().FindTopic(ownerId);
+        MindTopic? owner = wb.ActiveSheet().FindTopic(ownerId);
         if (owner == null) { return false; }
 
         int start = owner.children.Count;
@@ -760,7 +814,7 @@ public partial class MindEditorOps {
         return false;
     }
 
-    public static string AddRelationship(MindWorkbook wb, MindHistory history, string end1Id, string end2Id, string title) {
+    public static string AddRelationship(MindWorkbook wb, MindHistory? history, string end1Id, string end2Id, string title) {
         if (wb == null || end1Id == null || end2Id == null) { return ""; }
         if (end1Id.Length == 0 || end2Id.Length == 0 || end1Id == end2Id) { return ""; }
 
@@ -779,7 +833,7 @@ public partial class MindEditorOps {
     }
 
     // A null title removes the relationship. An empty title keeps an unlabeled line.
-    public static bool EditRelationship(MindWorkbook wb, MindHistory history, string selectedId, string id, string title) {
+    public static bool EditRelationship(MindWorkbook wb, MindHistory? history, string selectedId, string id, string? title) {
         if (wb == null || id == null || id.Length == 0) { return false; }
         MindSheet sheet = wb.ActiveSheet();
         for (int i = 0; i < sheet.relationships.Count; i = i + 1) {
@@ -795,7 +849,7 @@ public partial class MindEditorOps {
         return false;
     }
 
-    public static bool SetSheetStructure(MindWorkbook wb, MindHistory history, MindStructure structure) {
+    public static bool SetSheetStructure(MindWorkbook wb, MindHistory? history, MindStructure structure) {
         if (wb == null) { return false; }
         MindSheet sheet = wb.ActiveSheet();
         if (sheet.rootTopic == null) { return false; }
@@ -807,7 +861,7 @@ public partial class MindEditorOps {
         return true;
     }
 
-    public static bool SetSheetTheme(MindWorkbook wb, MindHistory history, string themeId) {
+    public static bool SetSheetTheme(MindWorkbook wb, MindHistory? history, string themeId) {
         if (wb == null) { return false; }
         MindSheet sheet = wb.ActiveSheet();
         string tid = (themeId != null && themeId.Length > 0) ? themeId : "classic-light";
@@ -816,6 +870,16 @@ public partial class MindEditorOps {
         string sel = sheet.rootTopic != null ? sheet.rootTopic.id : "";
         MindEditorOps.Record(wb, history, sel, "切换导图主题");
         sheet.themeId = tid;
+        wb.dirty = true;
+        return true;
+    }
+
+    public static bool InsertSheet(MindWorkbook wb, MindHistory? history, string selectedId, MindSheet sheet, string label) {
+        if (wb == null || sheet == null || sheet.rootTopic == null) { return false; }
+        MindSheet added = sheet.CloneAsNew();
+        if (history != null) { history.RecordNewSheet(wb, added, selectedId, label); }
+        wb.sheets.Add(added);
+        wb.activeSheetIndex = wb.sheets.Count - 1;
         wb.dirty = true;
         return true;
     }
@@ -854,12 +918,12 @@ public partial class MindEditorOps {
         return true;
     }
 
-    public static string DuplicateSubtree(MindWorkbook wb, MindHistory history, string topicId) {
+    public static string DuplicateSubtree(MindWorkbook wb, MindHistory? history, string topicId) {
         if (wb == null) { return ""; }
         MindSheet sheet = wb.ActiveSheet();
         if (sheet.rootTopic == null || topicId == null || topicId == sheet.rootTopic.id) { return ""; }
 
-        MindTopic parent = sheet.FindParent(topicId);
+        MindTopic? parent = sheet.FindParent(topicId);
         if (parent == null) { return ""; }
         int idx = parent.IndexOfChild(topicId);
         if (idx < 0) { return ""; }

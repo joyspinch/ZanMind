@@ -1,4 +1,5 @@
 name = "Zan.Gui.MindMap"
+capabilities = ["Clipboard", "File", "Native", "Process"]
 version = "1.0.0"
 description = "Commercial-grade MindMap GUI widgets for Zan.Gui: anti-aliased Bezier MindCanvas with pan/zoom/minimap/IME inline editing/drag-drop/PNG export, MindInspector, MindOutlineView, and built-in commercial themes"
 author = "ZanMind"

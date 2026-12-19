@@ -1,8 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Threading;
-using Gui;
+using Zan.Gui;
 using MindMap;
 using MindMap.Models;
 using MindMap.Layout;
@@ -28,7 +27,7 @@ public partial class MindCanvas {
     private string BuildFocusBannerText() {
         if (this.focusedTopicId.Length == 0) { return ""; }
         MindSheet sheet = this.ActiveSheet();
-        MindTopic t = sheet != null ? sheet.FindTopic(this.focusedTopicId) : null;
+        MindTopic? t = sheet != null ? sheet.FindTopic(this.focusedTopicId) : null;
         if (t == null) { return ""; }
         return MindI18n.TFmt("app.focus_banner", t.title != null ? t.title : "");
     }
@@ -48,7 +47,7 @@ public partial class MindCanvas {
             return;
         }
         MindSheet sheet = this.ActiveSheet();
-        MindTopic sel = this.SelectedTopic();
+        MindTopic? sel = this.SelectedTopic();
         if (sheet == null || sel == null || (sheet.rootTopic != null && sel.id == sheet.rootTopic.id)) {
             return;
         }
@@ -146,9 +145,9 @@ public partial class MindCanvas {
 
     public void AdjustSelectedFontSize(int delta) {
         this.CommitEditIfActive();
-        MindTopic t = this.SelectedTopic();
+        MindTopic? t = this.SelectedTopic();
         if (t == null) { return; }
-        MindLayoutNode ln = this.layout != null ? this.layout.FindNode(t.id) : null;
+        MindLayoutNode? ln = this.layout != null ? this.layout.FindNode(t.id) : null;
         int cur = (t.style != null && t.style.fontSize > 0) ? t.style.fontSize : (ln != null ? ln.fontSize : 13);
         int next = cur + delta;
         if (next < 9) { next = 9; }
@@ -164,7 +163,7 @@ public partial class MindCanvas {
         if (selId.Length == 0) { return; }
         List<string> multi = this.SelectedTopicIds();
         if (multi.Count > 1) {
-            MindTopic t = this.SelectedTopic();
+            MindTopic? t = this.SelectedTopic();
             bool next = !(t != null && t.style != null && t.style.strikeThrough);
             if (MindEditorOps.BatchUpdateTopics(this.Workbook(), this.history, selId, multi, 0, 0, next ? 1 : 2, 0, -1, null, null, null, null)) {
                 this.AfterDocumentMutation(selId, false, MindI18n.T("dlg.batch_strike"));
@@ -193,7 +192,7 @@ public partial class MindCanvas {
 
     public void CopySelectedStyle() {
         this.CommitEditIfActive();
-        MindTopic t = this.SelectedTopic();
+        MindTopic? t = this.SelectedTopic();
         if (t == null) { return; }
         this.copiedStyle = t.style != null ? t.style.Clone() : new MindStyle();
         string msg = MindI18n.T("status.style_copied");
@@ -203,7 +202,8 @@ public partial class MindCanvas {
 
     public void PasteStyleToSelected() {
         this.CommitEditIfActive();
-        if (this.copiedStyle == null) {
+        MindStyle? copied = this.copiedStyle;
+        if (copied == null) {
             string warn = MindI18n.T("status.no_copied_style");
             this.SetStatus(warn);
             this.EmitFeedback("warning", warn);
@@ -211,7 +211,7 @@ public partial class MindCanvas {
         }
         List<string> ids = this.SelectedTopicIds();
         if (ids.Count == 0) { return; }
-        if (MindEditorOps.ApplyStyleToTopics(this.Workbook(), this.history, this.selectedTopicId, ids, this.copiedStyle)) {
+        if (MindEditorOps.ApplyStyleToTopics(this.Workbook(), this.history, this.selectedTopicId, ids, copied)) {
             string ok = MindI18n.T("status.style_pasted");
             this.AfterDocumentMutation(this.selectedTopicId, false, ok);
             this.EmitFeedback("success", ok);
@@ -219,7 +219,7 @@ public partial class MindCanvas {
     }
 
     public bool BatchUpdateTopics(List<string> ids, int boldMode, int italicMode, int strikeMode,
-        int fontSizeDelta, int shapeOverride, string fillColor, string textColor, string addLabel, string toggleMarker) {
+        int fontSizeDelta, int shapeOverride, string? fillColor, string? textColor, string? addLabel, string? toggleMarker) {
         if (this.IsEditing()) { return false; }
         if (!MindEditorOps.BatchUpdateTopics(this.Workbook(), this.history, this.selectedTopicId, ids,
             boldMode, italicMode, strikeMode, fontSizeDelta, shapeOverride, fillColor, textColor, addLabel, toggleMarker)) {
@@ -241,7 +241,9 @@ public partial class MindCanvas {
     public bool RenameActiveSheet(string newTitle) {
         MindWorkbook wb = this.Workbook();
         if (wb == null) { return false; }
-        if (!MindEditorOps.RenameSheet(wb, wb.activeSheetIndex, newTitle)) { return false; }
+        if (newTitle == null || newTitle.Length == 0 || wb.ActiveSheet().title == newTitle) { return false; }
+        this.history.PushUndo(wb, this.selectedTopicId, "重命名画布");
+        MindEditorOps.RenameSheet(wb, wb.activeSheetIndex, newTitle);
         this.dirty = true;
         this.DocumentChanged.Raise(this);
         this.RequestRedraw();
@@ -272,11 +274,11 @@ public partial class MindCanvas {
     // ==================== 角标点击（外链直开 / 内部双链跳转 / 备注弹窗） ====================
 
     public void OpenSelectedHref() {
-        MindTopic t = this.SelectedTopic();
+        MindTopic? t = this.SelectedTopic();
         if (t == null || t.href == null || t.href.Trim().Length == 0) { return; }
         string url = t.href.Trim();
         if (MindAnalytics.IsInternalTopicLink(url)) {
-            MindInternalLinkTarget target = MindAnalytics.ResolveInternalLink(this.Workbook(), url);
+            MindInternalLinkTarget? target = MindAnalytics.ResolveInternalLink(this.Workbook(), url);
             if (target == null || target.sheetIndex < 0) {
                 this.SetStatus(MindI18n.T("link.missing"));
                 return;
@@ -302,7 +304,7 @@ public partial class MindCanvas {
         }
         if (this.focusedTopicId.Length > 0 && this.focusedTopicId != topicId) {
             MindSheet sh = this.ActiveSheet();
-            MindTopic ft = sh != null ? sh.FindTopic(this.focusedTopicId) : null;
+            MindTopic? ft = sh != null ? sh.FindTopic(this.focusedTopicId) : null;
             if (ft == null || !ft.ContainsDescendant(topicId)) {
                 this.focusedTopicId = "";
                 this.RecomputeLayoutInternal();
@@ -329,8 +331,9 @@ public partial class MindCanvas {
         this.renderState.taskRollups = this.showRollupBadges ? MindAnalytics.ComputeTaskRollups(sheet) : null;
         this.renderState.metricRollups = this.showRollupBadges ? MindAnalytics.ComputeMetricRollups(sheet) : null;
 
-        if (this.spotlightCriteria != null && this.spotlightCriteria.IsActive()) {
-            MindSpotlightResult sp = MindAnalytics.ComputeSpotlight(sheet, this.spotlightCriteria);
+        MindFilterCriteria? criteria = this.spotlightCriteria;
+        if (criteria != null && criteria.IsActive()) {
+            MindSpotlightResult sp = MindAnalytics.ComputeSpotlight(sheet, criteria);
             this.renderState.spotlightActive = true;
             this.renderState.spotlightMatched = sp.matchedIds;
             this.renderState.spotlightVisible = sp.visibleIds;
@@ -345,7 +348,7 @@ public partial class MindCanvas {
 
     public bool IsSpotlightActive() { return this.renderState.spotlightActive; }
     public int SpotlightMatchCount() { return this.spotlightMatchCount; }
-    public MindFilterCriteria ActiveSpotlightCriteria() { return this.spotlightCriteria; }
+    public MindFilterCriteria? ActiveSpotlightCriteria() { return this.spotlightCriteria; }
 
     public int SetSpotlightFilter(MindFilterCriteria criteria) {
         if (criteria == null || !criteria.IsActive()) {
@@ -478,20 +481,7 @@ public partial class MindCanvas {
 
     internal void ShowZoomHud(string label) {
         this.renderState.zoomHudText = label != null ? label : "";
-        this.renderState.zoomHudUntilMs = Window.GetTickMs() + 900;
-        App hostApp = this.FindApp();
-        if (hostApp == null) { return; }
-        weak MindCanvas weakSelf = this;
-        Task.Run(() => {
-            Thread.Sleep(960);
-            hostApp.Post(() => {
-                MindCanvas c = weakSelf;
-                if (c != null && Window.GetTickMs() >= c.renderState.zoomHudUntilMs) {
-                    c.renderState.zoomHudText = "";
-                    c.RequestRedraw();
-                }
-            });
-        });
+        this.renderState.zoomHudUntilMs = Environment.TickCount64 + 900;
     }
 
     internal int HitQuickBarAction(int sx, int sy) {
@@ -533,7 +523,7 @@ public partial class MindCanvas {
 
     internal int HitTestNodeBadgeKind(MindLayoutNode node, double wx, double wy) {
         if (node == null || this.layout == null) { return 0; }
-        MindTopic topic = this.layout.FindTopic(node.topicId);
+        MindTopic? topic = this.layout.FindTopic(node.topicId);
         if (topic == null) { return 0; }
         bool hasNote = topic.note != null && topic.note.Length > 0;
         bool hasHref = topic.href != null && topic.href.Length > 0;
@@ -550,7 +540,7 @@ public partial class MindCanvas {
 
     private bool TryHandleNodeBadgeClick(MindLayoutNode node, double wx, double wy) {
         if (node == null || this.layout == null) { return false; }
-        MindTopic topic = this.layout.FindTopic(node.topicId);
+        MindTopic? topic = this.layout.FindTopic(node.topicId);
         if (topic == null) { return false; }
         bool hasNote = topic.note != null && topic.note.Length > 0;
         bool hasHref = topic.href != null && topic.href.Length > 0;
@@ -580,21 +570,21 @@ public partial class MindCanvas {
         if (this.layout == null) { return false; }
         double tol = 10.0 / (this.renderState.zoom > 0.2 ? this.renderState.zoom : 0.2);
 
-        MindLayoutRelationship rel = this.layout.HitTestRelationship(wx, wy, tol);
+        MindLayoutRelationship? rel = this.layout.HitTestRelationship(wx, wy, tol);
         if (rel != null) {
             this.renderState.selectedAnnotationKind = 1;
             this.renderState.selectedAnnotationId = rel.id;
             this.renderState.selectedAnnotationOwnerId = "";
             return true;
         }
-        MindLayoutSummary sm = this.layout.HitTestSummary(wx, wy);
+        MindLayoutSummary? sm = this.layout.HitTestSummary(wx, wy);
         if (sm != null) {
             this.renderState.selectedAnnotationKind = 3;
             this.renderState.selectedAnnotationId = sm.id;
             this.renderState.selectedAnnotationOwnerId = sm.ownerId;
             return true;
         }
-        MindLayoutBoundary bnd = this.layout.HitTestBoundary(wx, wy);
+        MindLayoutBoundary? bnd = this.layout.HitTestBoundary(wx, wy);
         if (bnd != null) {
             this.renderState.selectedAnnotationKind = 2;
             this.renderState.selectedAnnotationId = bnd.id;

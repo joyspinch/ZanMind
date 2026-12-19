@@ -1,0 +1,37 @@
+using System;
+using System.IO;
+using System.Threading;
+
+namespace MindMap.Codec;
+
+// Run only from a storage test controller in its disposable directory.
+class CreateStageBarrier {
+    private static bool Validate(string path) {
+        File.WriteAllText("flushed", "ready");
+        for (int i = 0; i < 1000; i = i + 1) {
+            if (File.Exists("resume")) { return !File.Exists("conflict"); }
+            Thread.Sleep(10);
+        }
+        throw new IOException("Missing test controller");
+    }
+
+    static int Main() {
+        if (!File.Exists("create-fixture")) { return 2; }
+        try {
+            int size = File.Exists("empty") ? 0 : 131073;
+            byte[] data = new byte[size];
+            for (int i = 0; i < size; i = i + 1) { data[i] = (byte)(i % 251); }
+            MindFile.WriteBytesChecked("新建.xmind", data,
+                (string path) => CreateStageBarrier.Validate(path), false);
+            return 0;
+        } catch (IOException ex) {
+            if (ex.Message == MindFile.SaveConflict) { return 5; }
+            if (ex.Message == MindFile.SaveBusy) { return 6; }
+            Console.WriteLine(ex.Message);
+            return 7;
+        } catch (Exception ex) {
+            Console.WriteLine(ex.Message);
+            return 8;
+        }
+    }
+}

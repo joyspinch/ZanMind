@@ -1,0 +1,256 @@
+using System;
+using System.IO;
+using System.Text;
+
+namespace MindMap.Codec;
+
+public class MindFile {
+    public const string SaveConflict = "目标文件已被修改或移除，请另存为";
+    public const string SaveBusy = "无法取得保存锁，请稍后重试或另存为";
+    public const string SaveProtected = "目标文件只读或是链接，请另存为";
+    public const string SavePermissions = "无法写入或保留文件权限，请另存为";
+    public const string SaveMetadata = "无法保留硬链接或文件附加信息，请另存为新文件";
+
+    // Keep the existing 48-byte budget for suggested names. Never split a UTF-8
+    // sequence or leave a trailing dot/space that Windows would strip.
+    public static string SuggestedStem(string raw) {
+        if (raw == null) { return "思维导图"; }
+        string s = raw.Replace("\r", " ").Replace("\n", " ").Trim();
+        s = s.Replace("/", "_").Replace("\\", "_").Replace(":", "_");
+        s = s.Replace("*", "_").Replace("?", "_").Replace("\"", "_");
+        s = s.Replace("<", "_").Replace(">", "_").Replace("|", "_");
+        if (s.Length > 48) {
+            int end = 48;
+            while (end > 0 && (s[end] & 192) == 128) { end = end - 1; }
+            s = s.Substring(0, end).Trim();
+        }
+        while (s.EndsWith(".")) { s = s.Substring(0, s.Length - 1).Trim(); }
+        return s == "" ? "思维导图" : s;
+    }
+
+    public static void WriteText(string path, string text) {
+        MindFile.WriteBytes(path, Encoding.GetBytes(text != null ? text : ""));
+    }
+
+    public static void WriteBytes(string path, byte[] bytes) {
+        MindFile.WriteBytesChecked(path, bytes, null, true);
+    }
+
+    public static void WriteNewBytes(string path, byte[] bytes) {
+        MindFile.WriteBytesChecked(path, bytes, null, false);
+    }
+
+    private static string SaveLockPath(string destination) {
+        // Recovery owns destination + ".lock" for the lifetime of a draft.
+        return Path.Combine(Path.GetDirectoryName(destination), ".zanmind-" + Path.GetFileName(destination) + ".lock");
+    }
+
+    internal static void CheckDestination(string path) {
+        // A rename could replace a read-only file or the link itself even
+        // when the user cannot write the original file.
+        if (File.IsReparsePoint(path) || new FileInfo(path).IsReadOnly()) {
+            throw new IOException(MindFile.SaveProtected);
+        }
+    }
+
+    // A successful flush does not guarantee the sibling still holds our bytes
+    // after the version callback. Bound memory even for large attachments.
+    private static bool MatchesStagedBytes(string path, byte[] expected) {
+        if (File.IsReparsePoint(path) || !File.Exists(path)) { return false; }
+        FileStream input = FileStream.OpenRead(path);
+        try {
+            if (input.Length() != (long)expected.Length) { return false; }
+            int capacity = expected.Length < 65536 ? expected.Length : 65536;
+            byte[] block = new byte[capacity];
+            int offset = 0;
+            while (offset < expected.Length) {
+                int remaining = expected.Length - offset;
+                int count = remaining < capacity ? remaining : capacity;
+                int read = input.ReadBytes(block, 0, count);
+                if (read <= 0) { return false; }
+                for (int i = 0; i < read; i = i + 1) {
+                    if (block[i] != expected[offset + i]) { return false; }
+                }
+                offset = offset + read;
+            }
+            return input.Length() == (long)expected.Length && !File.IsReparsePoint(path);
+        } finally {
+            input.Close();
+        }
+    }
+
+    internal static void WriteBytesChecked(string path, byte[] bytes, Func<string, bool> unchanged, bool overwrite) {
+        if (bytes == null) { throw new ArgumentNullException("bytes"); }
+        string destination = Path.GetFullPath(path);
+        string dir = Path.GetDirectoryName(destination);
+        if (!Directory.Exists(dir)) {
+            Directory.CreateDirectoryRecursive(dir);
+        }
+
+#if WINDOWS && (X86_64 || ARM64)
+        // NTFS cannot replace an open destination. Lock before pinning the
+        // original so competing editors cannot block the winner's commit.
+        long saveLock = 0;
+        WindowsFileStage? fresh = null;
+        try {
+            if (unchanged != null) {
+                saveLock = File.TryLock(MindFile.SaveLockPath(destination));
+                if (saveLock == 0) { throw new IOException(MindFile.SaveBusy); }
+            }
+            MindFile.CheckDestination(destination);
+            fresh = WindowsFileStage.TryWrite(destination, bytes, overwrite && File.Exists(destination));
+            if (fresh != null) {
+                if (unchanged != null && !unchanged(destination)) { throw new IOException(MindFile.SaveConflict); }
+                MindFile.CheckDestination(destination);
+                if (!fresh.Publish()) { throw new IOException(MindFile.SaveConflict); }
+                return;
+            }
+        } catch (FileMetadataException) { throw new IOException(MindFile.SaveMetadata); }
+        catch (FilePermissionException) { throw new IOException(MindFile.SavePermissions); }
+        finally {
+            if (fresh != null) { fresh.Close(); }
+            if (saveLock != 0) { File.Unlock(saveLock); }
+        }
+#elif LINUX && !ANDROID && (X86_64 || ARM64)
+        MindFile.CheckDestination(destination);
+        // Keep edited bytes unnamed while waiting for the version callback.
+        bool existing = overwrite && File.Exists(destination);
+        AnonymousFileStage fresh;
+        try { fresh = AnonymousFileStage.TryWrite(destination, bytes, existing); }
+        catch (FileMetadataException) { throw new IOException(MindFile.SaveMetadata); }
+        catch (FilePermissionException) { throw new IOException(MindFile.SavePermissions); }
+        if (fresh != null) {
+            long saveLock = 0;
+            try {
+                if (unchanged != null) {
+                    saveLock = File.TryLock(MindFile.SaveLockPath(destination));
+                    if (saveLock == 0) { throw new IOException(MindFile.SaveBusy); }
+                    if (!unchanged(destination)) { throw new IOException(MindFile.SaveConflict); }
+                }
+                MindFile.CheckDestination(destination);
+                if (existing) {
+                    if (!fresh.ReplaceExisting()) { throw new IOException(MindFile.SaveConflict); }
+                } else if (!fresh.PublishNew()) {
+                    throw new IOException("无法创建新文件，目标可能已存在");
+                }
+                return;
+            } catch (FileMetadataException) { throw new IOException(MindFile.SaveMetadata); }
+            catch (FilePermissionException) { throw new IOException(MindFile.SavePermissions); }
+            finally {
+                fresh.Close();
+                if (saveLock != 0) { File.Unlock(saveLock); }
+            }
+        }
+#endif
+        MindFile.WriteNamedBytesChecked(destination, bytes, unchanged, overwrite);
+    }
+
+    // Select this path only if protected staging was unavailable
+    // before writing. Never retry an ambiguous publication here.
+    internal static void WriteNamedBytesChecked(string path, byte[] bytes, Func<string, bool> unchanged, bool overwrite) {
+        string destination = Path.GetFullPath(path);
+        string dir = Path.GetDirectoryName(destination);
+        MindFile.CheckDestination(destination);
+        string id = Guid.New();
+        if (id == "") { throw new IOException("Could not allocate temporary file name"); }
+        string tmpPath = Path.Combine(dir, ".zanmind-" + id + ".tmp");
+        long handle = 0;
+#if WINDOWS
+        bool replacing = overwrite && File.Exists(destination);
+        FileStage stage;
+        try { stage = FileStage.Write(tmpPath, bytes, replacing ? destination : null); }
+        catch (FileMetadataException) { throw new IOException(MindFile.SaveMetadata); }
+        catch (FilePermissionException) { throw new IOException(MindFile.SavePermissions); }
+#elif LINUX && !ANDROID && (X86_64 || ARM64)
+        FileStage stage;
+        try { stage = FileStage.Write(tmpPath, bytes, null); }
+        catch (FilePermissionException) { throw new IOException(MindFile.SavePermissions); }
+#else
+        File.WriteNewBytes(tmpPath, bytes);
+#endif
+        try {
+#if WINDOWS || (LINUX && !ANDROID && (X86_64 || ARM64))
+            if (!stage.IsCurrent()) { throw new IOException(MindFile.SaveConflict); }
+#endif
+            File.FlushToDisk(tmpPath);
+            if (unchanged != null) {
+                // Lock a stable sibling: replacing the document changes its file identity.
+                handle = File.TryLock(MindFile.SaveLockPath(destination));
+                if (handle == 0) { throw new IOException(MindFile.SaveBusy); }
+                if (!unchanged(destination)) { throw new IOException(MindFile.SaveConflict); }
+            }
+            MindFile.CheckDestination(destination);
+#if WINDOWS || (LINUX && !ANDROID && (X86_64 || ARM64))
+            if (!stage.IsCurrent()) { throw new IOException(MindFile.SaveConflict); }
+#endif
+            if (!MindFile.MatchesStagedBytes(tmpPath, bytes)) {
+                throw new IOException(MindFile.SaveConflict);
+            }
+#if !WINDOWS
+            // The mode may grant write access to a different user or group.
+            // Opening without truncation also checks the caller's permissions.
+            if (overwrite && File.Exists(destination)) {
+#if LINUX && !ANDROID && (X86_64 || ARM64)
+                try {
+                    if (!stage.PrepareDocumentReplacement(destination)) {
+                        throw new IOException(MindFile.SaveConflict);
+                    }
+                }
+                catch (FileMetadataException) { throw new IOException(MindFile.SaveMetadata); }
+                catch (FilePermissionException) { throw new IOException(MindFile.SavePermissions); }
+#else
+                FileStream probe = FileStream.Open(destination, "r+b");
+                probe.Close();
+#endif
+            }
+#endif
+#if WINDOWS
+            if (replacing) {
+                bool matches;
+                try { matches = File.HasMatchingWritePermissions(tmpPath, destination); }
+                catch (FileMetadataException) { throw new IOException(MindFile.SaveMetadata); }
+                catch (FilePermissionException) { throw new IOException(MindFile.SavePermissions); }
+                if (!matches) { throw new IOException(MindFile.SavePermissions); }
+            }
+            if (!stage.IsCurrent()) { throw new IOException(MindFile.SaveConflict); }
+            File.Move(tmpPath, destination, replacing);
+#else
+#if LINUX && !ANDROID && (X86_64 || ARM64)
+            if (!stage.IsCurrent()) { throw new IOException(MindFile.SaveConflict); }
+#endif
+            if (!overwrite) {
+                // POSIX Move(false) checks existence before rename. link publishes
+                // the flushed file only if the name is still free, in one operation.
+                if (!File.CreateHardLink(destination, tmpPath)) {
+                    throw new IOException("无法创建新文件，目标可能已存在");
+                }
+                File.Delete(tmpPath);
+            } else {
+                File.Move(tmpPath, destination, overwrite);
+            }
+#endif
+            tmpPath = "";
+#if !WINDOWS
+            Directory.FlushToDisk(dir);
+#endif
+        } catch (Exception) {
+            // A concurrent edit can affect both files. Never discard a changed
+            // sibling while reporting a conflict on the destination.
+            try {
+#if WINDOWS || (LINUX && !ANDROID && (X86_64 || ARM64))
+                if (tmpPath != "" && stage.IsCurrent() && MindFile.MatchesStagedBytes(tmpPath, bytes)
+                    && stage.IsCurrent()) { File.Delete(tmpPath); }
+#else
+                if (tmpPath != "" && MindFile.MatchesStagedBytes(tmpPath, bytes)) { File.Delete(tmpPath); }
+#endif
+            } catch (Exception) { }
+            throw;
+        } finally {
+#if WINDOWS || (LINUX && !ANDROID && (X86_64 || ARM64))
+            stage.Close();
+#endif
+            // Never unlink the lock file: a successor may already hold that inode.
+            if (handle != 0) { File.Unlock(handle); }
+        }
+    }
+}

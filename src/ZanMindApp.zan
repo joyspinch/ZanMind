@@ -2,10 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
-using Gui;
-using Gui.Backend;
-using Gui.Widget;
-using Gui.Component;
+using Zan.Json;
+using Zan.Gui;
+using Zan.Gui.Backend;
+using Zan.Gui.Markup;
+using Zan.Gui.Markup.Forms;
+using Zan.Gui.Testing;
+using Zan.Gui.Workplace;
+using Zan.Gui.Widget;
 using Gui.MindMap;
 using MindMap;
 using MindMap.Models;
@@ -40,19 +44,43 @@ partial class ZanMindApp : Form {
     static string startupArgPath = "";
     static bool showOutline = true;
     static bool showInspector = true;
+    // Keep the user's wide-layout choices while only one sidebar fits.
+    static bool preferInspector = false;
+    static bool outlineVisible = false;
+    static bool inspectorVisible = false;
+    static int layoutWidth = 0;
+    static int layoutDpi = 0;
     static bool syncingTabs = false;
     static int ioLoadSeq = 0;
     static int docGen = 0;
     // 文档编辑序号：每次 DocumentChanged 自增。docGen 只在换文档时自增，
     // 判不出“保存期间的普通编辑”，保存竞态必须用这个序号。
     static int docEditSeq = 0;
+    static int countedDocument = -1;
+    static int countedEdit = -1;
+    static int countedSheet = -1;
+    static int countedTopics = 0;
     static string transientStatus = "";
 
-    static Modal documentPrompt;
+    static Modal? documentPrompt;
     static bool closeApproved;
     static bool closePromptQueued;
     static bool saveInProgress;
     static Action afterSaveAs;
+    // Only the UI thread owns this list. Workers post their result/error back
+    // independently. Never block the event loop while waiting for file I/O.
+    static List<long> fileTasks = new List<long>();
+
+    static void CollectFileTasks() {
+        for (int i = fileTasks.Count - 1; i >= 0; i = i - 1) {
+            if (Task.IsDone(fileTasks[i]) != 0) { fileTasks.RemoveAt(i); }
+        }
+    }
+
+    static void TrackFileTask(long handle) {
+        CollectFileTasks();
+        fileTasks.Add(handle);
+    }
 
     static void Main(string[] args) {
         if (args != null && args.Count > 0) {
@@ -66,15 +94,37 @@ partial class ZanMindApp : Form {
                 startupArgPath = arg0;
             }
         }
-        new ZanMindApp().Show();
+        Html.Install();
+        ZanMindApp window = new ZanMindApp();
+        window.ShowWith("ZanMindApp.html", ControlFactory.Create, window.RegisterHandlers);
     }
 
-    public void OnLoad(Form form) {
+    private void RegisterHandlers(ModelBinder binder) {
+        binder.Handle("OnToolbarClick", this.OnToolbarClick);
+        binder.Handle("OnManageSheet", this.OnManageSheet);
+        binder.Handle("OnOpenSpotlightFilter", this.OnOpenSpotlightFilter);
+        binder.Handle("OnOpenKanbanBoard", this.OnOpenKanbanBoard);
+        binder.Handle("OnOpenSnapshots", this.OnOpenSnapshots);
+        binder.Handle("OnManageRelationships", this.OnManageRelationships);
+        binder.Handle("OnBatchTopics", this.OnBatchTopics);
+        binder.Handle("OnPresentSheet", this.OnPresentSheet);
+        binder.Handle("OnAiBranch", this.OnAiBranch);
+        binder.Handle("OnToggleZenMode", this.OnToggleZenMode);
+        binder.Handle("OnOpenCommandPalette", this.OnOpenCommandPalette);
+        binder.Handle("OnPrintPdf", this.OnPrintPdf);
+        binder.Handle("OnCycleLanguage", this.OnCycleLanguage);
+        binder.Handle("OnZoomOut", this.OnZoomOut);
+        binder.Handle("OnZoomReset", this.OnZoomReset);
+        binder.Handle("OnZoomIn", this.OnZoomIn);
+        binder.Handle("OnZoomFit", this.OnZoomFit);
+    }
+
+    protected override void OnLoad(Form form) {
         ui = form;
         App app = form.GetApp();
         app.EnableSkins(0);
         LoadUserPreferences(app);
-        Gui.Backend.UiDriver.Enable(app);
+        UiDriver.Enable(app);
         form.SetMinSize(960, 600);
 
         canvas = new MindCanvas();
@@ -118,18 +168,19 @@ partial class ZanMindApp : Form {
 
         app.OnUnhandledKey(OnGlobalKey);
 
+        form.FrameUpdate(RefreshPanelSpace);
         ApplyPanelLayout();
         ApplyLanguageToUi();
         SyncToolbarStates();
 
         if (startupArgPath != "") {
             if (File.Exists(startupArgPath)) {
-                LoadWorkbookOnUi(MindWorkbook.CreateBlank("中心主题"), "", true);
+                LoadWorkbookOnUi(MindWorkbook.CreateBlank(MindI18n.T("topic.root_default")), "", true);
                 StartRecovery(app, false);
                 LoadFileAsync(startupArgPath);
                 return;
             }
-            transientStatus = "未找到文件: " + startupArgPath;
+            transientStatus = MindI18n.T("file.missing") + ": " + startupArgPath;
         }
 
         LoadWorkbookOnUi(MindWorkbook.CreateDemo(), "", true);
@@ -180,7 +231,9 @@ partial class ZanMindApp : Form {
         }
         if (!Modifiers.HasCtrl(mods) || Modifiers.HasAlt(mods)) { return; }
 
-        if (key == 75) {        // Ctrl+K: 命令面板
+        if (key == 65 && Modifiers.HasShift(mods)) {
+            OpenAiStudioDialog();
+        } else if (key == 75) {        // Ctrl+K: 命令面板
             OpenCommandPalette();
         } else if (key == 78) { // Ctrl+N
             DoNewWorkbook();
@@ -212,8 +265,8 @@ partial class ZanMindApp : Form {
 
     static void NewWorkbook() {
         ioLoadSeq = ioLoadSeq + 1;
-        transientStatus = "已新建空白思维导图";
-        LoadWorkbookOnUi(MindWorkbook.CreateBlank("中心主题"), "", true);
+        transientStatus = MindI18n.T("file.blank");
+        LoadWorkbookOnUi(MindWorkbook.CreateBlank(MindI18n.T("topic.root_default")), "", true);
     }
 
     static void ToggleLinkMode() {
@@ -224,17 +277,42 @@ partial class ZanMindApp : Form {
     }
 
     static void ToggleOutline() {
-        showOutline = !showOutline;
+        showOutline = !outlineVisible;
+        if (showOutline) { preferInspector = false; }
         ApplyPanelLayout();
         ApplyLanguageToUi();
         SyncToolbarStates();
     }
 
     static void ToggleInspector() {
-        showInspector = !showInspector;
+        showInspector = !inspectorVisible;
+        if (showInspector) { preferInspector = true; }
         ApplyPanelLayout();
         ApplyLanguageToUi();
         SyncToolbarStates();
+    }
+
+    static bool SingleSidebar() {
+        App app = ui.GetApp();
+        int width = app.window.ClientWidth();
+        // The two sidebars occupy 512 logical pixels. Keep at least 384 for the map.
+        return width > 0 && width < app.Scale(896);
+    }
+
+    static void RefreshPanelSpace() {
+        // The actual DPI is available after OnLoad, even if no resize event fires.
+        App app = ui.GetApp();
+        int width = app.window.ClientWidth();
+        int dpi = app.HostDpiScale();
+        if (width <= 0 || (width == layoutWidth && dpi == layoutDpi)) { return; }
+        layoutWidth = width;
+        layoutDpi = dpi;
+        RefreshSheetBar();
+        bool canShowBoth = !SingleSidebar();
+        if (!zenMode && showOutline && showInspector && canShowBoth != (outlineVisible && inspectorVisible)) {
+            ApplyPanelLayout();
+            SyncToolbarStates();
+        }
     }
 
     static void ApplyPanelLayout() {
@@ -245,11 +323,14 @@ partial class ZanMindApp : Form {
 
         if (tb != null) { tb.Visible = !zenMode; }
         if (sheetBar != null) { sheetBar.Visible = !zenMode; }
-        outlineHost.Visible = !zenMode && showOutline;
-        inspectorHost.Visible = !zenMode && showInspector;
+        bool choose = showOutline && showInspector && SingleSidebar();
+        outlineVisible = !zenMode && showOutline && (!choose || !preferInspector);
+        inspectorVisible = !zenMode && showInspector && (!choose || preferInspector);
+        outlineHost.Visible = outlineVisible;
+        inspectorHost.Visible = inspectorVisible;
 
-        string col1 = (!zenMode && showOutline) ? "232px" : "0px";
-        string col3 = (!zenMode && showInspector) ? "280px" : "0px";
+        string col1 = outlineVisible ? "232px" : "0px";
+        string col3 = inspectorVisible ? "280px" : "0px";
         string row1 = zenMode ? "0px" : "40px";
         string row3 = zenMode ? "0px" : "32px";
         if (ui.docRoot != null) {
@@ -281,7 +362,7 @@ partial class ZanMindApp : Form {
     static void SaveThen(Action continuation) {
         if (saveInProgress || pickerMode != PickerNone) { return; }
         canvas.CommitInlineEdit();
-        if (currentFilePath != "" && XMindArchiveCodec.IsSupportedMindFile(currentFilePath)) {
+        if (currentFilePath != "" && canvas.Workbook().sourceFormat != "xmind-8" && XMindArchiveCodec.IsSupportedMindFile(currentFilePath)) {
             SaveWorkbookAsync(currentFilePath, continuation);
             return;
         }
@@ -294,28 +375,30 @@ partial class ZanMindApp : Form {
         pickerMode = PickerSaveXmind;
         afterSaveAs = continuation;
         picker.ApplySkin(ui.GetApp().ThemeMenuIndex());
-        picker.BeginSaveFile(InitialDirectory(), ".xmind", DefaultFileStem(), "保存思维导图");
+        bool converting = canvas.Workbook().sourceFormat == "xmind-8";
+        picker.BeginSaveFile(InitialDirectory(), ".xmind", DefaultFileStem() + (converting ? "-ZEN" : ""),
+            converting ? MindI18n.T("file.legacy") : MindI18n.T("tb.save_as"));
     }
 
     static void BeginExportPng() {
         if (pickerMode != PickerNone || documentPrompt != null) { return; }
         pickerMode = PickerExportPng;
         picker.ApplySkin(ui.GetApp().ThemeMenuIndex());
-        picker.BeginSaveFile(InitialDirectory(), ".png", DefaultFileStem(), "导出高清 PNG 图片");
+        picker.BeginSaveFile(InitialDirectory(), ".png", DefaultFileStem(), MindI18n.T("dlg.export_png"));
     }
 
     static void BeginExportSvg() {
         if (pickerMode != PickerNone || documentPrompt != null) { return; }
         pickerMode = PickerExportSvg;
         picker.ApplySkin(ui.GetApp().ThemeMenuIndex());
-        picker.BeginSaveFile(InitialDirectory(), ".svg", DefaultFileStem(), "导出矢量 SVG");
+        picker.BeginSaveFile(InitialDirectory(), ".svg", DefaultFileStem(), MindI18n.T("dlg.export_svg"));
     }
 
     static void BeginExportMd() {
         if (pickerMode != PickerNone || documentPrompt != null) { return; }
         pickerMode = PickerExportMd;
         picker.ApplySkin(ui.GetApp().ThemeMenuIndex());
-        picker.BeginSaveFile(InitialDirectory(), ".md", DefaultFileStem(), "导出 Markdown 大纲");
+        picker.BeginSaveFile(InitialDirectory(), ".md", DefaultFileStem(), MindI18n.T("dlg.export_md"));
     }
 
     static void BeginExportOpml() {
@@ -410,10 +493,10 @@ partial class ZanMindApp : Form {
         int expectedDocGen = docGen;
         int expectedEditSeq = docEditSeq;
         App hostApp = ui.GetApp();
-        SetStatusMessage("正在打开: " + Path.GetFileName(path) + " ...");
+        SetStatusMessage(MindI18n.T("file.opening") + ": " + Path.GetFileName(path) + " ...");
 
-        Task.Run(() => {
-            MindWorkbook loaded = null;
+        TrackFileTask(Task.Run(() => {
+            MindWorkbook? loaded = null;
             string err = "";
             bool isMd = path.ToLower().EndsWith(".md") || path.ToLower().EndsWith(".markdown");
             bool isOpml = path.ToLower().EndsWith(".opml");
@@ -429,38 +512,40 @@ partial class ZanMindApp : Form {
                         : (isOpml ? MindOpmlImporter.Import(text, stem)
                         : (isMmd ? MindMermaidCodec.ImportMermaid(text, stem)
                         : MindMarkdownExporter.ImportMarkdown(text, stem)));
-                    loaded = new MindWorkbook();
-                    loaded.sheets.Add(imported);
-                    loaded.activeSheetIndex = 0;
-                    loaded.filePath = "";
-                    loaded.dirty = true;
+                    MindWorkbook importedBook = new MindWorkbook();
+                    importedBook.sheets.Add(imported);
+                    importedBook.activeSheetIndex = 0;
+                    importedBook.filePath = "";
+                    importedBook.dirty = true;
+                    loaded = importedBook;
                 } else {
                     loaded = XMindArchiveCodec.LoadFile(path);
                 }
             } catch (Exception ex) {
-                err = ex.Message != null && ex.Message != "" ? ex.Message : "读取文件失败";
+                err = ex.Message != null && ex.Message != "" ? ex.Message : "I/O";
             }
 
             hostApp.Post(() => {
                 if (mySeq != ioLoadSeq) { return; }
                 if (docGen != expectedDocGen || docEditSeq != expectedEditSeq || canvas.IsEditing()) {
-                    SetStatusMessage("读取期间当前文档有改动，已取消打开");
+                    SetStatusMessage(MindI18n.T("file.cancelled"));
                     RefreshStatusBar();
                     return;
                 }
                 if (err != "" || loaded == null) {
-                    transientStatus = "打开失败: " + (err != "" ? err : path);
+                    transientStatus = MindI18n.T("file.open_error") + ": " + (err != "" ? err : path);
                     ShowToast("error", transientStatus);
                     RefreshStatusBar();
                     return;
                 }
                 string openPath = isOutline ? "" : path;
                 transientStatus = isOutline
-                    ? "已导入大纲: " + Path.GetFileName(path)
-                    : "已打开: " + path;
+                    ? MindI18n.T("file.imported") + ": " + Path.GetFileName(path)
+                    : MindI18n.T("file.opened") + ": " + path;
+                if (loaded.sourceFormat == "xmind-8") { transientStatus = MindI18n.T("file.legacy"); }
                 LoadWorkbookOnUi(loaded, openPath, false);
                 RecordRecentFile(path);
-                ShowToast("success", isOutline ? ("已导入：" + Path.GetFileName(path)) : ("已打开：" + Path.GetFileName(path)));
+                ShowToast("success", isOutline ? (MindI18n.T("file.imported") + ": " + Path.GetFileName(path)) : (MindI18n.T("file.opened") + ": " + Path.GetFileName(path)));
                 if (isOutline) {
                     // 导入的大纲需要另存为导图，关窗时应提示保存。
                     canvas.SetDirty(true);
@@ -468,7 +553,7 @@ partial class ZanMindApp : Form {
                     RefreshStatusBar();
                 }
             });
-        });
+        }));
     }
 
     static void SaveWorkbookAsync(string targetPath, Action continuation) {
@@ -476,25 +561,34 @@ partial class ZanMindApp : Form {
         canvas.CommitInlineEdit();
         MindWorkbook wb = canvas.Workbook();
         if (wb == null) { return; }
-        MindWorkbook snapshot = CloneWorkbookForSave(wb);
+        MindTransfer<MindWorkbook> saveCopy = new MindTransfer<MindWorkbook>(CloneWorkbookForSave(wb));
         saveInProgress = true;
         int expectedDocGen = docGen;
         int expectedEditSeq = docEditSeq;
         App hostApp = ui.GetApp();
-        SetStatusMessage("正在保存: " + Path.GetFileName(targetPath) + " ...");
+        SetStatusMessage(MindI18n.T("file.saving") + ": " + Path.GetFileName(targetPath) + " ...");
 
-        Task.Run(() => {
+        TrackFileTask(Task.Run(() => {
+            MindWorkbook? snapshot = null;
             string err = "";
             try {
-                XMindArchiveCodec.SaveFile(snapshot, targetPath);
+                MindWorkbook document = saveCopy.Take();
+                XMindArchiveCodec.SaveFile(document, targetPath);
+                snapshot = document;
             } catch (Exception ex) {
-                err = ex.Message != null && ex.Message != "" ? ex.Message : "保存文件失败";
+                err = ex.Message != null && ex.Message != "" ? ex.Message : "I/O";
             }
 
             hostApp.Post(() => {
                 saveInProgress = false;
-                if (err != "") {
-                    transientStatus = "保存失败: " + err;
+                if (err != "" || snapshot == null) {
+                    string detail = err;
+                    if (err == MindFile.SaveConflict) { detail = MindI18n.T("file.save_conflict"); }
+                    if (err == MindFile.SaveBusy) { detail = MindI18n.T("file.save_busy"); }
+                    if (err == MindFile.SaveProtected) { detail = MindI18n.T("file.save_protected"); }
+                    if (err == MindFile.SavePermissions) { detail = MindI18n.T("file.save_permissions"); }
+                    if (err == MindFile.SaveMetadata) { detail = MindI18n.T("file.save_metadata"); }
+                    transientStatus = MindI18n.T("file.save_error") + ": " + detail;
                     ShowToast("error", transientStatus);
                     RefreshStatusBar();
                     return;
@@ -502,6 +596,10 @@ partial class ZanMindApp : Form {
                 // 落盘的是保存开始那一刻的快照：只要期间文档被换过或被编辑过，
                 // 磁盘内容就落后于内存，不能清 dirty，也不能退出程序。
                 bool docUnchanged = (docGen == expectedDocGen) && (docEditSeq == expectedEditSeq) && !canvas.IsEditing();
+                // An edit during save must not make our own write look like an external change.
+                if (docGen == expectedDocGen && (docUnchanged || currentFilePath == targetPath)) {
+                    CopyDiskState(snapshot, canvas.Workbook());
+                }
                 if (docUnchanged) {
                     currentFilePath = targetPath;
                     MindWorkbook cur = canvas.Workbook();
@@ -511,96 +609,102 @@ partial class ZanMindApp : Form {
                     RecordRecentFile(targetPath);
                     RefreshWindowTitle();
                 }
-                transientStatus = "已保存: " + targetPath;
+                transientStatus = MindI18n.T("file.saved") + ": " + targetPath;
                 if (!docUnchanged) {
-                    transientStatus = "已保存旧版本，当前文档仍有未保存的更改";
+                    transientStatus = MindI18n.T("file.outdated");
                     ShowToast("warning", transientStatus);
                 } else {
-                    ShowToast("success", "已保存：" + Path.GetFileName(targetPath));
+                    ShowToast("success", MindI18n.T("file.saved") + ": " + Path.GetFileName(targetPath));
                 }
                 if (continuation != null && docUnchanged) { continuation(); }
                 RefreshStatusBar();
             });
-        });
+        }));
     }
 
     static void ExportPngDirect(string targetPath) {
         bool ok = canvas.ExportPng(targetPath, 2.0);
         transientStatus = ok
-            ? "已导出 2x PNG: " + targetPath
-            : "导出 PNG 失败: " + targetPath;
-        ShowToast(ok ? "success" : "error", ok ? ("已导出 2x PNG：" + Path.GetFileName(targetPath)) : "导出 PNG 失败");
+            ? MindI18n.T("file.exported") + ": " + targetPath
+            : MindI18n.T("file.export_error") + ": " + targetPath;
+        ShowToast(ok ? "success" : "error", ok ? (MindI18n.T("file.exported") + ": " + Path.GetFileName(targetPath)) : MindI18n.T("file.export_error"));
         RefreshStatusBar();
     }
 
-    static void ExportSvgAsync(string targetPath) {
-        MindSheet active = canvas.ActiveSheet();
-        if (active == null) { return; }
-        MindSheet sheetSnap = active.CloneDeep();
-        MindWorkbook wbSnap = CloneWorkbookForSave(canvas.Workbook());
+    static MindLayoutResult SnapshotExportLayout(MindWorkbook snapshot) {
         MindLayoutResult layout = canvas.Layout();
+        return layout != null ? layout.WithSnapshotTopics(snapshot.ActiveSheet()) : null;
+    }
+
+    static void ExportSvgAsync(string targetPath) {
+        MindWorkbook copy = canvas.Workbook().SnapshotActiveSheet();
+        MindTransfer<MindLayoutResult> geometry = new MindTransfer<MindLayoutResult>(SnapshotExportLayout(copy));
+        MindTransfer<MindWorkbook> exportCopy = new MindTransfer<MindWorkbook>(copy);
         App hostApp = ui.GetApp();
         SetStatusMessage("SVG ...");
 
-        Task.Run(() => {
+        TrackFileTask(Task.Run(() => {
             string err = "";
             try {
+                MindWorkbook wbSnap = exportCopy.Take();
+                MindLayoutResult layout = geometry.Take();
+                MindSheet sheetSnap = wbSnap.ActiveSheet();
                 MindLayoutResult useLayout = layout != null
                     ? layout
                     : MindLayoutEngine.Compute(sheetSnap, new ApproxTextMeasurer());
                 string svg = MindSvgExporter.ExportSheetWithWorkbook(sheetSnap, useLayout, 32.0, wbSnap);
                 WriteTextFileAtomic(targetPath, svg);
             } catch (Exception ex) {
-                err = ex.Message != null && ex.Message != "" ? ex.Message : "导出 SVG 失败";
+                err = ex.Message != null && ex.Message != "" ? ex.Message : "I/O";
             }
 
             hostApp.Post(() => {
                 transientStatus = err == ""
-                    ? "已导出 SVG: " + targetPath
-                    : "导出 SVG 失败: " + err;
-                ShowToast(err == "" ? "success" : "error", err == "" ? ("已导出 SVG：" + Path.GetFileName(targetPath)) : transientStatus);
+                    ? MindI18n.T("file.exported") + ": " + targetPath
+                    : MindI18n.T("file.export_error") + ": " + err;
+                ShowToast(err == "" ? "success" : "error", err == "" ? (MindI18n.T("file.exported") + ": " + Path.GetFileName(targetPath)) : transientStatus);
                 RefreshStatusBar();
             });
-        });
+        }));
     }
 
     static void ExportMarkdownAsync(string targetPath) {
         MindSheet active = canvas.ActiveSheet();
         if (active == null) { return; }
-        MindSheet sheetSnap = active.CloneDeep();
+        MindTransfer<MindSheet> exportCopy = new MindTransfer<MindSheet>(active.CloneDeep());
         App hostApp = ui.GetApp();
-        SetStatusMessage("正在导出 Markdown: " + Path.GetFileName(targetPath) + " ...");
+        SetStatusMessage(MindI18n.T("tb.export") + ": " + Path.GetFileName(targetPath) + " ...");
 
-        Task.Run(() => {
+        TrackFileTask(Task.Run(() => {
             string err = "";
             try {
-                string md = MindMarkdownExporter.ExportSheet(sheetSnap);
+                string md = MindMarkdownExporter.ExportSheet(exportCopy.Take());
                 WriteTextFileAtomic(targetPath, md);
             } catch (Exception ex) {
-                err = ex.Message != null && ex.Message != "" ? ex.Message : "导出 Markdown 失败";
+                err = ex.Message != null && ex.Message != "" ? ex.Message : "I/O";
             }
 
             hostApp.Post(() => {
                 transientStatus = err == ""
-                    ? "已导出 Markdown: " + targetPath
-                    : "导出 Markdown 失败: " + err;
-                ShowToast(err == "" ? "success" : "error", err == "" ? ("已导出 Markdown：" + Path.GetFileName(targetPath)) : transientStatus);
+                    ? MindI18n.T("file.exported") + ": " + targetPath
+                    : MindI18n.T("file.export_error") + ": " + err;
+                ShowToast(err == "" ? "success" : "error", err == "" ? (MindI18n.T("file.exported") + ": " + Path.GetFileName(targetPath)) : transientStatus);
                 RefreshStatusBar();
             });
-        });
+        }));
     }
 
     static void ExportOpmlAsync(string targetPath) {
         MindSheet active = canvas.ActiveSheet();
         if (active == null) { return; }
-        MindSheet sheetSnap = active.CloneDeep();
+        MindTransfer<MindSheet> exportCopy = new MindTransfer<MindSheet>(active.CloneDeep());
         App hostApp = ui.GetApp();
         SetStatusMessage("OPML ...");
 
-        Task.Run(() => {
+        TrackFileTask(Task.Run(() => {
             string err = "";
             try {
-                string opml = MindOpmlExporter.ExportSheet(sheetSnap);
+                string opml = MindOpmlExporter.ExportSheet(exportCopy.Take());
                 WriteTextFileAtomic(targetPath, opml);
             } catch (Exception ex) {
                 err = ex.Message != null && ex.Message != "" ? ex.Message : "Export OPML failed";
@@ -612,21 +716,22 @@ partial class ZanMindApp : Form {
                     : err;
                 RefreshStatusBar();
             });
-        });
+        }));
     }
 
     static void ExportHtmlAsync(string targetPath) {
-        MindSheet active = canvas.ActiveSheet();
-        if (active == null) { return; }
-        MindSheet sheetSnap = active.CloneDeep();
-        MindWorkbook wbSnap = CloneWorkbookForSave(canvas.Workbook());
-        MindLayoutResult layout = canvas.Layout();
+        MindWorkbook copy = canvas.Workbook().SnapshotActiveSheet();
+        MindTransfer<MindLayoutResult> geometry = new MindTransfer<MindLayoutResult>(SnapshotExportLayout(copy));
+        MindTransfer<MindWorkbook> exportCopy = new MindTransfer<MindWorkbook>(copy);
         App hostApp = ui.GetApp();
         SetStatusMessage("HTML ...");
 
-        Task.Run(() => {
+        TrackFileTask(Task.Run(() => {
             string err = "";
             try {
+                MindWorkbook wbSnap = exportCopy.Take();
+                MindLayoutResult layout = geometry.Take();
+                MindSheet sheetSnap = wbSnap.ActiveSheet();
                 MindLayoutResult useLayout = layout != null
                     ? layout
                     : MindLayoutEngine.Compute(sheetSnap, new ApproxTextMeasurer());
@@ -640,20 +745,20 @@ partial class ZanMindApp : Form {
                 transientStatus = err == "" ? ("HTML: " + targetPath) : err;
                 RefreshStatusBar();
             });
-        });
+        }));
     }
 
     static void ExportFreeMindAsync(string targetPath) {
         MindSheet active = canvas.ActiveSheet();
         if (active == null) { return; }
-        MindSheet sheetSnap = active.CloneDeep();
+        MindTransfer<MindSheet> exportCopy = new MindTransfer<MindSheet>(active.CloneDeep());
         App hostApp = ui.GetApp();
         SetStatusMessage("FreeMind ...");
 
-        Task.Run(() => {
+        TrackFileTask(Task.Run(() => {
             string err = "";
             try {
-                string mm = MindFreeMindCodec.ExportSheet(sheetSnap);
+                string mm = MindFreeMindCodec.ExportSheet(exportCopy.Take());
                 WriteTextFileAtomic(targetPath, mm);
             } catch (Exception ex) {
                 err = ex.Message != null && ex.Message != "" ? ex.Message : "Export .mm failed";
@@ -663,20 +768,20 @@ partial class ZanMindApp : Form {
                 transientStatus = err == "" ? ("FreeMind: " + targetPath) : err;
                 RefreshStatusBar();
             });
-        });
+        }));
     }
 
     static void ExportMermaidAsync(string targetPath) {
         MindSheet active = canvas.ActiveSheet();
         if (active == null) { return; }
-        MindSheet sheetSnap = active.CloneDeep();
+        MindTransfer<MindSheet> exportCopy = new MindTransfer<MindSheet>(active.CloneDeep());
         App hostApp = ui.GetApp();
         SetStatusMessage("Mermaid ...");
 
-        Task.Run(() => {
+        TrackFileTask(Task.Run(() => {
             string err = "";
             try {
-                string mmd = MindMermaidCodec.ExportMermaid(sheetSnap);
+                string mmd = MindMermaidCodec.ExportMermaid(exportCopy.Take());
                 WriteTextFileAtomic(targetPath, mmd);
             } catch (Exception ex) {
                 err = ex.Message != null && ex.Message != "" ? ex.Message : "Export Mermaid failed";
@@ -686,20 +791,20 @@ partial class ZanMindApp : Form {
                 transientStatus = err == "" ? ("Mermaid: " + targetPath) : err;
                 RefreshStatusBar();
             });
-        });
+        }));
     }
 
     static void ExportCsvAsync(string targetPath) {
         MindSheet active = canvas.ActiveSheet();
         if (active == null) { return; }
-        MindSheet sheetSnap = active.CloneDeep();
+        MindTransfer<MindSheet> exportCopy = new MindTransfer<MindSheet>(active.CloneDeep());
         App hostApp = ui.GetApp();
         SetStatusMessage("CSV ...");
 
-        Task.Run(() => {
+        TrackFileTask(Task.Run(() => {
             string err = "";
             try {
-                string csv = MindMermaidCodec.ExportCsv(sheetSnap);
+                string csv = MindMermaidCodec.ExportCsv(exportCopy.Take());
                 WriteTextFileAtomic(targetPath, csv);
             } catch (Exception ex) {
                 err = ex.Message != null && ex.Message != "" ? ex.Message : "Export CSV failed";
@@ -709,21 +814,22 @@ partial class ZanMindApp : Form {
                 transientStatus = err == "" ? ("CSV: " + targetPath) : err;
                 RefreshStatusBar();
             });
-        });
+        }));
     }
 
     static void InsertImageFromFileAsync(string imagePath) {
         if (canvas == null) { return; }
         int expectedDocGen = docGen;
         App hostApp = ui.GetApp();
-        Task.Run(() => {
-            byte[] data = null;
+        TrackFileTask(Task.Run(() => {
+            byte[]? data = null;
             int iw = 0;
             int ih = 0;
             bool ok = false;
             try {
-                data = File.ReadAllBytes(imagePath);
-                ok = MindImageCache.ProbeImageSize(data, out iw, out ih);
+                byte[] bytes = File.ReadAllBytes(imagePath);
+                ok = MindImageCache.ProbeImageSize(bytes, out iw, out ih);
+                if (ok) { data = bytes; }
             } catch (Exception) {
                 ok = false;
             }
@@ -740,7 +846,7 @@ partial class ZanMindApp : Form {
                 }
                 canvas.SetSelectedImage(resKey, data, iw, ih);
             });
-        });
+        }));
     }
 
     static void LoadWorkbookOnUi(MindWorkbook wb, string filePath, bool markClean) {
@@ -773,7 +879,6 @@ partial class ZanMindApp : Form {
     }
 
     static void OnViewportChanged() {
-        RefreshZoomControls();
         RefreshStatusBar();
         if (ui != null && ui.GetApp() != null) {
             ui.GetApp().RequestRedraw();
@@ -807,7 +912,7 @@ partial class ZanMindApp : Form {
         MindWorkbook wb = canvas.Workbook();
         if (wb == null || idx < 0 || idx >= wb.sheets.Count) { return; }
         if (wb.sheets.Count <= 1) {
-            transientStatus = "至少保留一个画布";
+            transientStatus = MindI18n.T("file.keep_one");
             SyncSheetTabs();
             RefreshStatusBar();
             return;
@@ -815,7 +920,7 @@ partial class ZanMindApp : Form {
         if (canvas.IsDirty()) {
             // 目前只有工作簿级 dirty 状态，没有单画布落盘能力；
             // 先拦下关闭，要求先保存，避免关掉画布丢掉未保存内容。
-            transientStatus = "当前导图有未保存修改，请先保存再关闭画布";
+            transientStatus = MindI18n.T("file.save_first");
             SyncSheetTabs();
             RefreshStatusBar();
             return;
@@ -828,6 +933,11 @@ partial class ZanMindApp : Form {
 
     static bool HandleCloseGuard() {
         if (closeApproved || canvas == null) { return true; }
+        CollectFileTasks();
+        if (fileTasks.Count > 0) {
+            ShowToast("warning", MindI18n.T("file.busy"));
+            return false;
+        }
         if (saveInProgress || recoveryWriting || documentPrompt != null || pickerMode != PickerNone) { return false; }
         if (!canvas.IsDirty() && !canvas.IsEditing()) { return true; }
         if (!closePromptQueued && ui != null && ui.GetApp() != null) {
@@ -847,17 +957,30 @@ partial class ZanMindApp : Form {
         App app = ui.GetApp();
         if (app == null) { return; }
         Modal modal = new Modal(MindI18n.T("dlg.unsaved_title"));
-        modal.Width(440);
+        modal.Width(520);
         modal.MaskClosable(false);
-        SetModalBody(modal, new Label(MindI18n.TFmt2("dlg.unsaved_msg", DocumentDisplayName(), actionName)));
+        Flex body = Flex.Column();
+        body.ClassName = "column gap-medium";
+        Label question = new Label(MindI18n.TFmt("dlg.unsaved_prompt", actionName));
+        question.SetWrap(true);
+        body.Add(question);
+        string name = DocumentDisplayName().Replace("\r", " ").Replace("\n", " ");
+        Label fileName = new Label(FileCaption(name, 462));
+        fileName.ClassName = "text-secondary";
+        fileName.Tip = name;
+        body.Add(fileName);
+        SetModalBody(modal, body);
         Button save = new Button(MindI18n.TFmt("dlg.save_and", actionName));
+        save.ControlId = "DocumentSave";
         save.ClassName = "primary small";
         Button discard = new Button(MindI18n.T("dlg.dont_save"));
+        discard.ControlId = "DocumentDiscard";
         discard.ClassName = "secondary small";
         Button cancel = new Button(MindI18n.T("dlg.cancel"));
         cancel.ClassName = "secondary small";
         save.Click.Add(() => { modal.Hide(); SaveThen(proceed); });
         discard.Click.Add(() => { modal.Hide(); proceed(); });
+        cancel.ControlId = "DocumentCancel";
         cancel.Click.Add(() => { modal.Hide(); });
         modal.Actions(new List<Control> { save, discard, cancel });
         modal.Close.Add(() => {
@@ -920,13 +1043,13 @@ partial class ZanMindApp : Form {
             bool canU = hist != null && hist.CanUndo();
             undoBtn.Disabled = !canU;
             string uLbl = canU ? hist.UndoLabel() : "";
-            undoBtn.Tip = uLbl.Length > 0 ? ("撤销「" + uLbl + "」(Ctrl+Z)") : "撤销 (Ctrl+Z)";
+            undoBtn.Tip = uLbl.Length > 0 ? (MindI18n.T("tb.undo") + " · " + uLbl + " (Ctrl+Z)") : MindI18n.T("tb.undo") + " (Ctrl+Z)";
         }
         if (redoBtn != null) {
             bool canR = hist != null && hist.CanRedo();
             redoBtn.Disabled = !canR;
             string rLbl = canR ? hist.RedoLabel() : "";
-            redoBtn.Tip = rLbl.Length > 0 ? ("重做「" + rLbl + "」(Ctrl+Y)") : "重做 (Ctrl+Y)";
+            redoBtn.Tip = rLbl.Length > 0 ? (MindI18n.T("tb.redo") + " · " + rLbl + " (Ctrl+Y)") : MindI18n.T("tb.redo") + " (Ctrl+Y)";
         }
 
         SetButtonTip(tb.ItemAt(0), "Ctrl+N");
@@ -941,8 +1064,8 @@ partial class ZanMindApp : Form {
 
         SetButtonChecked(tb.ItemAt(13), canvas.IsLinkMode());
         SetButtonChecked(tb.ItemAt(17), canvas.IsFocusedBranch());
-        SetButtonChecked(tb.ItemAt(21), showOutline);
-        SetButtonChecked(tb.ItemAt(22), showInspector);
+        SetButtonChecked(tb.ItemAt(21), outlineVisible);
+        SetButtonChecked(tb.ItemAt(22), inspectorVisible);
     }
 
     static void SetButtonTip(Button btn, string tip) {
@@ -1013,19 +1136,27 @@ partial class ZanMindApp : Form {
         string msg = transientStatus;
         if (msg == "") { msg = canvas.StatusMessage(); }
         if (msg == null || msg == "") { msg = MindI18n.T("app.ready"); }
-        sb.SetText(0, msg);
+        sb.SetText(0, StatusCaption(msg));
 
         int count = 0;
         string stName = MindI18n.T("struct.mindmap");
         MindSheet sheet = canvas.ActiveSheet();
         if (sheet != null) {
-            if (sheet.rootTopic != null) { count = sheet.rootTopic.CountSubtree(); }
+            // Pan, zoom and selection changes do not change the tree.
+            int sheetIndex = canvas.Workbook().activeSheetIndex;
+            if (countedDocument != docGen || countedEdit != docEditSeq || countedSheet != sheetIndex) {
+                countedTopics = sheet.rootTopic != null ? sheet.rootTopic.CountSubtree() : 0;
+                countedDocument = docGen;
+                countedEdit = docEditSeq;
+                countedSheet = sheetIndex;
+            }
+            count = countedTopics;
             stName = MindEnumCodec.StructureDisplayName(sheet.EffectiveStructure());
         }
         string nodesInfo = MindI18n.TFmt2("app.nodes_status", Convert.ToString(count), stName);
         int selCount = canvas.SelectedTopicIds().Count;
         if (selCount > 1) {
-            nodesInfo = "已选 " + Convert.ToString(selCount) + " 个主题 · " + nodesInfo;
+            nodesInfo = MindI18n.TFmt("file.selected", Convert.ToString(selCount)) + " · " + nodesInfo;
         }
         sb.SetText(1, nodesInfo);
 
@@ -1039,10 +1170,16 @@ partial class ZanMindApp : Form {
         RefreshZoomControls();
     }
 
+    static string StatusCaption(string message) {
+        App app = ui.GetApp();
+        int budget = app.window.ClientWidth() * 2 / 5;
+        return Ellipsis.Fit(message.Replace("\n", " ").Replace("\r", " "), budget, app.Scale(13));
+    }
+
     static void SetStatusMessage(string msg) {
         transientStatus = msg != null ? msg : "";
         StatusBar sb = (StatusBar)ui.Ctl("MainStatusBar");
-        if (sb != null) { sb.SetText(0, transientStatus); }
+        if (sb != null) { sb.SetText(0, StatusCaption(transientStatus)); }
     }
 
     static int ZoomPercent() {
@@ -1054,7 +1191,7 @@ partial class ZanMindApp : Form {
 
     static string SheetDisplayTitle(MindSheet sheet, int idx) {
         if (sheet != null && sheet.title != null && sheet.title.Trim() != "") {
-            return sheet.title.Trim();
+            return Ellipsis.Fit(sheet.title.Trim().Replace("\n", " ").Replace("\r", " "), ui.GetApp().Scale(132), ui.GetApp().Scale(14));
         }
         return MindI18n.TFmt("app.sheet_default", Convert.ToString(idx + 1));
     }
@@ -1072,25 +1209,33 @@ partial class ZanMindApp : Form {
     static string DefaultFileStem() {
         if (currentFilePath != "") {
             string stem = Path.GetFileNameWithoutExtension(currentFilePath);
-            if (stem != null && stem.Trim() != "") { return SanitizeFileName(stem); }
+            if (stem != null && stem.Trim() != "") { return MindFile.SuggestedStem(stem); }
         }
         MindSheet sheet = canvas != null ? canvas.ActiveSheet() : null;
         if (sheet != null && sheet.rootTopic != null && sheet.rootTopic.title != null
             && sheet.rootTopic.title.Trim() != "") {
-            return SanitizeFileName(sheet.rootTopic.title.Trim());
+            return MindFile.SuggestedStem(sheet.rootTopic.title);
         }
-        return "思维导图";
+        return MindI18n.T("app.untitled");
     }
 
-    static string SanitizeFileName(string raw) {
-        if (raw == null || raw == "") { return "思维导图"; }
-        string s = raw.Replace("\r", " ").Replace("\n", " ").Trim();
-        s = s.Replace("/", "_").Replace("\\", "_").Replace(":", "_");
-        s = s.Replace("*", "_").Replace("?", "_").Replace("\"", "_");
-        s = s.Replace("<", "_").Replace(">", "_").Replace("|", "_");
-        if (s == "") { return "思维导图"; }
-        if (s.Length > 48) { s = s.Substring(0, 48).Trim(); }
-        return s == "" ? "思维导图" : s;
+    // Preserve the end of long names (versions and extensions) and directories.
+    static string FileCaption(string text, int width) {
+        if (text == null || text == "") { return ""; }
+        App app = ui.GetApp();
+        int fs = app.Scale(15);
+        int budget = app.Scale(width);
+        if (Canvas.MeasureText(text, fs) <= budget) { return text; }
+        int pos = text.Length;
+        string suffix = "…";
+        while (pos > 0) {
+            pos = pos - 1;
+            while (pos > 0 && (text[pos] & 192) == 128) { pos = pos - 1; }
+            string candidate = "…" + text.Substring(pos);
+            if (Canvas.MeasureText(candidate, fs) > budget / 2) { break; }
+            suffix = candidate;
+        }
+        return Ellipsis.Fit(text, budget, fs, suffix, false);
     }
 
     static string EnsureExtension(string path, string primaryExt, string altExt) {
@@ -1100,14 +1245,23 @@ partial class ZanMindApp : Form {
         return path + primaryExt;
     }
 
+    static void CopyDiskState(MindWorkbook src, MindWorkbook dest) {
+        dest.sourceFormat = src.sourceFormat;
+        dest.diskPath = src.diskPath;
+        dest.diskSize = src.diskSize;
+        dest.diskCrc = src.diskCrc;
+        dest.diskSha256 = src.diskSha256;
+    }
+
     static MindWorkbook CloneWorkbookForSave(MindWorkbook src) {
         MindWorkbook copy = new MindWorkbook();
         copy.activeSheetIndex = src.activeSheetIndex;
-        copy.sourceFormat = src.sourceFormat;
+        CopyDiskState(src, copy);
         copy.filePath = src.filePath;
         copy.dirty = false;
-        if (src.metadataJson != null) {
-            copy.metadataJson = src.metadataJson.Clone();
+        JsonValue? metadata = src.metadataJson;
+        if (metadata != null) {
+            copy.metadataJson = metadata.Clone();
         }
         for (int i = 0; i < src.sheets.Count; i = i + 1) {
             copy.sheets.Add(src.sheets[i].CloneDeep());
@@ -1115,7 +1269,7 @@ partial class ZanMindApp : Form {
         if (src.resourceOrder != null) {
             for (int i = 0; i < src.resourceOrder.Count; i = i + 1) {
                 string key = src.resourceOrder[i];
-                byte[] bytes = src.GetResource(key);
+                byte[]? bytes = src.GetResource(key);
                 if (key != null && bytes != null) {
                     copy.PutResource(key, bytes);
                 }
@@ -1134,14 +1288,6 @@ partial class ZanMindApp : Form {
     }
 
     static void WriteTextFileAtomic(string path, string content) {
-        string dir = Path.GetDirectoryName(path);
-        if (dir != null && dir.Length > 0 && !Directory.Exists(dir)) {
-            Directory.CreateDirectoryRecursive(dir);
-        }
-        string tmp = path + ".tmp";
-        if (File.Exists(tmp)) { File.Delete(tmp); }
-        File.WriteAllText(tmp, content != null ? content : "");
-        if (File.Exists(path)) { File.Delete(path); }
-        File.Move(tmp, path);
+        MindFile.WriteText(path, content);
     }
 }

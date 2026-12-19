@@ -1,5 +1,5 @@
 using System;
-using System.Json;
+using Zan.Json;
 
 namespace MindMap.Models;
 
@@ -37,7 +37,7 @@ public class MindRelationship {
     public bool hasControlPoints;
     public string lineColor;
     public bool dashed;
-    public JsonValue rawExtra;
+    public JsonValue? rawExtra;
 
     public MindRelationship() {
         this.id = "";
@@ -67,7 +67,8 @@ public class MindRelationship {
         c.hasControlPoints = this.hasControlPoints;
         c.lineColor = this.lineColor;
         c.dashed = this.dashed;
-        if (this.rawExtra != null) { c.rawExtra = this.rawExtra.Clone(); }
+        JsonValue? extras = this.rawExtra;
+        if (extras != null) { c.rawExtra = extras.Clone(); }
         return c;
     }
 }
@@ -81,7 +82,7 @@ public class MindBoundary {
     public string fillColor;
     public string borderColor;
     public string shapeClass;
-    public JsonValue rawExtra;
+    public JsonValue? rawExtra;
 
     public MindBoundary() {
         this.id = "";
@@ -103,7 +104,8 @@ public class MindBoundary {
         c.fillColor = this.fillColor;
         c.borderColor = this.borderColor;
         c.shapeClass = this.shapeClass;
-        if (this.rawExtra != null) { c.rawExtra = this.rawExtra.Clone(); }
+        JsonValue? extras = this.rawExtra;
+        if (extras != null) { c.rawExtra = extras.Clone(); }
         return c;
     }
 }
@@ -115,7 +117,7 @@ public class MindSummary {
     public int rangeEnd;
     public string topicId;
     public string title;
-    public JsonValue rawExtra;
+    public JsonValue? rawExtra;
 
     public MindSummary() {
         this.id = "";
@@ -133,7 +135,8 @@ public class MindSummary {
         c.rangeEnd = this.rangeEnd;
         c.topicId = this.topicId;
         c.title = this.title;
-        if (this.rawExtra != null) { c.rawExtra = this.rawExtra.Clone(); }
+        JsonValue? extras = this.rawExtra;
+        if (extras != null) { c.rawExtra = extras.Clone(); }
         return c;
     }
 }

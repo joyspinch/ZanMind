@@ -1,0 +1,164 @@
+{
+  "scope": "Local Windows SDK, isolated WSL2 installation checks, ARM64 binaries on QEMU user mode under WSL2. Not physical hardware.",
+  "sdk_zip": "eae75895eabf721b55323bed36ead8f74f00cd0ce0e83c99714ca4a120e8fc7e",
+  "compiler": "4dc2b50417815cbdc98c0efe0ce86787432207c9245118f4a0f91b5978cdc3ce",
+  "formal_acceptance": false,
+  "release_authorized": false,
+  "arm64": {
+    "overwrite": "388704cb0e0f072854789a727a47ac1f59cb6e4eade18887718a116dc987d460",
+    "fresh": "5caa49cabd493594c8bdece0df2282b9838fb252b4dd233fa7f1388c6f4c776c",
+    "lifetime": "0c617f65197e537c3986ec6e3d2889be7186d17ce8b2de9c7604a49173eafecc",
+    "core": "07c2018ea2c517561021e20ed0eeb0708fc6b1eba67f681538ac1976ec1b7170",
+    "anonymous": {
+      "scope": "Linux version callback before linkat",
+      "cases": 20,
+      "kills": 8,
+      "residuals": 0,
+      "after_link_tested": false,
+      "power_loss_tested": false
+    },
+    "create_interruption": 24,
+    "create_parent": 12,
+    "create_integrity": 8,
+    "create_failures": 3,
+    "core_passed": 475,
+    "sharing": 12,
+    "save_pairs": 405,
+    "median_fds": [
+      3,
+      3,
+      3,
+      3,
+      3
+    ]
+  },
+  "normal": {
+    "overlap_seconds": [
+      15.781,
+      14.562,
+      15.969
+    ],
+    "report_sha256": "0c96aa3db51b3d99b5db61b5de3054df2df4455aa8124ee4936f1e53b1eef730"
+  },
+  "checked": {
+    "overlap_seconds": [
+      21.172,
+      22.047,
+      19.547
+    ],
+    "report_sha256": "0e82ea4e3fe251ce5e989d65489507f2564ea1bcf57f5f669f5f591ef67cd023"
+  },
+  "extra": {
+    "overlap_seconds": [
+      22.375,
+      22.344,
+      22.188,
+      17.532,
+      14.468,
+      18.188
+    ],
+    "report_sha256": "e03fe57d0ba7e2312ed79159483b876bbd74ff537b2df361f0f9c8e70c1ab7fd"
+  },
+  "publication": {
+    "runs": {
+      "cold": 0,
+      "warm": 0,
+      "locked": 1,
+      "repaired": 0,
+      "interrupted": 0,
+      "archive-locked": 1,
+      "archive-repaired": 0,
+      "archive-interrupted": 0
+    },
+    "compiler": "4dc2b50417815cbdc98c0efe0ce86787432207c9245118f4a0f91b5978cdc3ce",
+    "report_sha256": "9d8303a50847a6d5861c88c8a082adc4431c8d914f178fd72f0b34fd7f208884"
+  },
+  "wsl_installer": {
+    "passed": 38,
+    "skipped": [
+      "test_zan_installer.InstallerTests.test_msi_lifecycle",
+      "test_zan_installer.InstallerTests.test_transient_sharing_violation_checks_winner_again",
+      "test_zan_mobile_installer.OhosTest.test_real_hap_tool_rejects_unsigned_package",
+      "test_zan_unix_installer.InstallerTests.test_native_unsigned_pkg"
+    ],
+    "tools": {
+      "toolchain/apk-shell/AndroidManifest.xml": "438ed3b447c94286686ece9b6efb4cae94fa39d833873753d03102d2ccb4bb9f",
+      "toolchain/apk-shell/apksigner.jar": "00ef9948f843fe395d2440ae3ef41405b8040a6d5d46493bd1902ac0ee6deae7"
+    },
+    "report_sha256": "0347ed09eb952e2cc5c4fee06ebabfe96de34be8751753192a3b6df01752330c"
+  },
+  "audit": {
+    "evidence_valid": true,
+    "anonymous": {
+      "scope": "Linux version callback before linkat",
+      "cases": 20,
+      "kills": 8,
+      "residuals": 0,
+      "after_link_tested": false,
+      "power_loss_tested": false
+    },
+    "named": {
+      "win32": {
+        "scope": "Windows default",
+        "result": "failed",
+        "residuals": 8,
+        "retries_succeeded": 8
+      },
+      "linux": {
+        "scope": "named fallback",
+        "result": "failed",
+        "residuals": 8,
+        "retries_succeeded": 8
+      }
+    },
+    "formal_acceptance": false,
+    "release_authorized": false
+  },
+  "receipt_sha256": {
+    "docs/evidence/TXN22-checkpoint.json": "3c07900e5c8aa9beb5f060d2cd7239bfc564ca40f7a50bf76995c72ff6c1fd7d",
+    "build/txn22/integration.py": "b88f7666e1a3f433c9f105221af3140f8b547cd3ad4a2e6cdd15b7b5faa3ea38",
+    "build/txn22/sdk.log": "f51dcdf3d1c50ef67da0c4897585116d41aa31c6c5fcd1dc25405e598fae6af3",
+    "build/txn22/sdk.err": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "build/p0-sdk-txn22/bootstrap/sdk-bootstrap-acceptance.json": "6dbdd50c18273fe5e44abb400df6e77bad5240da49c76ace1f214e0576f7ec89",
+    "build/txn22/parallel.log": "7b12c6fe074b67755c18682550ef662fe465b724ae59fcaacfd4ce53476981a0",
+    "build/txn22/parallel.err": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "build/txn22/parallel.ps1": "a8e58ea7a922cac19bce6004d7d282f49190a76a0cae945b4872a619268b229a",
+    "build/txn22/publication.ps1": "458c1030ece45c229365e50d94fa68b09fe71d7c2de5c0df378f9eb626987294",
+    "build/txn22/wsl-checks.ps1": "51a458aecae2fd0853e36da138b6ae740a1c6be23a7b2aad5906536b53fc1fd4",
+    "build/txn22-installer-wsl.log": "428aa3abfd0d6d92c2815249df9248335466450732dc834f53e894168ccf1129",
+    "build/test_artifacts/parallel-sdk-tef5v37f/report.json": "0c96aa3db51b3d99b5db61b5de3054df2df4455aa8124ee4936f1e53b1eef730",
+    "build/txn22-0751-normal.log": "e6dbc6e1c5cab6503dcac4fb5e6922764f31dce5a0997a0892e0ac870c733adc",
+    "build/test_artifacts/parallel-sdk-mcjy182m/report.json": "0e82ea4e3fe251ce5e989d65489507f2564ea1bcf57f5f669f5f591ef67cd023",
+    "build/txn22-0751-checked.log": "0a717d90fc35251fedae196aebb9fdceee6f45f9a3d129f3bddf8ff35ae1d07c",
+    "build/test_artifacts/parallel-sdk-w5q56j33/report.json": "e03fe57d0ba7e2312ed79159483b876bbd74ff537b2df361f0f9c8e70c1ab7fd",
+    "build/txn22-0751-extra.log": "9001e4648f9a6207e691122b2663920ea141ede88d2e3718bf92ac5d768fd172",
+    "build/test_artifacts/runtime-publication-7vgxe0lk/report.json": "9d8303a50847a6d5861c88c8a082adc4431c8d914f178fd72f0b34fd7f208884",
+    "build/test_artifacts/installer-check-adf9h50m/report.json": "0347ed09eb952e2cc5c4fee06ebabfe96de34be8751753192a3b6df01752330c",
+    "build/test_artifacts/installer-check-adf9h50m/tests.log": "a85b729edcd589e01bb21ac93edf64f65c00438e7449d1db95fbe094bc9e836a",
+    "build/txn22/replace-tests.log": "5616c262ec977d9eb488a700e3c79b1ec1170f8934c3526f73a5c755b9d81242",
+    "build/txn22/replace-audit.json": "015d76538eb95c766e1bd478bf47483a4327ba8ea134d76b3fa5c812fb1d442a",
+    "build/txn22/replace-audit.exit": "f1b2f662800122bed0ff255693df89c4487fbdcf453d3524a42d4ec20c3d9c04",
+    "build/txn22/replace-audit.err": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "qa/storage_replace_evidence.py": "cb8bebc2b1f5634a624ddc0e18d811e1f512e5a8d3fdd9ac4b63fcb46ab2d278",
+    "qa/test_storage_replace_evidence.py": "56f4f96c37b6c82f1afdc35e7403962acb5f80c7ee4c9fbc061956b7b676b3c3",
+    "qa/verify_delivery.py": "b614b376163346ed1840e2519abda8090cca72a42b38c05b7917dfc16cb2c803",
+    "build/txn22/arm64/run.ps1": "ece9bb0826c8498b24f96c465ec43b3665173205b44c3af3444b2735e239af56",
+    "build/txn22/arm64/build.ps1": "e213eff0adbe246fb013f1c5554b50a6cb8e4ea2a7c8eb88305de1709927e762",
+    "build/txn22/arm64/run.log": "092e8745b8b58577a9a72293c1e3221187a8e5d1ea4db6f6d28bf6ce473a31d3",
+    "build/txn22/arm64/run.err": "b69c696f2c6edc63520855b1849e9062834252fd9e61366e208f06f91b04f01b",
+    "build/txn22/arm64/overwrite.exe": "388704cb0e0f072854789a727a47ac1f59cb6e4eade18887718a116dc987d460",
+    "build/txn22/arm64/overwrite.inputs": "cdf0982bc3ee57d8e4045822b4b3ff23528f26e023204caed05cbe973822a346",
+    "build/txn22/arm64/fresh.exe": "5caa49cabd493594c8bdece0df2282b9838fb252b4dd233fa7f1388c6f4c776c",
+    "build/txn22/arm64/fresh.inputs": "7a59950fb52550e892881181fbfd6497d7703c6309b252afdf6d0fef14984f27",
+    "build/txn22/arm64/lifetime.exe": "0c617f65197e537c3986ec6e3d2889be7186d17ce8b2de9c7604a49173eafecc",
+    "build/txn22/arm64/lifetime.inputs": "87a6c32b7388eef1a31b061f4372d25745b4425e78305056e42adab6eae05e25",
+    "build/txn22/arm64/core.exe": "07c2018ea2c517561021e20ed0eeb0708fc6b1eba67f681538ac1976ec1b7170",
+    "build/txn22/arm64/core.inputs": "5aa500be018622a2483a2605de2efc30f6480a0d6fcae086619e9ffb86ba04e6",
+    "build/txn22/arm64/anonymous_replace.json": "c6398a5d411141cc403994db38db006428f70cfd1bff61e7a8bf681fc2382050",
+    "build/txn22/arm64/create_interruption.json": "009ca4d51ce7a6e58767666c6a2d37340ec569726df7d77c024c71cfba0e4984",
+    "build/txn22/arm64/create_parent.json": "a7d75ba24bf8c11d627b3268b96a3bf062a059ac1a6796e19bcffc177f87c929",
+    "build/txn22/arm64/create_integrity.json": "34c59bd1e8cadf1496d615de0fe4981a2dbc2db904c44e731081b23593b495d6",
+    "build/txn22/arm64/create_failures.json": "e42f67c9de92b7a1ddf355407d21005706a18496f8204e89f4d04dcdff6d50ac",
+    "build/txn22/arm64/stage_lifetime.json": "00ff9d205f2e58302d441a83a99d2ee9262a8aa7e83effb2ac8f77362d04cc19"
+  }
+}

@@ -1,0 +1,39 @@
+using System;
+using System.IO;
+using System.Text;
+using System.Threading;
+
+namespace MindMap.Codec;
+
+// A test-only caller of the normal atomic writer. At the version callback
+// the staged file has been flushed and the document save lock is held.
+class SaveMetadataBarrier {
+    private static bool Validate(string path) {
+        File.WriteAllText("staged", "ready");
+        for (int i = 0; i < 1000 && !File.Exists("continue"); i = i + 1) {
+            Thread.Sleep(10);
+        }
+        return File.Exists("continue") && File.ReadAllText(path) == "original";
+    }
+
+    static int Main() {
+        try {
+#if QA_NAMED_STAGE
+            MindFile.WriteNamedBytesChecked("document.xmind", Encoding.GetBytes("edited"),
+#else
+            MindFile.WriteBytesChecked("document.xmind", Encoding.GetBytes("edited"),
+#endif
+                (string path) => SaveMetadataBarrier.Validate(path), true);
+            return 0;
+        } catch (IOException ex) {
+            if (ex.Message == MindFile.SaveMetadata) { return 3; }
+            if (ex.Message == MindFile.SaveProtected) { return 4; }
+            if (ex.Message == MindFile.SaveConflict) { return 5; }
+            Console.WriteLine(ex.Message);
+            return 6;
+        } catch (Exception ex) {
+            Console.WriteLine(ex.Message);
+            return 7;
+        }
+    }
+}

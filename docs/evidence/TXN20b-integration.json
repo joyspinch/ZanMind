@@ -1,0 +1,214 @@
+{
+  "scope": "TXN20b SDK and WSL2 isolated dpkg/Xvfb, Windows pinned only",
+  "formal_acceptance": false,
+  "release_authorized": false,
+  "linux_elf": "1eb60c2744190335f537c35c04ae51c04699f5eb25d7b52c104b7b9b4ef88016",
+  "deb": "99b8f8472d1cd8e84a23e70b1592b3613a73228c0c7295a9c6f613fe3d1fcb2c",
+  "sdk_zip": "a00d306d52c9f7c053586443f5512b29d39019228c73e087637060e3bb68ae7e",
+  "windows_exe": "4f109d866784a2470679e710550c2eaa7a9eedc55e580bb02903f88380d3a30f",
+  "parallel_timeouts_pending": true,
+  "desktop": {
+    "presents_per_session": 4,
+    "report_sha256": "5a269ad11af076c3b8728b1d9bcbdc31e8aa5c601a4ab81ea52368638a767289"
+  },
+  "dpi": {
+    "scales": {
+      "dpi96": 100,
+      "dpi144": 150,
+      "dpi192": 200,
+      "xft144": 150
+    },
+    "report_sha256": "b85eec25763e97ad3bde6adff2b8cbdc0bed079d87ecc8c7e1a0eea8ffb30808"
+  },
+  "metadata": {
+    "cases": {
+      "hardlink": {
+        "draft_mode": 384,
+        "draft": "4043c79273908421d5a4129cf7192a48d5a7da52e1161cce358c8188f76b9f70",
+        "before": {
+          "inode": 17,
+          "links": 2,
+          "value": "27248a71becd166d4d0e6a09d9c6bd28c7a4c2bee41cdcddbc69a3803307d903"
+        },
+        "protected_mode": 384,
+        "link": null,
+        "after": {
+          "inode": 17,
+          "links": 2,
+          "value": "27248a71becd166d4d0e6a09d9c6bd28c7a4c2bee41cdcddbc69a3803307d903"
+        },
+        "removed": true,
+        "saved_mode": 384,
+        "saved": "4043c79273908421d5a4129cf7192a48d5a7da52e1161cce358c8188f76b9f70"
+      },
+      "xattr": {
+        "draft_mode": 384,
+        "draft": "4043c79273908421d5a4129cf7192a48d5a7da52e1161cce358c8188f76b9f70",
+        "before": {
+          "inode": 121,
+          "links": 1,
+          "value": "00ff5a616e4d696e6400"
+        },
+        "protected_mode": 384,
+        "link": null,
+        "after": {
+          "inode": 121,
+          "links": 1,
+          "value": "00ff5a616e4d696e6400"
+        },
+        "removed": true,
+        "saved_mode": 384,
+        "saved": "4043c79273908421d5a4129cf7192a48d5a7da52e1161cce358c8188f76b9f70"
+      }
+    },
+    "report_sha256": "7bafbe19f51b0415f5e4d7fa08e729db757a3689b68d49b94bdd1eea441e6d42"
+  },
+  "shared": {
+    "cases": {
+      "readonly": {
+        "draft_mode": 384,
+        "draft": "4043c79273908421d5a4129cf7192a48d5a7da52e1161cce358c8188f76b9f70",
+        "protected_mode": 256,
+        "link": null,
+        "retry_mode": 416,
+        "owner": 0,
+        "group": 0,
+        "saved_mode": 416,
+        "saved": "4043c79273908421d5a4129cf7192a48d5a7da52e1161cce358c8188f76b9f70",
+        "saved_owner": 0,
+        "saved_group": 0
+      },
+      "link": {
+        "draft_mode": 384,
+        "draft": "4043c79273908421d5a4129cf7192a48d5a7da52e1161cce358c8188f76b9f70",
+        "protected_mode": 384,
+        "link": "backing",
+        "retry_mode": 432,
+        "owner": 0,
+        "group": 0,
+        "saved_mode": 432,
+        "saved": "4043c79273908421d5a4129cf7192a48d5a7da52e1161cce358c8188f76b9f70",
+        "saved_owner": 0,
+        "saved_group": 0
+      }
+    },
+    "report_sha256": "8a5bb56bc4c69d7c4c67a4107f0fc0bc20b7dbaec93bcc60d0dffff3509c2e17"
+  },
+  "normal": {
+    "overlap_seconds": [
+      32.266,
+      40.734,
+      39.735
+    ],
+    "report_sha256": "3a1ccfc436112a8606e1a8f6656b1375da38a532e93e66bc016cfc572689dcd8"
+  },
+  "checked": {
+    "overlap_seconds": [
+      27.953,
+      25.422,
+      49.453
+    ],
+    "report_sha256": "45b995cfdb6ae046af116133727bc4d4607d11b06c1e09cd1645e41e7154bf84"
+  },
+  "extra": {
+    "overlap_seconds": [
+      43.0,
+      28.375,
+      20.516,
+      17.89,
+      16.5,
+      21.141
+    ],
+    "report_sha256": "287d28156499be74e14be1eeb553d51909e77eb667ccc1aa05b91d316a019a74"
+  },
+  "cache": {
+    "runs": {
+      "cold": 0,
+      "warm": 0,
+      "locked": 1,
+      "repaired": 0,
+      "interrupted": 0,
+      "archive-locked": 1,
+      "archive-repaired": 0,
+      "archive-interrupted": 0
+    },
+    "compiler": "4dc2b50417815cbdc98c0efe0ce86787432207c9245118f4a0f91b5978cdc3ce",
+    "report_sha256": "f5dd51e42b5a86bf5feff8a96ae5b5198b421f44729ec59e3f9094675aaf9ffd"
+  },
+  "wsl_installer": {
+    "passed": 38,
+    "skipped": [
+      "test_zan_installer.InstallerTests.test_msi_lifecycle",
+      "test_zan_installer.InstallerTests.test_transient_sharing_violation_checks_winner_again",
+      "test_zan_mobile_installer.OhosTest.test_real_hap_tool_rejects_unsigned_package",
+      "test_zan_unix_installer.InstallerTests.test_native_unsigned_pkg"
+    ],
+    "tools": {
+      "toolchain/apk-shell/AndroidManifest.xml": "438ed3b447c94286686ece9b6efb4cae94fa39d833873753d03102d2ccb4bb9f",
+      "toolchain/apk-shell/apksigner.jar": "00ef9948f843fe395d2440ae3ef41405b8040a6d5d46493bd1902ac0ee6deae7"
+    },
+    "report_sha256": "9ac12fead9662073255a8377736c83504c15275f24837e2f00a74c656db1b449"
+  },
+  "receipt_sha256": {
+    "docs/evidence/TXN20b-checkpoint.json": "ba2b034dbe9a58237edf25aed87c35495c0a8bd7e4dab214c6650fb62961f51d",
+    "build/test_artifacts/txn20b-pinned/ZanMind.exe": "4f109d866784a2470679e710550c2eaa7a9eedc55e580bb02903f88380d3a30f",
+    "build/linux-delivery/dynamic-bkmou1c9/build.json": "50784b569187bfb097b8614346f79addc64511cc2203fe93ebd6cc20bb5d903c",
+    "build/linux-delivery/dynamic-bkmou1c9/ZanMind": "1eb60c2744190335f537c35c04ae51c04699f5eb25d7b52c104b7b9b4ef88016",
+    "build/linux-delivery/run-c765wbhg/ZanMind-0.1.0-linux-x64-99b8f8472d1c.deb": "99b8f8472d1cd8e84a23e70b1592b3613a73228c0c7295a9c6f613fe3d1fcb2c",
+    "build/txn20b/integration.py": "c7e34043f94007124ab053a91e9535daa028ebb969923b0b4a956178cfdf9f9d",
+    "qa/verify_delivery.py": "b614b376163346ed1840e2519abda8090cca72a42b38c05b7917dfc16cb2c803",
+    "build/p0-sdk-txn20b/bootstrap/sdk-bootstrap-acceptance.json": "958ded7f538902763839708d99f48fce05539f7958a460537161163cf3467807",
+    "build/linux-delivery/accept-ch3mq6sm/report.json": "95cc0b8228757b7dcd9f5d752102baad22f08fadd2f8fd74e4fa17ae54465668",
+    "build/linux-delivery/run-c765wbhg/report.json": "eb6db0fdf49770f924d3ad207db9d891e267816fd9d8e36de8ef2f345e66cfa6",
+    "build/linux-delivery/smoke-bdblejd1/report.json": "5a269ad11af076c3b8728b1d9bcbdc31e8aa5c601a4ab81ea52368638a767289",
+    "build/linux-delivery/dpi-nm7gifbj/report.json": "b85eec25763e97ad3bde6adff2b8cbdc0bed079d87ecc8c7e1a0eea8ffb30808",
+    "build/linux-delivery/recovery-y_w7jpd9/report.json": "7bafbe19f51b0415f5e4d7fa08e729db757a3689b68d49b94bdd1eea441e6d42",
+    "build/linux-delivery/recovery-_0sbom4x/report.json": "8a5bb56bc4c69d7c4c67a4107f0fc0bc20b7dbaec93bcc60d0dffff3509c2e17",
+    "D:/project/ZanMind/build/test_artifacts/parallel-sdk-bpjp7lb6/report.json": "3a1ccfc436112a8606e1a8f6656b1375da38a532e93e66bc016cfc572689dcd8",
+    "D:/project/ZanMind/build/test_artifacts/parallel-sdk-gpgt_b3u/report.json": "45b995cfdb6ae046af116133727bc4d4607d11b06c1e09cd1645e41e7154bf84",
+    "D:/project/ZanMind/build/test_artifacts/parallel-sdk-_o5_qjcj/report.json": "287d28156499be74e14be1eeb553d51909e77eb667ccc1aa05b91d316a019a74",
+    "build/test_artifacts/runtime-publication-jdi8wx2s/report.json": "f5dd51e42b5a86bf5feff8a96ae5b5198b421f44729ec59e3f9094675aaf9ffd",
+    "build/test_artifacts/installer-check-udtfmkc9/report.json": "9ac12fead9662073255a8377736c83504c15275f24837e2f00a74c656db1b449",
+    "build/linux-delivery/recovery-q9cwtwje/report.json": "1cd6ae2f43a5a8831c24d2bef5372b2d2947c9c63df2b488c24c654fb8aba6fe",
+    "build/linux-delivery/recovery-q9cwtwje/xattr/results.log": "0303d99d0329424ec92949f14a5f07d6085c2b8adb5e293985babdccc95bc104",
+    "build/linux-delivery/recovery-q9cwtwje/xattr/process.json": "622e5e933af15da683de28c8d85891c922c2eb930bdc791957a442542c143669",
+    "build/linux-delivery/recovery-q9cwtwje/xattr/exit.json": "d126ecc6ce2a055b9766e22407aa8b6731036d591d7de212ed8f1741ffe7efc1",
+    "build/linux-delivery/recovery-q9cwtwje/xattr/steps.txt": "b578afe4ecebded55f0ac7aa38716dd1248a96926ef65860852bd2e4a3add60b",
+    "build/txn20b/metadata-retry-negative.log": "669c9e52a173dc5266b84c3127904b41387ea8377208359d3d2e86aef964f00b",
+    "build/txn20b-linux-metadata.log": "7ae1cfa319b36878b988e01baf4ad873a4b8ba9aae071f1c507e44be13727805",
+    "build/txn20b-linux-metadata-retry.log": "73016c734620b38b1736c3f52a1c4ab9fddcaf59cd04765524543283fc8d36ed",
+    "build/txn20b/metadata.err": "1a1a9c3b299e3e80016c638227eebb4cb81dd3d8e6094152293100de14f34847",
+    "build/txn20b/metadata-retry.ps1": "8d21bb26991c4c053778802d2c9f7d0a250e681cf559449b470ebc0a622331a0",
+    "build/linux-delivery/recovery-tcg6ahcg/report.json": "ae1eaef2dd3b4a4d1ce854c3b3fd2e1053f5d98802875a505ec8c0a3b61ac4ef",
+    "build/linux-delivery/recovery-tcg6ahcg/link/results.log": "1f2eff5b2325014808fb4f44a8114dc184b97aaea363716d6b65fa460d437c06",
+    "build/linux-delivery/recovery-tcg6ahcg/link/process.json": "6cf7c668d2053e8663b79b8004ddc8a8dfe7e5cbb715fe7b087703542524f546",
+    "build/linux-delivery/recovery-tcg6ahcg/link/exit.json": "b264b151a772982bebee03f3c3a9136f4db3fe761a11a08050f63baa826ed1fb",
+    "build/linux-delivery/recovery-tcg6ahcg/link/steps.txt": "b578afe4ecebded55f0ac7aa38716dd1248a96926ef65860852bd2e4a3add60b",
+    "build/txn20b/shared-retry-negative.log": "6f682ba18f4a443f4f71119002e34bfe6c0da5403e0390bdefabb15dc8ac89eb",
+    "build/txn20b-linux-shared.log": "a8fa8dcdd73f82bee747af80590d3540345278f54aaba4cdaf52e659842405e3",
+    "build/txn20b-linux-shared-retry.log": "d57a0bb7bd83935ae3f839e4b1a5b1f37dea6eeadb33af32cb92f9b3b8a2a2f8",
+    "build/txn20b/shared.err": "87bcfd65d3a36a6a43cf399f9a4b640cf70960ca60dfffa6cffc684d4633110d",
+    "build/txn20b/shared-retry.ps1": "1eaa3a24907adc23afe18beb4a643e9f6fd63e9ed6bf6b573c3266797368f862",
+    "build/txn20b/sdk.log": "8aae74943f77a3fbe0849a93ff43aa7917bebe1600ef12ab76848cfe8f9f59ad",
+    "build/txn20b/sdk.err": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "build/txn20b/started.log": "43e4c6ca29a372d9f99871092c1c2f6e652345b6a690e1e481c5cc9c3f0af3a3",
+    "build/txn20b/serial.ps1": "60507b747b4b4d2359095fb5af8c1268120c929a077363441f86cb6f436526ed",
+    "build/txn20b/serial.log": "9965f0d33b9961b33b6971f54f2c45f5479d36e125ddca30f64f63173dfaa276",
+    "build/txn20b/serial.err": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "build/txn20b/parallel.log": "f7ec207ed7941d10e7a31d41efe55fc2c42bd23983d74787915e490202dfefc5",
+    "build/txn20b/parallel.err": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "build/txn20b/start-after.ps1": "4d6578952796b77bbc6be6bee850ae3050ec153e2e05aa1c8569be0493f1bd5c",
+    "build/txn20b/start-idle.ps1": "6434e145247b7d49fca290f82ab1a66708be65ca7b4568d988a07dcb396cc899",
+    "build/txn20b/reconcile.py": "3c433b9fbe37b3b1a8289985363a50d9f1a87af3643d62c5723b62d903ce941f",
+    "build/txn20b/after.py": "48aa7950b6938fd6cf04e8057047627b2423e5a2b2f16c82385ecf37ed66213d",
+    "build/txn20b/receipt.py": "3cc0f2adb10ae6db891d972f2c2875b643a20a5c786da8ed8af7d91c0c069666",
+    "build/txn20b/pipeline.py": "8ab1199e7c7031ad38ce5ed0fa9d04e3bc101cdb34e81af951af91bd6b345bdd",
+    "build/txn20b-accept2.log": "557cd495319b309d8123f77824af809c9fb3d3cb46d46cf6cad658a3cfe495e3",
+    "build/txn20b-dpi.log": "bbdfe459b0c8564121509863ec9f3c2507134dabeffd834a0bb6f5fdb7e7f18f",
+    "build/txn20b-build0751.log": "9486f535db29bbd62caf138759a6efb287571ce262af5d6e29b78d5f7a467383",
+    "build/txn20b-installer-wsl.log": "3fb947389f68c481c1ba967649c1c50a9bfdfc7c5edd6a3782d5cf3af86dd32e",
+    "build/txn20b-0751-normal.log": "310cd20485ae624530b4495d8b4919b0e6daede0414805d11ab10d208aca6e9e",
+    "build/txn20b-0751-checked.log": "7f201f4cc4d3add0212531dbf67ce12d517a948794a8e814904570d857fcddbe",
+    "build/txn20b-0751-extra.log": "e6c7074e66ade52b18ee61adf0dfbd22b3f846efd804b2870ee6b32da11a3ded"
+  }
+}

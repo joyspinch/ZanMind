@@ -1,0 +1,29 @@
+{
+  "scope": "Validated local receipts. Prior interim index omitted forced-exit failures from result breakdown.",
+  "formal_acceptance": false,
+  "release_authorized": false,
+  "sdk_zip": "1c99b847606a7717296d0024520c19c75beb236e8d43983cba07131fe706990e",
+  "changes": {
+    "stdlib/System/IO/AnonymousFileStage.zan": [
+      null,
+      "7e37a8687acae82dea1fe812b2e76767748eb255aa3ad624d37186a947908136"
+    ],
+    "stdlib/System/IO/FileStage.zan": [
+      "9319489fddbf921e00d2ca7b41b0325827ac0a22b886e6d5ddd42ae1abff8a30",
+      "394718a2518e50ed113bd1d9b8226b73a5ee0ceec0d7c59878e93edff39039d8"
+    ],
+    "stdlib/System/IO/LinuxReplacement.zan": [
+      "ab2a912facdf0b6806ebfa79a15c3a0c67406188976137b844c109f384cc21d3",
+      "e7821411f85745bdd7cb2e983841b0ddff594ec5d4537539e2f17e1d181e2b0b"
+    ]
+  },
+  "previous_sources": {
+    "packages/Zan.MindMap/src/MindMap/Codec/MindFile.zan": "build/txn21/MindFile.before",
+    "../zan-lang/tests/conformance/file_write_new.zan": "build/txn21b/file_write_new.zan.before"
+  },
+  "receipt_sha256": {
+    "docs/evidence/TXN21b-checkpoint.json": "8f725e9ef64df031b0a80200d9c2b29d14bfe1c31de74ad767687d1ff13b1155",
+    "build/txn21b/validation.py": "28a8bfe623224b269c16dca0e2497a58f9c42c2f6c59faab732cc839f295f253",
+    "build/txn21b/checkpoint.before": "a19e9ce36823fd66780a700c2e6961ffc6f1171d9e62c6c6df1320b02dcb000b"
+  }
+}

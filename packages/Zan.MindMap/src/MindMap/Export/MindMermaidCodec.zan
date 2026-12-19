@@ -196,7 +196,7 @@ public class MindMermaidCodec {
         if (pct >= 0) {
             taskStr = Convert.ToString(pct) + "%";
         } else {
-            MindTaskRollup tr = null;
+            MindTaskRollup tr;
             if (taskRollups.TryGetValue(topic.id, out tr) && tr != null) {
                 taskStr = tr.BadgeText() + " (" + Convert.ToString(tr.AveragePercent()) + "%)";
             }
@@ -214,7 +214,7 @@ public class MindMermaidCodec {
         }
 
         string metricStr = "";
-        MindMetricRollup mr = null;
+        MindMetricRollup mr;
         if (metricRollups.TryGetValue(topic.id, out mr) && mr != null) {
             metricStr = mr.BadgeText();
         }

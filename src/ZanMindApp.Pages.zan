@@ -1,0 +1,65 @@
+using System;
+using Zan.Gui;
+using Zan.Gui.Widget;
+using MindMap;
+
+// A compact row fits both a single board column and the modal lists. Keep its
+// controls alive across page changes so a keyboard user can keep navigating.
+internal class MindPages {
+    public Flex row;
+    public int start;
+    public int end;
+    private int size;
+    private Button previous;
+    private Button next;
+    private Label counter;
+
+    public MindPages(string id, int size) {
+        this.size = size;
+        this.row = Flex.Row();
+        this.row.ClassName = "row gap-small align-center";
+        this.row.ControlId = id + "Pages";
+        this.previous = new Button("‹");
+        this.next = new Button("›");
+        this.previous.ClassName = "secondary small";
+        this.next.ClassName = "secondary small";
+        this.previous.ControlId = id + "Prev";
+        this.next.ControlId = id + "Next";
+        this.previous.Tip = MindI18n.T("page.prev");
+        this.next.Tip = MindI18n.T("page.next");
+        this.counter = new Label("");
+        this.counter.ClassName = "text-secondary";
+        this.row.Add(this.previous);
+        this.row.Add(this.counter);
+        this.row.Add(this.next);
+    }
+
+    public void Bind(Action refresh) {
+        this.previous.Click.Add(() => { this.start = this.start - this.size; refresh(); });
+        this.next.Click.Add(() => { this.start = this.start + this.size; refresh(); });
+    }
+
+    public void UseTextButtons() {
+        this.previous.SetText(MindI18n.T("page.prev"));
+        this.next.SetText(MindI18n.T("page.next"));
+        this.previous.Tip = "";
+        this.next.Tip = "";
+    }
+
+    public void Update(int count) {
+        if (this.start < 0) { this.start = 0; }
+        int last = count > 0 ? (count - 1) / this.size : 0;
+        if (this.start > last * this.size) { this.start = last * this.size; }
+        this.end = this.start + this.size;
+        if (this.end > count) { this.end = count; }
+        this.row.Visible = last > 0;
+        this.previous.Disabled.Set(this.start == 0);
+        this.next.Disabled.Set(this.end == count);
+        this.counter.Text.Set(Convert.ToString(this.start / this.size + 1) + " / " + Convert.ToString(last + 1));
+    }
+
+    public void Unbind() {
+        this.previous.Click.Clear();
+        this.next.Click.Clear();
+    }
+}

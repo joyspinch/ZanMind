@@ -1,0 +1,91 @@
+{
+  "scope": "Local Windows x64 candidate SDK, isolated WSL2 installation checks. No ARM64 execution.",
+  "sdk_zip": "5af8acb8652b7eb9aa3aa556b3d673e4f0f3cfcf76a85a57ea63f62f09b8da77",
+  "compiler": "4dc2b50417815cbdc98c0efe0ce86787432207c9245118f4a0f91b5978cdc3ce",
+  "formal_acceptance": false,
+  "release_authorized": false,
+  "arm64": {
+    "executed": false
+  },
+  "normal": {
+    "overlap_seconds": [
+      26.703,
+      29.89,
+      26.078
+    ],
+    "report_sha256": "15280ff76f57e118226ad859ebaa638e4d6ecba18b427b6396054019143cd9f8"
+  },
+  "checked": {
+    "overlap_seconds": [
+      34.468,
+      43.375,
+      39.328
+    ],
+    "report_sha256": "c625217f41435e33ad1ca8bc4fcce8c5b02a4925e85d5aeb7c40223ae5d424ec"
+  },
+  "extra": {
+    "overlap_seconds": [
+      24.359,
+      24.875,
+      22.453,
+      16.89,
+      16.047,
+      13.36
+    ],
+    "report_sha256": "1f2d83dc9eebe92f67c40532a82cd5aa0b88f3bcf258e6c070c8e28c540a8b4b"
+  },
+  "publication": {
+    "runs": {
+      "cold": 0,
+      "warm": 0,
+      "locked": 1,
+      "repaired": 0,
+      "interrupted": 0,
+      "archive-locked": 1,
+      "archive-repaired": 0,
+      "archive-interrupted": 0
+    },
+    "compiler": "4dc2b50417815cbdc98c0efe0ce86787432207c9245118f4a0f91b5978cdc3ce",
+    "report_sha256": "000876d5331ff02cdadc431ce322e3aff39ff6519bb8e06ccc997af8b9e6b3f3"
+  },
+  "wsl_installer": {
+    "passed": 38,
+    "skipped": [
+      "test_zan_installer.InstallerTests.test_msi_lifecycle",
+      "test_zan_installer.InstallerTests.test_transient_sharing_violation_checks_winner_again",
+      "test_zan_mobile_installer.OhosTest.test_real_hap_tool_rejects_unsigned_package",
+      "test_zan_unix_installer.InstallerTests.test_native_unsigned_pkg"
+    ],
+    "tools": {
+      "toolchain/apk-shell/AndroidManifest.xml": "438ed3b447c94286686ece9b6efb4cae94fa39d833873753d03102d2ccb4bb9f",
+      "toolchain/apk-shell/apksigner.jar": "00ef9948f843fe395d2440ae3ef41405b8040a6d5d46493bd1902ac0ee6deae7"
+    },
+    "report_sha256": "1a08cdd4f56788c997d1f5c53f54f33a4698a734053a342504ad78ad2b5e7784"
+  },
+  "receipt_sha256": {
+    "docs/evidence/TXN23c-checkpoint.json": "57634cfb8c43aeca9097712aefa7fc84f649adf4f57ff7bbb928496f3a773ad4",
+    "build/txn23c/integration.py": "054a0284da1cb3cb7963ca714046015633f3b3448b36583ef9ec40830a626f8e",
+    "build/txn23c/sdk.log": "20707199c70fb63e0f81e5739a5aab95147219d54329a16fd4a873e6d7eecc09",
+    "build/txn23c/sdk.err": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "build/p0-sdk-txn23c/bootstrap/sdk-bootstrap-acceptance.json": "f262f343e1d605d9cd2df001878190b154186698cb7d8422fd351b7cac5e8403",
+    "build/txn23c/parallel.log": "0ef4c679296a529e8e588051d33d91024e829317c2284e174739ad45b56f5316",
+    "build/txn23c/parallel.err": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "build/txn23c/parallel.ps1": "62cb1a2086da24ed228a324b37d9af6f71ab9ad463bdb89ece82b49da13ba430",
+    "build/txn23c/publication.ps1": "d8d99211eec74e772fee8fba30ba9cdcc6d09db088ecc377282244b1543626ca",
+    "build/txn23c/wsl-checks.ps1": "aa8b5318bdc730964a3f5d11b73de25d8772fc0a105dd7b35d3e2f3a246feb33",
+    "build/txn23c-installer-wsl.log": "691646ff37e12d30cda70b8a52a513a136ae201c1b02c8569e765d6d5db583ef",
+    "build/test_artifacts/parallel-sdk-49f56vfn/report.json": "15280ff76f57e118226ad859ebaa638e4d6ecba18b427b6396054019143cd9f8",
+    "build/txn23c-0751-normal.log": "fc8624b63fb06c742529469978344fed86cdb2620f71f531fc1cafbfb1fa0e21",
+    "build/test_artifacts/parallel-sdk-7gl1livc/report.json": "c625217f41435e33ad1ca8bc4fcce8c5b02a4925e85d5aeb7c40223ae5d424ec",
+    "build/txn23c-0751-checked.log": "d84e04e5d7af7bfde08141e9de269f35c8d78f1f54377b8debfbb3dee47acc4d",
+    "build/test_artifacts/parallel-sdk-evnhcy2a/report.json": "1f2d83dc9eebe92f67c40532a82cd5aa0b88f3bcf258e6c070c8e28c540a8b4b",
+    "build/txn23c-0751-extra.log": "08e149d5e3e9ab49b0c295fad779f76cf94f9de5374add0f0cdec3922f4cd9ff",
+    "build/test_artifacts/runtime-publication-bjjb76ww/report.json": "000876d5331ff02cdadc431ce322e3aff39ff6519bb8e06ccc997af8b9e6b3f3",
+    "build/test_artifacts/installer-check-fw3yg71i/report.json": "1a08cdd4f56788c997d1f5c53f54f33a4698a734053a342504ad78ad2b5e7784",
+    "build/test_artifacts/installer-check-fw3yg71i/tests.log": "689cea906ec2bac5a6251da86661cd83cb4e75743a4d035d7cb5becfdc7ce7e2",
+    "build/txn23c/integration-started.log": "176b756b1769da1dec1865ee9cffc0ac73f7ec5c7f6e537b6e588a892cc413b6",
+    "build/txn23c/publication.log": "c0cd62caaaf1816f54ad6f19df26d434cb66b1bcdcc32d8fb63c9bb0acf69d47",
+    "build/txn23c/wsl-checks.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "build/txn23c/wsl-checks.err": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}

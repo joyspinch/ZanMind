@@ -11,7 +11,7 @@ public class MindSvgExporter {
         return MindSvgExporter.ExportSheetWithWorkbook(sheet, layout, padding, null);
     }
 
-    public static string ExportSheetWithWorkbook(MindSheet sheet, MindLayoutResult layout, double padding, MindWorkbook wb) {
+    public static string ExportSheetWithWorkbook(MindSheet sheet, MindLayoutResult layout, double padding, MindWorkbook? wb) {
         if (sheet == null) { return ""; }
         MindTheme theme = sheet.ResolveTheme();
         double pad = padding >= 0.0 ? padding : 32.0;
@@ -93,7 +93,7 @@ public class MindSvgExporter {
         // 4. 主题节点 (Nodes + 图片 + 文字 + 折叠徽标 + 图标/标签) — O(1) topicMap 查询
         for (int i = 0; i < layout.nodes.Count; i = i + 1) {
             MindLayoutNode node = layout.nodes[i];
-            MindTopic topic = layout.FindTopic(node.topicId);
+            MindTopic? topic = layout.FindTopic(node.topicId);
             if (topic == null) { topic = sheet.FindTopic(node.topicId); }
             MindSvgExporter.RenderNode(sb, node, topic, theme, wb);
         }
@@ -129,10 +129,13 @@ public class MindSvgExporter {
         sb.Append("\" stroke-width=\"1.5\" stroke-dasharray=\"6,4\"/>\n");
 
         if (b.title != null && b.title.Length > 0) {
-            double pillW = (double)(b.title.Length * 7 + 16);
+            ApproxTextMeasurer measurer = new ApproxTextMeasurer();
+            string caption = MindLayoutEngine.FitCaption(b.title, b.w - 36.0, 11, measurer);
+            double pillW = measurer.MeasureWidth(caption, 11, false) + 16.0;
             if (pillW < 42.0) { pillW = 42.0; }
+            double pillX = b.alignTitleRight ? b.x + b.w - 10.0 - pillW : b.x + 10.0;
             sb.Append("      <rect x=\"");
-            sb.Append(MindSvgExporter.Fmt(b.x + 10.0));
+            sb.Append(MindSvgExporter.Fmt(pillX));
             sb.Append("\" y=\"");
             sb.Append(MindSvgExporter.Fmt(b.y - 11.0));
             sb.Append("\" width=\"");
@@ -141,11 +144,11 @@ public class MindSvgExporter {
             sb.Append(MindSvgExporter.Attr(border));
             sb.Append("\"/>\n");
             sb.Append("      <text x=\"");
-            sb.Append(MindSvgExporter.Fmt(b.x + 18.0));
+            sb.Append(MindSvgExporter.Fmt(pillX + 8.0));
             sb.Append("\" y=\"");
             sb.Append(MindSvgExporter.Fmt(b.y + 3.0));
             sb.Append("\" font-family=\"'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif\" font-size=\"11\" font-weight=\"bold\" fill=\"#FFFFFF\">");
-            sb.Append(MindSvgExporter.Text(b.title));
+            sb.Append(MindSvgExporter.Text(caption));
             sb.Append("</text>\n");
         }
         sb.Append("    </g>\n");
@@ -158,7 +161,7 @@ public class MindSvgExporter {
 
         sb.Append("    <path d=\"");
         bool useBezier = (e.lineStyle == MindLineStyle.Bezier || e.lineStyle == MindLineStyle.CurvedTapered || e.lineStyle == MindLineStyle.Auto);
-        if (useBezier) {
+        if (useBezier && !e.rerouted) {
             sb.Append("M ");
             sb.Append(MindSvgExporter.Fmt(e.x0));
             sb.Append(" ");
@@ -295,7 +298,7 @@ public class MindSvgExporter {
         sb.Append("    </g>\n");
     }
 
-    private static void RenderNode(StringBuilder sb, MindLayoutNode node, MindTopic topic, MindTheme theme, MindWorkbook wb) {
+    private static void RenderNode(StringBuilder sb, MindLayoutNode node, MindTopic? topic, MindTheme theme, MindWorkbook? wb) {
         if (node == null) { return; }
         string fill = (node.fillColor != null && node.fillColor.Length > 0) ? node.fillColor : theme.subFill;
         string textCol = (node.textColor != null && node.textColor.Length > 0) ? node.textColor : theme.subText;
@@ -377,10 +380,11 @@ public class MindSvgExporter {
         }
 
         // 嵌入节点图片（Base64 Data URI）
-        if (node.hasImage && topic != null && topic.image != null && topic.image.src != null && wb != null) {
-            string resKey = topic.image.src;
+        MindImageRef? picture = topic != null ? topic.image : null;
+        if (node.hasImage && topic != null && picture != null && picture.src != null && wb != null) {
+            string resKey = picture.src;
             if (resKey.StartsWith("xap:")) { resKey = resKey.Substring(4); }
-            byte[] imgBytes = wb.GetResource(resKey);
+            byte[]? imgBytes = wb.GetResource(resKey);
             if (imgBytes != null && imgBytes.Length > 0) {
                 string mime = MindSvgExporter.GuessImageMime(resKey, imgBytes);
                 string b64 = Convert.ToBase64String(imgBytes);
@@ -467,14 +471,13 @@ public class MindSvgExporter {
                 }
             }
 
-            if (topic.labels != null && topic.labels.Count > 0) {
-                double lx = node.x;
-                double ly = node.y + node.h + 4.0;
-                for (int i = 0; i < topic.labels.Count; i = i + 1) {
-                    string lbl = topic.labels[i];
-                    if (lbl == null || lbl.Length == 0) { continue; }
-                    double lw = (double)(lbl.Length * 9 + 12);
-                    if (lw < 28.0) { lw = 28.0; }
+            if (node.labelBoxes != null) {
+                for (int i = 0; i < node.labelBoxes.Count; i = i + 1) {
+                    MindLayoutLabel box = node.labelBoxes[i];
+                    string lbl = box.text;
+                    double lx = node.x + box.x;
+                    double ly = node.textY + node.textH + box.y;
+                    double lw = box.w;
                     sb.Append("      <rect x=\"");
                     sb.Append(MindSvgExporter.Fmt(lx));
                     sb.Append("\" y=\"");
@@ -493,7 +496,6 @@ public class MindSvgExporter {
                     sb.Append("\">");
                     sb.Append(MindSvgExporter.Text(lbl));
                     sb.Append("</text>\n");
-                    lx = lx + lw + 4.0;
                 }
             }
         }
@@ -549,18 +551,27 @@ public class MindSvgExporter {
         sb.Append(MindSvgExporter.Fmt(rel.x0));
         sb.Append(" ");
         sb.Append(MindSvgExporter.Fmt(rel.y0));
-        sb.Append(" C ");
-        sb.Append(MindSvgExporter.Fmt(rel.cx1));
-        sb.Append(" ");
-        sb.Append(MindSvgExporter.Fmt(rel.cy1));
-        sb.Append(", ");
-        sb.Append(MindSvgExporter.Fmt(rel.cx2));
-        sb.Append(" ");
-        sb.Append(MindSvgExporter.Fmt(rel.cy2));
-        sb.Append(", ");
-        sb.Append(MindSvgExporter.Fmt(rel.x1));
-        sb.Append(" ");
-        sb.Append(MindSvgExporter.Fmt(rel.y1));
+        if (rel.rerouted) {
+            for (int i = 1; i < rel.sampleX.Count; i = i + 1) {
+                sb.Append(" L ");
+                sb.Append(MindSvgExporter.Fmt(rel.sampleX[i]));
+                sb.Append(" ");
+                sb.Append(MindSvgExporter.Fmt(rel.sampleY[i]));
+            }
+        } else {
+            sb.Append(" C ");
+            sb.Append(MindSvgExporter.Fmt(rel.cx1));
+            sb.Append(" ");
+            sb.Append(MindSvgExporter.Fmt(rel.cy1));
+            sb.Append(", ");
+            sb.Append(MindSvgExporter.Fmt(rel.cx2));
+            sb.Append(" ");
+            sb.Append(MindSvgExporter.Fmt(rel.cy2));
+            sb.Append(", ");
+            sb.Append(MindSvgExporter.Fmt(rel.x1));
+            sb.Append(" ");
+            sb.Append(MindSvgExporter.Fmt(rel.y1));
+        }
         sb.Append("\" fill=\"none\" stroke=\"");
         sb.Append(MindSvgExporter.Attr(color));
         sb.Append("\" stroke-width=\"1.8\"");
@@ -570,9 +581,11 @@ public class MindSvgExporter {
         sb.Append(" marker-end=\"url(#zm-arrow)\"/>\n");
 
         if (rel.title != null && rel.title.Length > 0) {
-            double midX = 0.125 * rel.x0 + 0.375 * rel.cx1 + 0.375 * rel.cx2 + 0.125 * rel.x1;
-            double midY = 0.125 * rel.y0 + 0.375 * rel.cy1 + 0.375 * rel.cy2 + 0.125 * rel.y1;
-            double pw = (double)(rel.title.Length * 8 + 14);
+            double midX = rel.labelX;
+            double midY = rel.labelY;
+            ApproxTextMeasurer measurer = new ApproxTextMeasurer();
+            string caption = MindLayoutEngine.FitCaption(rel.title, 220.0, 11, measurer);
+            double pw = measurer.MeasureWidth(caption, 11, false) + 14.0;
             if (pw < 34.0) { pw = 34.0; }
             sb.Append("      <rect x=\"");
             sb.Append(MindSvgExporter.Fmt(midX - pw * 0.5));
@@ -592,7 +605,7 @@ public class MindSvgExporter {
             sb.Append("\" text-anchor=\"middle\" font-family=\"'Segoe UI', 'Microsoft YaHei', sans-serif\" font-size=\"11\" fill=\"");
             sb.Append(MindSvgExporter.Attr(color));
             sb.Append("\">");
-            sb.Append(MindSvgExporter.Text(rel.title));
+            sb.Append(MindSvgExporter.Text(caption));
             sb.Append("</text>\n");
         }
         sb.Append("    </g>\n");

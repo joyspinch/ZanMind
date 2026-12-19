@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
-using Gui;
-using Gui.Widget;
+using Zan.Gui;
+using Zan.Gui.Widget;
 using MindMap;
 using MindMap.Models;
 
@@ -18,7 +18,7 @@ partial class ZanMindApp {
         MindSheet sheet = canvas.ActiveSheet();
         if (app == null || sheet == null) { return; }
 
-        MindFilterCriteria cur = canvas.ActiveSpotlightCriteria();
+        MindFilterCriteria? cur = canvas.ActiveSpotlightCriteria();
         MindFilterCriteria draft = new MindFilterCriteria();
         if (cur != null) {
             draft.query = cur.query;
@@ -31,6 +31,7 @@ partial class ZanMindApp {
         root.ClassName = "column gap-small";
 
         Input queryIn = new Input(MindI18n.T("flt.query_ph"));
+        queryIn.ControlId = "FilterQuery";
         queryIn.SetText(draft.query != null ? draft.query : "");
         root.Add(queryIn);
 
@@ -47,7 +48,7 @@ partial class ZanMindApp {
         // 优先级快筛按钮行
         Flex prioRow = Flex.Row();
         prioRow.ClassName = "row gap-small";
-        Button pmAll = new Button("All P");
+        Button pmAll = new Button(MindI18n.T("flt.any_marker"));
         Button pm1 = new Button("P1");
         Button pm2 = new Button("P2");
         Button pm3 = new Button("P3");
@@ -56,29 +57,30 @@ partial class ZanMindApp {
         prioRow.Add(pmAll); prioRow.Add(pm1); prioRow.Add(pm2); prioRow.Add(pm3); prioRow.Add(pmStar); prioRow.Add(pmFlag);
         root.Add(prioRow);
 
-        // 已有标签快速筛选行（最多展示前 8 个标签）
         List<string> allLabels = MindAnalytics.CollectAllLabels(sheet);
-        List<Button> labelBtns = new List<Button>();
-        if (allLabels.Count > 0) {
-            Flex lblRow = Flex.Row();
-            lblRow.ClassName = "row gap-small";
-            Button lAll = new Button("#All");
-            lAll.ClassName = draft.label == "" ? "primary small" : "secondary small";
-            labelBtns.Add(lAll);
-            lblRow.Add(lAll);
-            int maxLbl = allLabels.Count < 7 ? allLabels.Count : 7;
-            for (int i = 0; i < maxLbl; i = i + 1) {
-                Button lb = new Button("#" + allLabels[i]);
-                lb.ClassName = draft.label == allLabels[i] ? "primary small" : "secondary small";
-                labelBtns.Add(lb);
-                lblRow.Add(lb);
-            }
-            root.Add(lblRow);
+        SelectBox labels = new SelectBox();
+        labels.ControlId = "FilterLabel";
+        labels.InlineStyle("width:100%;min-width:0");
+        labels.AddOption(MindI18n.T("flt.any_label"));
+        if (draft.label != "" && !allLabels.Contains(draft.label)) { allLabels.Add(draft.label); }
+        int selected = 0;
+        for (int i = 0; i < allLabels.Count; i = i + 1) {
+            labels.AddOption(allLabels[i].Replace("\n", " ").Replace("\r", " "));
+            if (allLabels[i] == draft.label) { selected = i + 1; }
         }
-
+        labels.SetIndex(selected);
+        labels.Filterable(true);
+        labels.FilterHint(MindI18n.T("flt.search_labels"));
+        if (allLabels.Count > 0) { root.Add(labels); }
+        MindPages pages = new MindPages("Filter", 6);
+        Flex resultsHeader = Flex.Row();
+        resultsHeader.ClassName = "row gap-small align-center";
         Label countLbl = new Label("");
         countLbl.ClassName = "text-secondary";
-        root.Add(countLbl);
+        countLbl.InlineStyle("flex:1;min-width:0");
+        resultsHeader.Add(countLbl);
+        resultsHeader.Add(pages.row);
+        root.Add(resultsHeader);
 
         Flex resultList = Flex.Column();
         resultList.ClassName = "column gap-small";
@@ -102,12 +104,6 @@ partial class ZanMindApp {
             pm3.ClassName = draft.marker == "priority-3" ? "primary small" : "secondary small";
             pmStar.ClassName = draft.marker == "star-yellow" ? "primary small" : "secondary small";
             pmFlag.ClassName = draft.marker == "flag-red" ? "primary small" : "secondary small";
-            if (labelBtns.Count > 0) {
-                labelBtns[0].ClassName = draft.label == "" ? "primary small" : "secondary small";
-                for (int i = 1; i < labelBtns.Count && (i - 1) < allLabels.Count; i = i + 1) {
-                    labelBtns[i].ClassName = draft.label == allLabels[i - 1] ? "primary small" : "secondary small";
-                }
-            }
         };
 
         Action rebuild = null;
@@ -118,23 +114,11 @@ partial class ZanMindApp {
             resultBtns.Clear();
             resultList.RemoveAll();
 
-            MindSheet activeSheet = canvas.ActiveSheet();
-            List<string> hits = new List<string>();
-            if (draft.IsActive()) {
-                MindSpotlightResult sp = MindAnalytics.ComputeSpotlight(activeSheet, draft);
-                hits = sp.orderedMatchIds;
-            } else {
-                List<MindTaskItem> tasks = MindAnalytics.CollectBoardItems(activeSheet, true);
-                for (int i = 0; i < tasks.Count; i = i + 1) { hits.Add(tasks[i].topicId); }
-            }
-
-            string cntText = MindI18n.TFmt("flt.count", Convert.ToString(hits.Count));
-            countLbl.Text = cntText;
-
-            int shown = hits.Count < 8 ? hits.Count : 8;
-            for (int i = 0; i < shown; i = i + 1) {
-                MindTopic t = activeSheet.FindTopic(hits[i]);
-                if (t == null) { continue; }
+            List<MindTopic> hits = MindAnalytics.FilterTopics(sheet, draft);
+            pages.Update(hits.Count);
+            countLbl.Text.Set(MindI18n.TFmt("flt.count", Convert.ToString(hits.Count)));
+            for (int i = pages.start; i < pages.end; i = i + 1) {
+                MindTopic t = hits[i];
                 int pct = MindAnalytics.TopicTaskPercent(t);
                 int prio = MindAnalytics.TopicPriority(t);
                 string prefix = "";
@@ -145,15 +129,19 @@ partial class ZanMindApp {
 
                 Flex row = Flex.Row();
                 row.ClassName = "row gap-small";
-                Button jumpBtn = new Button(prefix + tTitle);
+                Button jumpBtn = new Button(prefix + tTitle.Replace("\n", " ").Replace("\r", " "));
+                jumpBtn.ControlId = "FilterJump" + Convert.ToString(i);
                 jumpBtn.ClassName = "secondary small";
-                jumpBtn.InlineStyle("flex:1");
+                jumpBtn.InlineStyle("flex:1;min-width:0");
                 jumpBtn.Click.Add(() => {
                     canvas.SelectTopic(tid, true);
                     dialog.Hide();
                 });
 
                 Button toggleBtn = new Button(pct >= 100 ? "↺" : "✓");
+                toggleBtn.ControlId = "FilterToggle" + Convert.ToString(i);
+                toggleBtn.InlineStyle("min-width:38px;flex-shrink:0");
+                toggleBtn.Tip = MindI18n.T(pct >= 100 ? "flt.reopen" : "flt.complete");
                 toggleBtn.ClassName = pct >= 100 ? "secondary small" : "primary small";
                 toggleBtn.Click.Add(() => {
                     canvas.SetTopicTaskStatus(tid, pct >= 100 ? 1 : 3);
@@ -169,27 +157,27 @@ partial class ZanMindApp {
             app.RequestRedraw();
         };
 
-        queryIn.Change.Add(rebuild);
-        tm0.Click.Add(() => { draft.taskMode = 0; rebuild(); });
-        tm1.Click.Add(() => { draft.taskMode = 1; rebuild(); });
-        tm2.Click.Add(() => { draft.taskMode = 2; rebuild(); });
-        tm3.Click.Add(() => { draft.taskMode = 3; rebuild(); });
-        pmAll.Click.Add(() => { draft.marker = ""; rebuild(); });
-        pm1.Click.Add(() => { draft.marker = "priority-1"; rebuild(); });
-        pm2.Click.Add(() => { draft.marker = "priority-2"; rebuild(); });
-        pm3.Click.Add(() => { draft.marker = "priority-3"; rebuild(); });
-        pmStar.Click.Add(() => { draft.marker = "star-yellow"; rebuild(); });
-        pmFlag.Click.Add(() => { draft.marker = "flag-red"; rebuild(); });
-
-        if (labelBtns.Count > 0) {
-            labelBtns[0].Click.Add(() => { draft.label = ""; rebuild(); });
-            for (int i = 1; i < labelBtns.Count && (i - 1) < allLabels.Count; i = i + 1) {
-                string lblVal = allLabels[i - 1];
-                labelBtns[i].Click.Add(() => { draft.label = lblVal; rebuild(); });
-            }
-        }
+        pages.Bind(rebuild);
+        Action reset = () => { pages.start = 0; rebuild(); };
+        labels.Change.Add(() => {
+            int index = labels.Selected() - 1;
+            draft.label = index >= 0 && index < allLabels.Count ? allLabels[index] : "";
+            reset();
+        });
+        queryIn.Change.Add(reset);
+        tm0.Click.Add(() => { draft.taskMode = 0; reset(); });
+        tm1.Click.Add(() => { draft.taskMode = 1; reset(); });
+        tm2.Click.Add(() => { draft.taskMode = 2; reset(); });
+        tm3.Click.Add(() => { draft.taskMode = 3; reset(); });
+        pmAll.Click.Add(() => { draft.marker = ""; reset(); });
+        pm1.Click.Add(() => { draft.marker = "priority-1"; reset(); });
+        pm2.Click.Add(() => { draft.marker = "priority-2"; reset(); });
+        pm3.Click.Add(() => { draft.marker = "priority-3"; reset(); });
+        pmStar.Click.Add(() => { draft.marker = "star-yellow"; reset(); });
+        pmFlag.Click.Add(() => { draft.marker = "flag-red"; reset(); });
 
         Button clearBtn = new Button(MindI18n.T("flt.clear_spotlight"));
+        clearBtn.ControlId = "FilterClear";
         clearBtn.ClassName = "secondary small";
         clearBtn.Click.Add(() => {
             canvas.ClearSpotlightFilter();
@@ -198,11 +186,12 @@ partial class ZanMindApp {
         });
 
         Button applyBtn = new Button(MindI18n.T("flt.apply_spotlight"));
+        applyBtn.ControlId = "FilterApply";
         applyBtn.ClassName = "primary small";
         applyBtn.Click.Add(() => {
             draft.query = queryIn.GetText().Trim();
-            if (!draft.IsActive()) { draft.taskMode = 1; }
-            canvas.SetSpotlightFilter(draft);
+            if (draft.IsActive()) { canvas.SetSpotlightFilter(draft); }
+            else { canvas.ClearSpotlightFilter(); }
             RefreshStatusBar();
             dialog.Hide();
         });
@@ -215,9 +204,9 @@ partial class ZanMindApp {
                 pmAll.Click.Clear(); pm1.Click.Clear(); pm2.Click.Clear(); pm3.Click.Clear();
                 pmStar.Click.Clear(); pmFlag.Click.Clear();
                 clearBtn.Click.Clear(); applyBtn.Click.Clear();
-                for (int i = 0; i < labelBtns.Count; i = i + 1) { labelBtns[i].Click.Clear(); }
+                labels.Change.Clear();
+                pages.Unbind();
                 for (int i = 0; i < resultBtns.Count; i = i + 1) { resultBtns[i].Click.Clear(); }
-                labelBtns.Clear();
                 resultBtns.Clear();
                 resultList.RemoveAll();
                 syncChipStyles = null;
@@ -259,8 +248,28 @@ partial class ZanMindApp {
         topRow.Add(statsLbl);
         root.Add(topRow);
 
-        Flex columnsRow = Flex.Row();
-        columnsRow.ClassName = "row gap-small";
+        Grid columnsRow = Grid.Of(4);
+        columnsRow.ClassName = "gap-small";
+        columnsRow.InlineStyle("min-width:0;width:100%");
+        List<MindPages> pages = new List<MindPages>();
+        List<Flex> columns = new List<Flex>();
+        List<Label> headers = new List<Label>();
+        for (int i = 0; i < 4; i = i + 1) {
+            Flex col = Flex.Column();
+            col.ClassName = "column gap-small";
+            col.InlineStyle("min-width:0;padding:8px;border:1px solid var(--divider);border-radius:8px");
+            Label header = new Label("");
+            headers.Add(header);
+            col.Add(header);
+            MindPages page = new MindPages("Board" + Convert.ToString(i), 4);
+            pages.Add(page);
+            col.Add(page.row);
+            Flex cards = Flex.Column();
+            cards.ClassName = "column gap-small";
+            columns.Add(cards);
+            col.Add(cards);
+            columnsRow.Add(col);
+        }
         root.Add(columnsRow);
 
         Modal dialog = new Modal(MindI18n.T("kanban.title"));
@@ -271,7 +280,6 @@ partial class ZanMindApp {
         rebuildBoard = () => {
             for (int i = 0; i < cardBtns.Count; i = i + 1) { cardBtns[i].Click.Clear(); }
             cardBtns.Clear();
-            columnsRow.RemoveAll();
 
             modeAllBtn.ClassName = !tasksOnly ? "primary small" : "secondary small";
             modeTaskBtn.ClassName = tasksOnly ? "primary small" : "secondary small";
@@ -294,19 +302,25 @@ partial class ZanMindApp {
             int totalTasks = colTodo.Count + colDoing.Count + colDone.Count;
             string statsTxt = MindI18n.T("kanban.col_done") + ": " + Convert.ToString(colDone.Count)
                 + " / " + Convert.ToString(totalTasks);
-            statsLbl.Text = statsTxt;
+            statsLbl.Text.Set(statsTxt);
 
-            AddKanbanColumn(columnsRow, cardBtns, dialog, MindI18n.T("kanban.col_backlog"), colBacklog, 0, rebuildBoard);
-            AddKanbanColumn(columnsRow, cardBtns, dialog, MindI18n.T("kanban.col_todo"), colTodo, 1, rebuildBoard);
-            AddKanbanColumn(columnsRow, cardBtns, dialog, MindI18n.T("kanban.col_doing"), colDoing, 2, rebuildBoard);
-            AddKanbanColumn(columnsRow, cardBtns, dialog, MindI18n.T("kanban.col_done"), colDone, 3, rebuildBoard);
+            AddKanbanColumn(columns[0], headers[0], pages[0], cardBtns, dialog, MindI18n.T("kanban.col_backlog"), colBacklog, 0, rebuildBoard);
+            AddKanbanColumn(columns[1], headers[1], pages[1], cardBtns, dialog, MindI18n.T("kanban.col_todo"), colTodo, 1, rebuildBoard);
+            AddKanbanColumn(columns[2], headers[2], pages[2], cardBtns, dialog, MindI18n.T("kanban.col_doing"), colDoing, 2, rebuildBoard);
+            AddKanbanColumn(columns[3], headers[3], pages[3], cardBtns, dialog, MindI18n.T("kanban.col_done"), colDone, 3, rebuildBoard);
             app.RequestRedraw();
         };
 
-        modeAllBtn.Click.Add(() => { tasksOnly = false; rebuildBoard(); });
-        modeTaskBtn.Click.Add(() => { tasksOnly = true; rebuildBoard(); });
+        for (int i = 0; i < pages.Count; i = i + 1) { pages[i].Bind(rebuildBoard); }
+        Action resetBoard = () => {
+            for (int i = 0; i < pages.Count; i = i + 1) { pages[i].start = 0; }
+            rebuildBoard();
+        };
+        modeAllBtn.Click.Add(() => { tasksOnly = false; resetBoard(); });
+        modeTaskBtn.Click.Add(() => { tasksOnly = true; resetBoard(); });
 
         Button closeBtn = new Button(MindI18n.T("dlg.close"));
+        closeBtn.ControlId = "BoardClose";
         closeBtn.ClassName = "primary small";
         closeBtn.Click.Add(() => { dialog.Hide(); });
         dialog.Actions(new List<Control> { closeBtn });
@@ -317,6 +331,7 @@ partial class ZanMindApp {
                 closeBtn.Click.Clear();
                 for (int i = 0; i < cardBtns.Count; i = i + 1) { cardBtns[i].Click.Clear(); }
                 cardBtns.Clear();
+                for (int i = 0; i < pages.Count; i = i + 1) { pages[i].Unbind(); }
                 columnsRow.RemoveAll();
                 rebuildBoard = null;
                 dialog.Close.Clear();
@@ -328,7 +343,9 @@ partial class ZanMindApp {
     }
 
     static void AddKanbanColumn(
-        Flex columnsRow,
+        Flex col,
+        Label hdr,
+        MindPages page,
         List<Button> cardBtns,
         Modal dialog,
         string colTitle,
@@ -336,24 +353,21 @@ partial class ZanMindApp {
         int statusCode,
         Action rebuildBoard
     ) {
-        Flex col = Flex.Column();
-        col.ClassName = "column gap-small";
-        col.InlineStyle("flex:1;min-width:0;padding:8px;border:1px solid var(--divider);border-radius:8px");
-
-        Label hdr = new Label(colTitle + " (" + Convert.ToString(items.Count) + ")");
-        col.Add(hdr);
-
-        int limit = items.Count < 7 ? items.Count : 7;
-        for (int i = 0; i < limit; i = i + 1) {
+        col.RemoveAll();
+        hdr.Text.Set(colTitle + " (" + Convert.ToString(items.Count) + ")");
+        page.Update(items.Count);
+        for (int i = page.start; i < page.end; i = i + 1) {
+            string key = "Board" + Convert.ToString(statusCode) + "Item" + Convert.ToString(i);
             MindTaskItem item = items[i];
             string tid = item.topicId;
             string caption = (item.priority > 0 ? ("[P" + Convert.ToString(item.priority) + "] ") : "") + item.title;
-            caption = TruncateUtf8Safe(caption, 28);
+            caption = caption.Replace("\n", " ").Replace("\r", " ");
 
             Flex card = Flex.Column();
             card.ClassName = "column gap-small";
-            card.InlineStyle("padding:6px;border:1px solid var(--divider);border-radius:6px");
+            card.InlineStyle("min-width:0;padding:6px;border:1px solid var(--divider);border-radius:6px");
             Label cardTitle = new Label(caption);
+            cardTitle.InlineStyle("min-width:0;width:100%");
             card.Add(cardTitle);
 
             Flex actRow = Flex.Row();
@@ -361,6 +375,7 @@ partial class ZanMindApp {
 
             if (statusCode > 0) {
                 Button leftBtn = new Button("←");
+                leftBtn.ControlId = key + "Left";
                 leftBtn.ClassName = "secondary tiny";
                 int prevSt = statusCode - 1;
                 leftBtn.Click.Add(() => {
@@ -372,6 +387,7 @@ partial class ZanMindApp {
             }
             if (statusCode < 3) {
                 Button rightBtn = new Button("→");
+                rightBtn.ControlId = key + "Right";
                 rightBtn.ClassName = "primary tiny";
                 int nextSt = statusCode + 1;
                 rightBtn.Click.Add(() => {
@@ -383,6 +399,7 @@ partial class ZanMindApp {
             }
 
             Button goBtn = new Button(MindI18n.T("kanban.locate"));
+            goBtn.ControlId = key + "Locate";
             goBtn.ClassName = "text tiny";
             goBtn.Click.Add(() => {
                 canvas.SelectTopic(tid, true);
@@ -395,12 +412,6 @@ partial class ZanMindApp {
             col.Add(card);
         }
 
-        if (items.Count > limit) {
-            Label more = new Label("+" + Convert.ToString(items.Count - limit) + " ...");
-            more.ClassName = "text-secondary";
-            col.Add(more);
-        }
-        columnsRow.Add(col);
     }
 
     // ==================== 3. 内部主题双链选择器（xmind:#topicId） ====================
@@ -408,7 +419,7 @@ partial class ZanMindApp {
     static void OpenInternalLinkPickerModal() {
         if (ui == null || canvas == null || canvas.IsEditing() || documentPrompt != null) { return; }
         App app = ui.GetApp();
-        MindTopic sel = canvas.SelectedTopic();
+        MindTopic? sel = canvas.SelectedTopic();
         if (app == null || sel == null) { return; }
 
         string sourceId = sel.id;
@@ -419,7 +430,17 @@ partial class ZanMindApp {
         root.ClassName = "column gap-small";
 
         Input filterIn = new Input(MindI18n.T("link.search_ph"));
+        filterIn.ControlId = "LinkQuery";
         root.Add(filterIn);
+        MindPages pages = new MindPages("Link", 8);
+        Flex header = Flex.Row();
+        header.ClassName = "row gap-small align-center";
+        Label count = new Label("");
+        count.ClassName = "text-secondary";
+        count.InlineStyle("flex:1;min-width:0");
+        header.Add(count);
+        header.Add(pages.row);
+        root.Add(header);
 
         Flex listBox = Flex.Column();
         listBox.ClassName = "column gap-small";
@@ -435,17 +456,25 @@ partial class ZanMindApp {
             listBox.RemoveAll();
 
             string q = filterIn.GetText().Trim().ToLower();
-            int shown = 0;
-            for (int i = 0; i < allTargets.Count && shown < 10; i = i + 1) {
+            List<MindInternalLinkTarget> matches = new List<MindInternalLinkTarget>();
+            for (int i = 0; i < allTargets.Count; i = i + 1) {
                 MindInternalLinkTarget t = allTargets[i];
                 if (t.topicId == sourceId) { continue; }
-                string display = "[" + t.sheetTitle + "] " + t.topicTitle;
-                if (q.Length > 0 && display.ToLower().IndexOf(q, 0) < 0) { continue; }
+                if (q.Length > 0 && t.sheetTitle.ToLower().IndexOf(q, 0) < 0
+                    && t.topicTitle.ToLower().IndexOf(q, 0) < 0) { continue; }
+                matches.Add(t);
+            }
+            pages.Update(matches.Count);
+            count.Text.Set(MindI18n.TFmt("flt.count", Convert.ToString(matches.Count)));
+            for (int i = pages.start; i < pages.end; i = i + 1) {
+                MindInternalLinkTarget t = matches[i];
                 string targetId = t.topicId;
                 string targetTitle = t.topicTitle;
-                Button b = new Button(display);
+                string display = "[" + t.sheetTitle + "] " + targetTitle;
+                Button b = new Button(display.Replace("\r", " ").Replace("\n", " "));
+                b.ControlId = "LinkItem" + Convert.ToString(i);
                 b.ClassName = "secondary small";
-                b.InlineStyle("width:100%");
+                b.InlineStyle("width:100%;min-width:0");
                 b.Click.Add(() => {
                     dialog.Hide();
                     canvas.SelectTopic(sourceId, false);
@@ -455,12 +484,12 @@ partial class ZanMindApp {
                 });
                 rowBtns.Add(b);
                 listBox.Add(b);
-                shown = shown + 1;
             }
             app.RequestRedraw();
         };
 
-        filterIn.Change.Add(rebuild);
+        pages.Bind(rebuild);
+        filterIn.Change.Add(() => { pages.start = 0; rebuild(); });
         Button cancelBtn = new Button(MindI18n.T("dlg.cancel"));
         cancelBtn.ClassName = "secondary small";
         cancelBtn.Click.Add(() => { dialog.Hide(); });
@@ -468,6 +497,7 @@ partial class ZanMindApp {
         dialog.Close.Add(() => {
             app.Post(() => {
                 filterIn.Change.Clear();
+                pages.Unbind();
                 cancelBtn.Click.Clear();
                 for (int i = 0; i < rowBtns.Count; i = i + 1) { rowBtns[i].Click.Clear(); }
                 rowBtns.Clear();
@@ -480,15 +510,5 @@ partial class ZanMindApp {
         rebuild();
         dialog.Show(app);
         filterIn.Focus();
-    }
-
-    static string TruncateUtf8Safe(string s, int maxBytes) {
-        if (s == null || s.Length <= maxBytes) { return s != null ? s : ""; }
-        int cut = maxBytes;
-        while (cut > 0 && (((int)s[cut] & 0xC0) == 0x80)) {
-            cut = cut - 1;
-        }
-        if (cut <= 0) { return s; }
-        return s.Substring(0, cut) + "…";
     }
 }

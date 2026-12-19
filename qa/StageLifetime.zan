@@ -1,0 +1,51 @@
+using System;
+using System.IO;
+using System.Threading;
+
+namespace MindMap.Codec;
+
+// Run only in the disposable working directory created by storage_stage_lifetime.py.
+class StageLifetime {
+    private static void Checkpoint(int count) {
+        string name = count.ToString();
+        File.WriteAllText("ready-" + name, "ready");
+        for (int i = 0; i < 1000; i = i + 1) {
+            if (File.Exists("resume-" + name)) { return; }
+            Thread.Sleep(10);
+        }
+        throw new IOException("Missing observer");
+    }
+
+    private static void SavePair(string target, int round) {
+        string before = File.ReadAllText(target);
+        bool rejected = false;
+        try {
+            MindFile.WriteBytesChecked(target, new byte[1], (string path) => false, true);
+        } catch (IOException ex) {
+            rejected = ex.Message == MindFile.SaveConflict;
+        }
+        if (!rejected || File.ReadAllText(target) != before) { throw new IOException("Lost original"); }
+        byte[] bytes = new byte[2];
+        bytes[0] = (byte)(65 + round % 26);
+        bytes[1] = 10;
+        MindFile.WriteBytesChecked(target, bytes, (string path) => true, true);
+        byte[] saved = File.ReadAllBytes(target);
+        if (saved.Length != 2 || saved[0] != bytes[0] || saved[1] != 10) { throw new IOException("Lost retry"); }
+    }
+
+    static int Main() {
+        try {
+            if (!File.Exists("stage-lifetime-fixture") || Directory.GetFiles(".").Count != 1) { return 2; }
+            string target = "stage-document.xmind";
+            File.WriteNewBytes(target, new byte[0]);
+            for (int i = 1; i <= 405; i = i + 1) {
+                StageLifetime.SavePair(target, i);
+                if (i == 5 || (i - 5) % 100 == 0) { StageLifetime.Checkpoint(i); }
+            }
+            return 0;
+        } catch (Exception ex) {
+            Console.WriteLine(ex.Message);
+            return 1;
+        }
+    }
+}

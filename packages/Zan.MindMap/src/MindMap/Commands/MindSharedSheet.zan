@@ -48,7 +48,7 @@ public class MindSharedSheet {
         if (topicId == null || topicId.Length == 0) { return MindSharedEditResult.InvalidTopic; }
         lock (this) {
             if (expectedRevision != this.revision) { return MindSharedEditResult.Conflict; }
-            MindTopic topic = this.workbook.ActiveSheet().FindTopic(topicId);
+            MindTopic? topic = this.workbook.ActiveSheet().FindTopic(topicId);
             if (topic == null) { return MindSharedEditResult.InvalidTopic; }
             if (!MindEditorOps.RenameTopic(this.workbook, null, topicId, title)) {
                 return MindSharedEditResult.Unchanged;

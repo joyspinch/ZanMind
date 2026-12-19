@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
-using Gui;
-using Gui.Widget;
+using Zan.Gui;
+using Zan.Gui.Widget;
 using MindMap;
 using MindMap.Models;
 
@@ -290,7 +290,7 @@ public class MindOutlineView : Control {
         row.hasHref = topic.href != null && topic.href.Length > 0;
         row.labelCount = topic.labels != null ? topic.labels.Count : 0;
         row.taskPercent = MindAnalytics.TopicTaskPercent(topic);
-        MindTaskRollup tr = null;
+        MindTaskRollup tr;
         if (this.taskRollups != null && this.taskRollups.TryGetValue(row.topicId, out tr) && tr != null && tr.totalCount > 0) {
             row.rollupBadge = tr.BadgeText();
         }
@@ -778,11 +778,15 @@ public class MindOutlineView : Control {
                 // 主题标题文本（截断防溢出）
                 int titleMaxW = rightCursor - curX - app.Scale(4);
                 if (titleMaxW > 8) {
-                    string fit = Ellipsis.Fit(row.title, titleMaxW, itemFs);
+                    bool strong = row.depth == 0 && !row.isDetached;
+                    string caption = row.title.Replace("\r", " ").Replace("\n", " ");
+                    string fit = Ellipsis.Fit(caption, strong ? (titleMaxW * 9 / 10) : titleMaxW, itemFs);
                     int ty = Canvas.CenterTextY(ry, rowH, itemFs);
                     int tCol = isSel ? accentArgb : textPrimary;
-                    if (row.depth == 0 && !row.isDetached) {
+                    if (strong) {
+                        c.PushClipRect(curX, ry, titleMaxW, rowH);
                         c.DrawTextBold(curX, ty, fit, tCol, itemFs);
+                        c.PopClipRect();
                     } else {
                         c.DrawText(curX, ty, fit, tCol, itemFs);
                     }

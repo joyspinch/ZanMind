@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
-using Gui;
-using Gui.Widget;
+using Zan.Gui;
+using Zan.Gui.Widget;
 using MindMap;
 using MindMap.Models;
 using MindMap.Commands;
@@ -126,7 +126,7 @@ partial class ZanMindApp {
     static void OnEditNoteFull() {
         if (ui == null || canvas == null || documentPrompt != null) { return; }
         App app = ui.GetApp();
-        MindTopic topic = canvas.SelectedTopic();
+        MindTopic? topic = canvas.SelectedTopic();
         if (app == null || topic == null) { return; }
 
         string topicId = topic.id;
@@ -226,7 +226,7 @@ partial class ZanMindApp {
                 if (sheet.relationships[i].id == annId) { curTitle = sheet.relationships[i].title; break; }
             }
         } else {
-            MindTopic owner = sheet.FindTopic(ownerId);
+            MindTopic? owner = sheet.FindTopic(ownerId);
             if (owner != null) {
                 if (kind == 2) {
                     for (int i = 0; i < owner.boundaries.Count; i = i + 1) {

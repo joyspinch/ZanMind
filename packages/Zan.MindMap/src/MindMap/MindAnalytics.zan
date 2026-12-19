@@ -420,17 +420,23 @@ public class MindAnalytics {
         return true;
     }
 
+    // The list and the canvas must agree on traversal order and which topics match.
+    // The empty filter lists all topics without enabling dimming on the canvas.
+    public static List<MindTopic> FilterTopics(MindSheet sheet, MindFilterCriteria criteria) {
+        List<MindTopic> result = new List<MindTopic>();
+        if (sheet == null || sheet.rootTopic == null || criteria == null) { return result; }
+        sheet.rootTopic.VisitTopics((MindTopic topic) => {
+            if (MindAnalytics.TopicMatchesCriteria(topic, criteria)) { result.Add(topic); }
+        });
+        return result;
+    }
+
     public static MindSpotlightResult ComputeSpotlight(MindSheet sheet, MindFilterCriteria criteria) {
         MindSpotlightResult res = new MindSpotlightResult();
         if (sheet == null || sheet.rootTopic == null || criteria == null || !criteria.IsActive()) {
             return res;
         }
         MindAnalytics.WalkSpotlight(sheet.rootTopic, criteria, res);
-        if (sheet.rootTopic.detachedChildren != null) {
-            for (int i = 0; i < sheet.rootTopic.detachedChildren.Count; i = i + 1) {
-                MindAnalytics.WalkSpotlight(sheet.rootTopic.detachedChildren[i], criteria, res);
-            }
-        }
         return res;
     }
 
@@ -449,7 +455,14 @@ public class MindAnalytics {
                 }
             }
         }
-        if (topic.callout != null && MindAnalytics.WalkSpotlight(topic.callout, criteria, res)) {
+        for (int i = 0; i < topic.detachedChildren.Count; i = i + 1) {
+            if (MindAnalytics.WalkSpotlight(topic.detachedChildren[i], criteria, res)) { anyChildVisible = true; }
+        }
+        for (int i = 0; i < topic.summaryTopics.Count; i = i + 1) {
+            if (MindAnalytics.WalkSpotlight(topic.summaryTopics[i], criteria, res)) { anyChildVisible = true; }
+        }
+        MindTopic? bubble = topic.callout;
+        if (bubble != null && MindAnalytics.WalkSpotlight(bubble, criteria, res)) {
             anyChildVisible = true;
         }
         if (selfMatch || anyChildVisible) {
@@ -465,42 +478,23 @@ public class MindAnalytics {
         List<string> labels = new List<string>();
         Dict<string, bool> seen = new Dict<string, bool>();
         if (sheet == null || sheet.rootTopic == null) { return labels; }
-        MindAnalytics.WalkLabels(sheet.rootTopic, labels, seen);
-        if (sheet.rootTopic.detachedChildren != null) {
-            for (int i = 0; i < sheet.rootTopic.detachedChildren.Count; i = i + 1) {
-                MindAnalytics.WalkLabels(sheet.rootTopic.detachedChildren[i], labels, seen);
-            }
-        }
-        return labels;
-    }
-
-    private static void WalkLabels(MindTopic topic, List<string> labels, Dict<string, bool> seen) {
-        if (topic == null) { return; }
-        if (topic.labels != null) {
+        sheet.rootTopic.VisitTopics((MindTopic topic) => {
             for (int i = 0; i < topic.labels.Count; i = i + 1) {
                 string lbl = topic.labels[i] != null ? topic.labels[i].Trim() : "";
-                if (lbl.Length > 0 && !seen.ContainsKey(lbl)) {
-                    seen[lbl] = true;
+                string key = lbl.ToLower();
+                if (lbl.Length > 0 && !seen.ContainsKey(key)) {
+                    seen[key] = true;
                     labels.Add(lbl);
                 }
             }
-        }
-        if (topic.children != null) {
-            for (int i = 0; i < topic.children.Count; i = i + 1) {
-                MindAnalytics.WalkLabels(topic.children[i], labels, seen);
-            }
-        }
+        });
+        return labels;
     }
 
     public static List<MindTaskItem> CollectBoardItems(MindSheet sheet, bool tasksOnly) {
         List<MindTaskItem> items = new List<MindTaskItem>();
         if (sheet == null || sheet.rootTopic == null) { return items; }
         MindAnalytics.WalkBoardItems(sheet.rootTopic, "", 0, tasksOnly, items);
-        if (sheet.rootTopic.detachedChildren != null) {
-            for (int i = 0; i < sheet.rootTopic.detachedChildren.Count; i = i + 1) {
-                MindAnalytics.WalkBoardItems(sheet.rootTopic.detachedChildren[i], "", 1, tasksOnly, items);
-            }
-        }
         return items;
     }
 
@@ -524,11 +518,19 @@ public class MindAnalytics {
             }
             items.Add(item);
         }
-        if (topic.children != null) {
-            string pTitle = topic.title != null ? topic.title : "";
-            for (int i = 0; i < topic.children.Count; i = i + 1) {
-                MindAnalytics.WalkBoardItems(topic.children[i], pTitle, depth + 1, tasksOnly, items);
-            }
+        string pTitle = topic.title != null ? topic.title : "";
+        for (int i = 0; i < topic.children.Count; i = i + 1) {
+            MindAnalytics.WalkBoardItems(topic.children[i], pTitle, depth + 1, tasksOnly, items);
+        }
+        for (int i = 0; i < topic.detachedChildren.Count; i = i + 1) {
+            MindAnalytics.WalkBoardItems(topic.detachedChildren[i], "", depth + 1, tasksOnly, items);
+        }
+        for (int i = 0; i < topic.summaryTopics.Count; i = i + 1) {
+            MindAnalytics.WalkBoardItems(topic.summaryTopics[i], pTitle, depth + 1, tasksOnly, items);
+        }
+        MindTopic? bubble = topic.callout;
+        if (bubble != null) {
+            MindAnalytics.WalkBoardItems(bubble, pTitle, depth + 1, tasksOnly, items);
         }
     }
 
@@ -558,14 +560,14 @@ public class MindAnalytics {
         return "";
     }
 
-    public static MindInternalLinkTarget ResolveInternalLink(MindWorkbook workbook, string href) {
+    public static MindInternalLinkTarget? ResolveInternalLink(MindWorkbook? workbook, string href) {
         if (workbook == null || workbook.sheets == null) { return null; }
         string targetId = MindAnalytics.ExtractInternalTopicId(href);
         if (targetId.Length == 0) { return null; }
         for (int i = 0; i < workbook.sheets.Count; i = i + 1) {
             MindSheet sh = workbook.sheets[i];
             if (sh == null) { continue; }
-            MindTopic hit = sh.FindTopic(targetId);
+            MindTopic? hit = sh.FindTopic(targetId);
             if (hit != null) {
                 MindInternalLinkTarget res = new MindInternalLinkTarget();
                 res.sheetIndex = i;
@@ -585,28 +587,16 @@ public class MindAnalytics {
             MindSheet sh = workbook.sheets[i];
             if (sh == null || sh.rootTopic == null) { continue; }
             string shTitle = sh.title != null ? sh.title : "";
-            MindAnalytics.WalkLinkTargets(sh.rootTopic, i, shTitle, list);
-            if (sh.rootTopic.detachedChildren != null) {
-                for (int d = 0; d < sh.rootTopic.detachedChildren.Count; d = d + 1) {
-                    MindAnalytics.WalkLinkTargets(sh.rootTopic.detachedChildren[d], i, shTitle, list);
-                }
-            }
+            int index = i;
+            sh.rootTopic.VisitTopics((MindTopic topic) => {
+                MindInternalLinkTarget item = new MindInternalLinkTarget();
+                item.sheetIndex = index;
+                item.topicId = topic.id;
+                item.sheetTitle = shTitle;
+                item.topicTitle = topic.title != null ? topic.title : "";
+                list.Add(item);
+            });
         }
         return list;
-    }
-
-    private static void WalkLinkTargets(MindTopic topic, int sheetIndex, string sheetTitle, List<MindInternalLinkTarget> list) {
-        if (topic == null) { return; }
-        MindInternalLinkTarget item = new MindInternalLinkTarget();
-        item.sheetIndex = sheetIndex;
-        item.topicId = topic.id;
-        item.sheetTitle = sheetTitle;
-        item.topicTitle = topic.title != null ? topic.title : "";
-        list.Add(item);
-        if (topic.children != null) {
-            for (int i = 0; i < topic.children.Count; i = i + 1) {
-                MindAnalytics.WalkLinkTargets(topic.children[i], sheetIndex, sheetTitle, list);
-            }
-        }
     }
 }

@@ -1,0 +1,21 @@
+using System;
+
+// Transfer a freshly cloned snapshot to one consumer. The producer relinquishes
+// it on construction. Published geometry and resource byte arrays stay read-only.
+[ThreadSafe]
+internal sealed class MindTransfer<T> {
+    private readonly T snapshot;
+    private int ready;
+
+    public MindTransfer(T snapshot) {
+        this.snapshot = snapshot;
+        Atomic.Store(ref ready, 1, MemoryOrder.Release);
+    }
+
+    public T Take() {
+        if (Atomic.Exchange(ref ready, 0, MemoryOrder.AcqRel) != 1) {
+            throw new InvalidOperationException("Snapshot already consumed");
+        }
+        return this.snapshot;
+    }
+}
