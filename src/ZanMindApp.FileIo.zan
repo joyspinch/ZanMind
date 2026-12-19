@@ -21,6 +21,9 @@ using MindMap.Commands;
 
 // 文件打开/保存、多格式异步导出与图片插入
 partial class ZanMindApp : Form {
+    private const long MaxOutlineImportBytes = 33554432; // 32 MB 文本大纲导入上限
+    private const long MaxImageImportBytes = 33554432;   // 32 MB 节点图片插入上限
+
     static void BeginOpenFile() {
         if (pickerMode != PickerNone || documentPrompt != null) { return; }
         pickerMode = PickerOpen;
@@ -185,6 +188,10 @@ partial class ZanMindApp : Form {
             bool isOutline = isMd || isOpml || isMm || isMmd;
             try {
                 if (isOutline) {
+                    long fileSize = File.GetSize64(path);
+                    if (fileSize < 0 || fileSize > MaxOutlineImportBytes) {
+                        throw new IOException("File exceeds 32 MB limit");
+                    }
                     string text = File.ReadAllText(path);
                     string stem = Path.GetFileNameWithoutExtension(path);
                     if (stem == null || stem == "") { stem = "Imported"; }
@@ -387,13 +394,14 @@ partial class ZanMindApp : Form {
                 string opml = MindOpmlExporter.ExportSheet(exportCopy.Take());
                 WriteTextFileAtomic(targetPath, opml);
             } catch (Exception ex) {
-                err = ex.Message != null && ex.Message != "" ? ex.Message : "Export OPML failed";
+                err = ex.Message != null && ex.Message != "" ? ex.Message : "I/O";
             }
 
             hostApp.Post(() => {
                 transientStatus = err == ""
-                    ? "OPML: " + targetPath
-                    : err;
+                    ? MindI18n.T("file.exported") + ": " + targetPath
+                    : MindI18n.T("file.export_error") + ": " + err;
+                ShowToast(err == "" ? "success" : "error", err == "" ? (MindI18n.T("file.exported") + ": " + Path.GetFileName(targetPath)) : transientStatus);
                 RefreshStatusBar();
             });
         }));
@@ -418,11 +426,14 @@ partial class ZanMindApp : Form {
                 string html = MindHtmlExporter.ExportSheet(sheetSnap, useLayout, wbSnap);
                 WriteTextFileAtomic(targetPath, html);
             } catch (Exception ex) {
-                err = ex.Message != null && ex.Message != "" ? ex.Message : "Export HTML failed";
+                err = ex.Message != null && ex.Message != "" ? ex.Message : "I/O";
             }
 
             hostApp.Post(() => {
-                transientStatus = err == "" ? ("HTML: " + targetPath) : err;
+                transientStatus = err == ""
+                    ? MindI18n.T("file.exported") + ": " + targetPath
+                    : MindI18n.T("file.export_error") + ": " + err;
+                ShowToast(err == "" ? "success" : "error", err == "" ? (MindI18n.T("file.exported") + ": " + Path.GetFileName(targetPath)) : transientStatus);
                 RefreshStatusBar();
             });
         }));
@@ -441,11 +452,14 @@ partial class ZanMindApp : Form {
                 string mm = MindFreeMindCodec.ExportSheet(exportCopy.Take());
                 WriteTextFileAtomic(targetPath, mm);
             } catch (Exception ex) {
-                err = ex.Message != null && ex.Message != "" ? ex.Message : "Export .mm failed";
+                err = ex.Message != null && ex.Message != "" ? ex.Message : "I/O";
             }
 
             hostApp.Post(() => {
-                transientStatus = err == "" ? ("FreeMind: " + targetPath) : err;
+                transientStatus = err == ""
+                    ? MindI18n.T("file.exported") + ": " + targetPath
+                    : MindI18n.T("file.export_error") + ": " + err;
+                ShowToast(err == "" ? "success" : "error", err == "" ? (MindI18n.T("file.exported") + ": " + Path.GetFileName(targetPath)) : transientStatus);
                 RefreshStatusBar();
             });
         }));
@@ -464,11 +478,14 @@ partial class ZanMindApp : Form {
                 string mmd = MindMermaidCodec.ExportMermaid(exportCopy.Take());
                 WriteTextFileAtomic(targetPath, mmd);
             } catch (Exception ex) {
-                err = ex.Message != null && ex.Message != "" ? ex.Message : "Export Mermaid failed";
+                err = ex.Message != null && ex.Message != "" ? ex.Message : "I/O";
             }
 
             hostApp.Post(() => {
-                transientStatus = err == "" ? ("Mermaid: " + targetPath) : err;
+                transientStatus = err == ""
+                    ? MindI18n.T("file.exported") + ": " + targetPath
+                    : MindI18n.T("file.export_error") + ": " + err;
+                ShowToast(err == "" ? "success" : "error", err == "" ? (MindI18n.T("file.exported") + ": " + Path.GetFileName(targetPath)) : transientStatus);
                 RefreshStatusBar();
             });
         }));
@@ -487,11 +504,14 @@ partial class ZanMindApp : Form {
                 string csv = MindMermaidCodec.ExportCsv(exportCopy.Take());
                 WriteTextFileAtomic(targetPath, csv);
             } catch (Exception ex) {
-                err = ex.Message != null && ex.Message != "" ? ex.Message : "Export CSV failed";
+                err = ex.Message != null && ex.Message != "" ? ex.Message : "I/O";
             }
 
             hostApp.Post(() => {
-                transientStatus = err == "" ? ("CSV: " + targetPath) : err;
+                transientStatus = err == ""
+                    ? MindI18n.T("file.exported") + ": " + targetPath
+                    : MindI18n.T("file.export_error") + ": " + err;
+                ShowToast(err == "" ? "success" : "error", err == "" ? (MindI18n.T("file.exported") + ": " + Path.GetFileName(targetPath)) : transientStatus);
                 RefreshStatusBar();
             });
         }));
@@ -507,9 +527,12 @@ partial class ZanMindApp : Form {
             int ih = 0;
             bool ok = false;
             try {
-                byte[] bytes = File.ReadAllBytes(imagePath);
-                ok = MindImageCache.ProbeImageSize(bytes, out iw, out ih);
-                if (ok) { data = bytes; }
+                long fileSize = File.GetSize64(imagePath);
+                if (fileSize > 0 && fileSize <= MaxImageImportBytes) {
+                    byte[] bytes = File.ReadAllBytes(imagePath);
+                    ok = MindImageCache.ProbeImageSize(bytes, out iw, out ih);
+                    if (ok) { data = bytes; }
+                }
             } catch (Exception) {
                 ok = false;
             }

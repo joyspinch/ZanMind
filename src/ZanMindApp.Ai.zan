@@ -284,6 +284,7 @@ partial class ZanMindApp {
             app.Post(() => {
                 scope.Change.Clear(); notes.Change.Clear(); instruction.Change.Clear(); input.Change.Clear();
                 fill.Click.Clear(); settings.Click.Clear(); cancel.Click.Clear(); send.Click.Clear();
+                dialog.Close.Clear();
             });
         });
         dialog.Actions(new List<Control> { settings, cancel, send });

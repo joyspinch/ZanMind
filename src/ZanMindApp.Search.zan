@@ -115,6 +115,7 @@ partial class ZanMindApp {
                 findIn.Change.Clear(); findIn.Submit.Clear();
                 prevBtn.Click.Clear(); nextBtn.Click.Clear();
                 repOneBtn.Click.Clear(); repAllBtn.Click.Clear();
+                dialog.Close.Clear();
             });
         });
         dialog.Show(app);
@@ -161,7 +162,7 @@ partial class ZanMindApp {
 
         dialog.Actions(new List<Control> { cancel, save });
         dialog.Close.Add(() => {
-            app.Post(() => { cancel.Click.Clear(); save.Click.Clear(); });
+            app.Post(() => { cancel.Click.Clear(); save.Click.Clear(); dialog.Close.Clear(); });
         });
         dialog.Show(app);
     }
@@ -203,7 +204,7 @@ partial class ZanMindApp {
 
         dialog.Actions(new List<Control> { dupBtn, renameBtn });
         dialog.Close.Add(() => {
-            app.Post(() => { dupBtn.Click.Clear(); renameBtn.Click.Clear(); });
+            app.Post(() => { dupBtn.Click.Clear(); renameBtn.Click.Clear(); dialog.Close.Clear(); });
         });
         dialog.Show(app);
         nameIn.Focus();
@@ -265,7 +266,7 @@ partial class ZanMindApp {
 
         dialog.Actions(new List<Control> { delBtn, saveBtn });
         dialog.Close.Add(() => {
-            app.Post(() => { delBtn.Click.Clear(); saveBtn.Click.Clear(); });
+            app.Post(() => { delBtn.Click.Clear(); saveBtn.Click.Clear(); dialog.Close.Clear(); });
         });
         dialog.Show(app);
         titleIn.Focus();
@@ -306,6 +307,8 @@ partial class ZanMindApp {
         dialog.Close.Add(() => {
             app.Post(() => {
                 for (int i = 0; i < btns.Count; i = i + 1) { btns[i].Click.Clear(); }
+                btns.Clear();
+                dialog.Close.Clear();
             });
         });
         dialog.Show(app);

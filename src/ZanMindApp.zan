@@ -477,7 +477,7 @@ partial class ZanMindApp : Form {
         modal.Actions(new List<Control> { save, discard, cancel });
         modal.Close.Add(() => {
             documentPrompt = null;
-            app.Post(() => { save.Click.Clear(); discard.Click.Clear(); cancel.Click.Clear(); });
+            app.Post(() => { save.Click.Clear(); discard.Click.Clear(); cancel.Click.Clear(); modal.Close.Clear(); });
         });
         documentPrompt = modal;
         modal.Show(app);

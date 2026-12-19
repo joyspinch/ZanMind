@@ -284,14 +284,16 @@ partial class ZanMindApp {
         closeBtn.Click.Add(() => { dialog.Hide(); });
 
         dialog.Close.Add(() => {
+            probe.Close();
+            keyIn.SetText("");
             app.Post(() => {
                 ping.Click.Clear();
                 btnZh.Click.Clear(); btnZhTw.Click.Clear(); btnEn.Click.Clear(); btnEs.Click.Clear();
                 btnLight.Click.Clear(); btnDark.Click.Clear();
                 saveBtn.Click.Clear(); closeBtn.Click.Clear();
+                dialog.Close.Clear();
             });
         });
-        dialog.Close.Add(() => { probe.Close(); keyIn.SetText(""); });
         dialog.Actions(new List<Control> { ping, closeBtn, saveBtn });
         dialog.Show(app);
     }
@@ -348,6 +350,8 @@ partial class ZanMindApp {
         dialog.Close.Add(() => {
             app.Post(() => {
                 for (int i = 0; i < btns.Count; i = i + 1) { btns[i].Click.Clear(); }
+                btns.Clear();
+                dialog.Close.Clear();
             });
         });
         dialog.Actions(new List<Control> { cancel });
@@ -390,7 +394,9 @@ partial class ZanMindApp {
                 openBtn.Click.Add(() => {
                     dialog.Hide();
                     if (!File.Exists(filePath)) {
-                        SetStatusMessage("File not found: " + filePath);
+                        string missingMsg = MindI18n.T("file.missing") + ": " + filePath;
+                        SetStatusMessage(missingMsg);
+                        ShowToast("warning", missingMsg);
                         RefreshStatusBar();
                         return;
                     }
@@ -422,6 +428,8 @@ partial class ZanMindApp {
         dialog.Close.Add(() => {
             app.Post(() => {
                 for (int i = 0; i < btns.Count; i = i + 1) { btns[i].Click.Clear(); }
+                btns.Clear();
+                dialog.Close.Clear();
             });
         });
         dialog.Actions(new List<Control> { clearBtn, closeBtn });

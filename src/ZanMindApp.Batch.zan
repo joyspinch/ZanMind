@@ -137,6 +137,8 @@ partial class ZanMindApp {
         dialog.Close.Add(() => {
             app.Post(() => {
                 for (int i = 0; i < allBtns.Count; i = i + 1) { allBtns[i].Click.Clear(); }
+                allBtns.Clear();
+                dialog.Close.Clear();
             });
         });
         dialog.Actions(new List<Control> { bDeleteAll, bApplyLabel });
