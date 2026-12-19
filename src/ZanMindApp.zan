@@ -188,6 +188,7 @@ partial class ZanMindApp : Form {
     }
 
     public void OnToolbarClick() {
+        if (ui == null || canvas == null) { return; }
         ToolStrip tb = (ToolStrip)ui.Ctl("MainToolbar");
         if (tb == null || canvas == null) { return; }
         int idx = tb.LastIndex();
@@ -255,10 +256,10 @@ partial class ZanMindApp : Form {
     }
 
     static void OnExportOpml() { BeginExportOpml(); }
-    public void OnZoomOut() { canvas.ZoomBy(1.0 / 1.2); }
-    public void OnZoomReset() { canvas.ResetZoom(); }
-    public void OnZoomIn() { canvas.ZoomBy(1.2); }
-    public void OnZoomFit() { canvas.FitToView(); }
+    public void OnZoomOut() { if (canvas != null) { canvas.ZoomBy(1.0 / 1.2); } }
+    public void OnZoomReset() { if (canvas != null) { canvas.ResetZoom(); } }
+    public void OnZoomIn() { if (canvas != null) { canvas.ZoomBy(1.2); } }
+    public void OnZoomFit() { if (canvas != null) { canvas.FitToView(); } }
 
     static void DoNewWorkbook() {
         ConfirmDocumentChange(MindI18n.T("act.new"), NewWorkbook);
@@ -271,6 +272,7 @@ partial class ZanMindApp : Form {
     }
 
     static void ToggleLinkMode() {
+        if (canvas == null) { return; }
         if (canvas.IsLinkMode()) { canvas.CancelLinkMode(); }
         else { canvas.BeginLinkMode(); }
         SyncToolbarStates();
@@ -294,7 +296,8 @@ partial class ZanMindApp : Form {
     }
 
     static bool SingleSidebar() {
-        App app = ui.GetApp();
+        App app = ui != null ? ui.GetApp() : null;
+        if (app == null || app.window == null) { return false; }
         int width = app.window.ClientWidth();
         // The two sidebars occupy 512 logical pixels. Keep at least 384 for the map.
         return width > 0 && width < app.Scale(896);
@@ -302,7 +305,8 @@ partial class ZanMindApp : Form {
 
     static void RefreshPanelSpace() {
         // The actual DPI is available after OnLoad, even if no resize event fires.
-        App app = ui.GetApp();
+        App app = ui != null ? ui.GetApp() : null;
+        if (app == null || app.window == null) { return; }
         int width = app.window.ClientWidth();
         int dpi = app.HostDpiScale();
         if (width <= 0 || (width == layoutWidth && dpi == layoutDpi)) { return; }
@@ -602,6 +606,7 @@ partial class ZanMindApp : Form {
     }
 
     static void RefreshWindowTitle() {
+        if (ui == null || canvas == null) { return; }
         string dirtyMark = canvas.IsDirty() ? " *" : "";
         ui.SetTitle("ZanMind — " + DocumentDisplayName() + dirtyMark);
     }
@@ -670,9 +675,11 @@ partial class ZanMindApp : Form {
     }
 
     static string StatusCaption(string message) {
-        App app = ui.GetApp();
+        string safeMsg = message != null ? message.Replace("\n", " ").Replace("\r", " ") : "";
+        App app = ui != null ? ui.GetApp() : null;
+        if (app == null || app.window == null) { return safeMsg; }
         int budget = app.window.ClientWidth() * 2 / 5;
-        return Ellipsis.Fit(message.Replace("\n", " ").Replace("\r", " "), budget, app.Scale(13));
+        return Ellipsis.Fit(safeMsg, budget, app.Scale(13));
     }
 
     static void SetStatusMessage(string msg) {
@@ -740,6 +747,7 @@ partial class ZanMindApp : Form {
     }
 
     static string EnsureExtension(string path, string primaryExt, string altExt) {
+        if (path == null || path.Length == 0) { return ""; }
         string lower = path.ToLower();
         if (lower.EndsWith(primaryExt)) { return path; }
         if (altExt != "" && lower.EndsWith(altExt)) { return path; }
@@ -747,6 +755,7 @@ partial class ZanMindApp : Form {
     }
 
     static void CopyDiskState(MindWorkbook src, MindWorkbook dest) {
+        if (src == null || dest == null) { return; }
         dest.sourceFormat = src.sourceFormat;
         dest.diskPath = src.diskPath;
         dest.diskSize = src.diskSize;

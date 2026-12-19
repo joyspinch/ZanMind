@@ -64,7 +64,7 @@ internal class ZanMindPrefs {
     }
 
     public bool Load(string filePath, bool anthropic) {
-        this.path = filePath;
+        this.path = filePath != null ? filePath : "";
         this.defaultProtocol = anthropic ? "anthropic" : "openai";
         this.aiAnthropic = anthropic;
         try {
@@ -88,7 +88,7 @@ internal class ZanMindPrefs {
         long handle = 0;
         try {
             string dir = Path.GetDirectoryName(this.path);
-            if (!Directory.Exists(dir)) { Directory.CreateDirectoryRecursive(dir); }
+            if (dir != null && dir.Length > 0 && !Directory.Exists(dir)) { Directory.CreateDirectoryRecursive(dir); }
             handle = File.TryLock(this.path + ".lock");
             if (handle == 0) { return false; }
             JsonValue? root = this.Read();
@@ -108,18 +108,24 @@ internal class ZanMindPrefs {
     }
 
     public bool SetLanguage(string code) {
-        if (!this.Update((JsonValue root) => { root.Set("language", JsonValue.NewStr(code)); return true; })) { return false; }
-        this.language = code;
+        string safeCode = code != null ? code : "auto";
+        if (!this.Update((JsonValue root) => { root.Set("language", JsonValue.NewStr(safeCode)); return true; })) { return false; }
+        this.language = safeCode;
         return true;
     }
 
     public bool SetSkin(int index) {
+        if (index < 0) { return false; }
         if (!this.Update((JsonValue root) => { root.Set("skinIndex", JsonValue.NewInt(index)); return true; })) { return false; }
         this.skinIndex = index;
         return true;
     }
 
     public bool SaveProvider(string url, string model, bool anthropic, string key, string endpoint) {
+        string safeUrl = url != null ? url : "";
+        string safeModel = model != null ? model : "";
+        string safeKey = key != null ? key : "";
+        string safeEndpoint = endpoint != null ? endpoint : "";
         bool saved = this.Update((JsonValue root) => {
             string protocol = root.Str("aiProtocol", this.defaultProtocol);
             if (root.Str("aiBaseUrl", "") != this.aiBaseUrl || root.Str("aiModel", "") != this.aiModel
@@ -127,26 +133,27 @@ internal class ZanMindPrefs {
                 this.conflict = true;
                 return false;
             }
-            root.Set("aiBaseUrl", JsonValue.NewStr(url));
-            root.Set("aiModel", JsonValue.NewStr(model));
+            root.Set("aiBaseUrl", JsonValue.NewStr(safeUrl));
+            root.Set("aiModel", JsonValue.NewStr(safeModel));
             root.Set("aiProtocol", JsonValue.NewStr(anthropic ? "anthropic" : "openai"));
             return true;
         });
         if (!saved) { return false; }
-        this.aiBaseUrl = url;
-        this.aiModel = model;
+        this.aiBaseUrl = safeUrl;
+        this.aiModel = safeModel;
         this.aiAnthropic = anthropic;
-        this.aiApiKey = key;
-        this.aiKeyEndpoint = endpoint;
+        this.aiApiKey = safeKey;
+        this.aiKeyEndpoint = safeEndpoint;
         return true;
     }
 
     // An empty path explicitly clears history. Adding a file never republishes
     // stale entries after a different window cleared the list.
     public bool ChangeRecent(string first) {
+        string safeFirst = first != null ? first : "";
         List<string> files = new List<string>();
         bool saved = this.Update((JsonValue root) => {
-            if (first != "") { files = ZanMindPrefs.Recent(root, first); }
+            if (safeFirst != "") { files = ZanMindPrefs.Recent(root, safeFirst); }
             JsonValue arr = JsonValue.NewArray();
             for (int i = 0; i < files.Count; i = i + 1) { arr.Append(JsonValue.NewStr(files[i])); }
             root.Set("recentFiles", arr);

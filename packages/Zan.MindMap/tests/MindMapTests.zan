@@ -2071,6 +2071,17 @@ public class MindMapTests {
         MindTopic nullSafeTopic = new MindTopic(null, null);
         MindMapTests.Assert(nullSafeTopic.id == "" && nullSafeTopic.title == "" && nullSafeTopic.IndexOfChild(null) == -1,
             "MindTopic constructor and IndexOfChild guard null inputs");
+
+        // Round 35: MindAiDraft multi-line note sanitization, SystemPrompt null language, BranchSelection.Update(null)
+        MindWorkbook r35Wb = MindWorkbook.CreateBlank("AI Note");
+        MindTopic r35Child = r35Wb.ActiveSheet().rootTopic.children[0];
+        r35Child.note = "line1\n# Injected Heading\r\nline2";
+        string? r35Ctx = MindAiDraft.Context(r35Wb.ActiveSheet(), r35Child, new List<string> { r35Child.id }, MindAiDraft.Selection, true);
+        MindMapTests.Assert(r35Ctx != null && r35Ctx.IndexOf("\n# Injected", 0) < 0 && r35Ctx.IndexOf("> line1 # Injected Heading", 0) >= 0,
+            "MindAiDraft.Context sanitizes newlines inside topic notes");
+        MindAiBranchSelection r35Sel = new MindAiBranchSelection();
+        MindMapTests.Assert(!r35Sel.Update(null) && MindAiDraft.SystemPrompt(MindAiDraft.Text, null).Contains("English"),
+            "MindAiDraft guards null branch selection and null language");
     }
 
     private static int RunTests() {
