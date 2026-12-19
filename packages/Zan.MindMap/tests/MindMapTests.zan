@@ -1751,8 +1751,55 @@ public class MindMapTests {
         generatedIds.Clear();
     }
 
+    private static void TestExportSecurityHardening() {
+        MindWorkbook wb = MindWorkbook.CreateBlank("Security 'Check'");
+        MindSheet sheet = wb.ActiveSheet();
+        sheet.rootTopic.children.Clear();
+        MindTopic safeNode = sheet.rootTopic.AddChild("Safe Link");
+        safeNode.href = "https://example.com/docs";
+        MindTopic jsNode = sheet.rootTopic.AddChild("JS Payload");
+        jsNode.href = "javascript:alert(1)";
+        MindTopic dataNode = sheet.rootTopic.AddChild("Data Payload");
+        dataNode.href = "data:text/html,<script>alert(1)</script>";
+        MindTopic internalNode = sheet.rootTopic.AddChild("Internal");
+        internalNode.href = "xmind:#topic-1";
+        MindTopic formulaEq = sheet.rootTopic.AddChild("=cmd|' /C calc'!A0");
+        MindTopic formulaPlus = sheet.rootTopic.AddChild("+SUM(1,2)");
+        MindTopic formulaAt = sheet.rootTopic.AddChild("@HYPERLINK(\"http://evil\")");
+        MindTopic formulaMinus = sheet.rootTopic.AddChild("-2+3+cmd|' /C calc'!A0");
+        MindTopic negNum = sheet.rootTopic.AddChild("-42.5");
+        MindTopic detached = new MindTopic(MindIdGen.Next(), "Detached Outline Item");
+        sheet.rootTopic.detachedChildren.Add(detached);
+
+        MindLayoutResult lay = MindLayoutEngine.Compute(sheet, new ApproxTextMeasurer());
+        string html = MindHtmlExporter.ExportSheet(sheet, lay, wb);
+        MindMapTests.Assert(html.IndexOf("href=\"https://example.com/docs\" target=\"_blank\" rel=\"noopener noreferrer\"", 0) >= 0,
+            "HTML allows https href with noopener noreferrer");
+        MindMapTests.Assert(html.IndexOf("javascript:alert(1)", 0) < 0 && html.IndexOf("data:text/html", 0) < 0,
+            "HTML strips javascript: and data: href schemes");
+        MindMapTests.Assert(html.IndexOf("href=\"xmind:#topic-1\"", 0) < 0,
+            "HTML does not emit broken xmind:# anchor href");
+        MindMapTests.Assert(html.IndexOf("&#39;Check&#39;", 0) >= 0,
+            "HTML escapes single quotes");
+        MindMapTests.Assert(html.IndexOf("Detached Outline Item", 0) >= 0,
+            "HTML outline includes detached topics");
+
+        string csv = MindMermaidCodec.ExportCsv(sheet);
+        MindMapTests.Assert(csv.IndexOf("\"'=cmd|", 0) >= 0 || csv.IndexOf(",'=cmd|", 0) >= 0,
+            "CSV neutralizes leading = formula injection");
+        MindMapTests.Assert(csv.IndexOf(",'+SUM(1,2)", 0) >= 0 || csv.IndexOf("\"'+SUM(1,2)", 0) >= 0,
+            "CSV neutralizes leading + formula injection");
+        MindMapTests.Assert(csv.IndexOf(",'@HYPERLINK", 0) >= 0 || csv.IndexOf("\"'@HYPERLINK", 0) >= 0,
+            "CSV neutralizes leading @ formula injection");
+        MindMapTests.Assert(csv.IndexOf(",'-2+3+cmd|", 0) >= 0 || csv.IndexOf("\"'-2+3+cmd|", 0) >= 0,
+            "CSV neutralizes non-numeric leading - formula injection");
+        MindMapTests.Assert(csv.IndexOf(",-42.5,", 0) >= 0 && csv.IndexOf("'-42.5", 0) < 0,
+            "CSV preserves pure negative numeric values without prefix");
+    }
+
     private static int RunTests() {
         MindMapTests.TestConcurrentIds();
+        MindMapTests.TestExportSecurityHardening();
         MindMapTests.TestLongContentLayout();
         MindMapTests.TestAiDraft();
         MindMapTests.TestI18nAndTemplates();
