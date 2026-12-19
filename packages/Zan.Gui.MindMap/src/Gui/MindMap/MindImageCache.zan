@@ -28,6 +28,7 @@ internal class MindCachedImage {
 // 节点内嵌图片解码缓存与抗锯齿圆角渲染器（内容指纹寻址 + 字节预算 LRU 淘汰）
 public class MindImageCache {
     public const int MaxEntries = 128;
+    public const int MaxImageDim = 8192;
     public const long MaxDecodedBytes = 128L * 1024L * 1024L;
 
     private static Dict<string, MindCachedImage> s_cache = new Dict<string, MindCachedImage>();
@@ -106,6 +107,11 @@ public class MindImageCache {
         try {
             DecodedImage img = ImageDecoder.Decode(data);
             if (img != null && img.IsValid()) {
+                if (img.Width <= 0 || img.Height <= 0 || img.Width > MindImageCache.MaxImageDim || img.Height > MindImageCache.MaxImageDim) {
+                    return false;
+                }
+                long bytes = (long)img.Width * (long)img.Height * 4L;
+                if (bytes <= 0L || bytes > MindImageCache.MaxDecodedBytes) { return false; }
                 outW = img.Width;
                 outH = img.Height;
                 return true;
@@ -167,19 +173,23 @@ public class MindImageCache {
         try {
             DecodedImage decoded = ImageDecoder.Decode(raw);
             if (decoded == null || !decoded.IsValid()) { return null; }
+            if (decoded.Width <= 0 || decoded.Height <= 0
+                || decoded.Width > MindImageCache.MaxImageDim || decoded.Height > MindImageCache.MaxImageDim) {
+                return null;
+            }
+            long decodedBytes = (long)decoded.Width * (long)decoded.Height * 4L;
+            if (decodedBytes <= 0L || decodedBytes > MindImageCache.MaxDecodedBytes) {
+                return null;
+            }
             uint[] argb = decoded.ToArgb32();
             if (argb == null || argb.Length == 0) { return null; }
-            long decodedBytes = (long)decoded.Width * (long)decoded.Height * 4L;
             MindImageCache.s_tick = MindImageCache.s_tick + 1L;
             MindCachedImage entry = new MindCachedImage(argb, decoded.Width, decoded.Height, raw.Length, decodedBytes, MindImageCache.s_tick);
 
-            // 单张超预算大图直接渲染不入缓存，避免清空其余热图
-            if (decodedBytes <= MindImageCache.MaxDecodedBytes) {
-                MindImageCache.EvictForBudget(decodedBytes);
-                MindImageCache.s_cache[cacheKey] = entry;
-                MindImageCache.s_keys.Add(cacheKey);
-                MindImageCache.s_totalBytes = MindImageCache.s_totalBytes + decodedBytes;
-            }
+            MindImageCache.EvictForBudget(decodedBytes);
+            MindImageCache.s_cache[cacheKey] = entry;
+            MindImageCache.s_keys.Add(cacheKey);
+            MindImageCache.s_totalBytes = MindImageCache.s_totalBytes + decodedBytes;
             return entry;
         } catch (Exception) {
             return null;

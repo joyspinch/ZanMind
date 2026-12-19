@@ -241,6 +241,7 @@ public partial class MindCanvasRenderer {
             int fixedW = barPadX * 2 + btnGap * (widths.Count - 1) + minBtnW * widths.Count;
             if (fixedW > available) { return; }
             int extra = totalW - fixedW;
+            if (extra <= 0) { return; }
             totalW = fixedW;
             for (int i = 0; i < widths.Count; i = i + 1) {
                 int share = (widths[i] - minBtnW) * (available - fixedW) / extra;
@@ -330,7 +331,13 @@ public partial class MindCanvasRenderer {
         if (st.hoverBadgeKind == 1) {
             if (topic.note == null || topic.note.Length == 0) { return; }
             header = MindI18n.T("badge.note_edit");
-            body = topic.note.Replace("\r\n", " ").Replace("\n", " ").Trim();
+            string noteSlice = topic.note;
+            if (noteSlice.Length > 256) {
+                int end = 256;
+                while (end > 0 && (noteSlice[end] & 192) == 128) { end = end - 1; }
+                noteSlice = noteSlice.Substring(0, end);
+            }
+            body = noteSlice.Replace("\r\n", " ").Replace("\n", " ").Trim();
         } else if (st.hoverBadgeKind == 2) {
             if (topic.href == null || topic.href.Length == 0) { return; }
             string href = topic.href.Trim();
@@ -421,6 +428,8 @@ public partial class MindCanvasRenderer {
 
     // ==================== 10. 迷你导航图 (Minimap) ====================
 
+    private static bool[] s_minimapOccupied;
+
     private static void RenderMinimap(
         Canvas c,
         int vx,
@@ -466,7 +475,15 @@ public partial class MindCanvasRenderer {
         c.PushClip(mx + 2, my + 2, mw - 4, mh - 4);
 
         int rootFillArgb = MindTheme.ParseHexArgb(theme.rootFill, 0xFF0F172A);
-        bool[] occupied = new bool[mw * mh];
+        int cellCount = mw * mh;
+        if (MindCanvasRenderer.s_minimapOccupied == null || MindCanvasRenderer.s_minimapOccupied.Length != cellCount) {
+            MindCanvasRenderer.s_minimapOccupied = new bool[cellCount];
+        } else {
+            for (int ci = 0; ci < cellCount; ci = ci + 1) {
+                MindCanvasRenderer.s_minimapOccupied[ci] = false;
+            }
+        }
+        bool[] occupied = MindCanvasRenderer.s_minimapOccupied;
         MindLayoutNode? selMiniNode = null;
         for (int i = 0; i < layout.nodes.Count; i = i + 1) {
             MindLayoutNode n = layout.nodes[i];

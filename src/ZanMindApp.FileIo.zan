@@ -537,7 +537,9 @@ partial class ZanMindApp : Form {
                 ok = false;
             }
             string ext = Path.GetExtension(imagePath).ToLower();
-            if (ext == "") { ext = ".png"; }
+            if (ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".gif" && ext != ".webp" && ext != ".bmp") {
+                ext = ".png";
+            }
             string resKey = "resources/" + Guid.New() + ext;
 
             hostApp.Post(() => {

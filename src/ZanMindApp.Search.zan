@@ -131,6 +131,7 @@ partial class ZanMindApp {
         if (app == null || topic == null) { return; }
 
         string topicId = topic.id;
+        int docAtStart = docGen;
         int editAtStart = docEditSeq;
         Flex body = Flex.Column();
         body.ClassName = "column gap-small";
@@ -154,7 +155,7 @@ partial class ZanMindApp {
         save.ClassName = "primary small";
         save.Click.Add(() => {
             dialog.Hide();
-            if (docEditSeq == editAtStart) {
+            if (docGen == docAtStart && docEditSeq == editAtStart) {
                 canvas.SelectTopic(topicId, false);
                 canvas.SetSelectedNote(area.GetText());
             }
