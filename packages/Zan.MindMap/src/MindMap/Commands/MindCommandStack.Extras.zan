@@ -110,10 +110,13 @@ public partial class MindEditorOps {
 
     // ==================== 图片嵌入与移除 ====================
 
+    private const int MaxImageBytes = 33554432; // 32 MB
+    private const int MaxImageDim = 8192;
+
     public static bool SetTopicImage(MindWorkbook wb, MindHistory? history, string topicId,
         string resourceKey, byte[] imageBytes, int width, int height) {
         if (wb == null || topicId == null || topicId.Length == 0) { return false; }
-        if (resourceKey == null || resourceKey.Length == 0 || imageBytes == null || imageBytes.Length == 0) { return false; }
+        if (resourceKey == null || resourceKey.Length == 0 || imageBytes == null || imageBytes.Length == 0 || imageBytes.Length > MindEditorOps.MaxImageBytes) { return false; }
         MindSheet sheet = wb.ActiveSheet();
         MindTopic? topic = sheet != null ? sheet.FindTopic(topicId) : null;
         if (topic == null) { return false; }
@@ -134,8 +137,10 @@ public partial class MindEditorOps {
 
         MindImageRef img = new MindImageRef();
         img.src = "xap:" + cleanKey;
-        img.width = width > 0 ? width : 220;
-        img.height = height > 0 ? height : 140;
+        int w = width > 0 ? width : 220;
+        int h = height > 0 ? height : 140;
+        img.width = w > MindEditorOps.MaxImageDim ? MindEditorOps.MaxImageDim : w;
+        img.height = h > MindEditorOps.MaxImageDim ? MindEditorOps.MaxImageDim : h;
         topic.image = img;
         wb.dirty = true;
         return true;
@@ -250,6 +255,10 @@ public partial class MindEditorOps {
             MindStyle style = t.style != null ? t.style : new MindStyle();
             bool bold = boldMode == 1 || (boldMode != 2 && style.fontBold);
             bool italic = italicMode == 1 || (italicMode != 2 && style.fontItalic);
+            bool strike = style.strikeThrough;
+            if (strikeMode == 1) { strike = !style.strikeThrough; }
+            else if (strikeMode == 2) { strike = false; }
+            else if (strikeMode == 3) { strike = true; }
             int size = style.fontSize;
             if (fontSizeDelta != 0) {
                 long adjusted = (long)(size > 0 ? size : 13) + (long)fontSizeDelta;
@@ -259,7 +268,7 @@ public partial class MindEditorOps {
             if (shapeOverride >= 0 && shapeOverride <= 5) { shape = (MindNodeShape)shapeOverride; }
             bool label = addLabel != null && addLabel.Length > 0 && !t.labels.Contains(addLabel);
             bool marker = toggleMarker != null && toggleMarker.Length > 0;
-            bool styleChanged = bold != style.fontBold || italic != style.fontItalic || strikeMode == 1
+            bool styleChanged = bold != style.fontBold || italic != style.fontItalic || strike != style.strikeThrough
                 || size != style.fontSize || shape != style.shape
                 || (fillColor != null && style.fillColor != fillColor)
                 || (textColor != null && style.textColor != textColor);
@@ -272,7 +281,7 @@ public partial class MindEditorOps {
                 t.style = style;
                 style.fontBold = bold;
                 style.fontItalic = italic;
-                if (strikeMode == 1) { style.strikeThrough = !style.strikeThrough; }
+                style.strikeThrough = strike;
                 style.fontSize = size;
                 style.shape = shape;
                 if (fillColor != null) { style.fillColor = fillColor; }

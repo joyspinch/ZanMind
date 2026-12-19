@@ -138,6 +138,8 @@ partial class ZanMindApp {
             app.Post(() => {
                 for (int i = 0; i < allBtns.Count; i = i + 1) { allBtns[i].Click.Clear(); }
                 allBtns.Clear();
+                ids.Clear();
+                checks.Clear();
                 dialog.Close.Clear();
             });
         });

@@ -60,6 +60,7 @@ public class MindHistory {
     }
 
     public void RecordNewSheet(MindWorkbook wb, MindSheet added, string selectedId, string label) {
+        if (wb == null || added == null) { return; }
         MindHistoryEntry entry = new MindHistoryEntry(label, wb.sheets.Count, added.CloneDeep(), selectedId);
         entry.removeCreated = true;
         entry.previousSheetId = wb.ActiveSheet().id;
@@ -131,7 +132,8 @@ public class MindHistory {
                 wb.activeSheetIndex = at;
                 wb.dirty = true;
                 destination.Add(entry);
-                return wb.ActiveSheet().rootTopic.id;
+                MindSheet activeRestored = wb.ActiveSheet();
+                return (activeRestored != null && activeRestored.rootTopic != null) ? activeRestored.rootTopic.id : "";
             }
             if (index < 0) {
                 source.RemoveAt(last);
@@ -152,7 +154,8 @@ public class MindHistory {
                         return entry.selectedTopicId;
                     }
                 }
-                return wb.ActiveSheet().rootTopic.id;
+                MindSheet activeAfter = wb.ActiveSheet();
+                return (activeAfter != null && activeAfter.rootTopic != null) ? activeAfter.rootTopic.id : "";
             }
             MindSheet current = wb.sheets[index];
             if (index != wb.activeSheetIndex) {
@@ -494,6 +497,17 @@ public partial class MindEditorOps {
             }
         }
 
+        MindTopic? bubble = parent.callout;
+        if (bubble != null && bubble.id == topicId) {
+            MindEditorOps.Record(wb, history, topicId, MindI18n.T("undo.delete_callout"));
+            List<string> deletedIds = new List<string>();
+            MindEditorOps.CollectSubtreeIds(bubble, deletedIds);
+            parent.callout = null;
+            MindEditorOps.CleanupDanglingRelationships(sheet, deletedIds);
+            wb.dirty = true;
+            return parent.id;
+        }
+
         return "";
     }
 
@@ -571,6 +585,14 @@ public partial class MindEditorOps {
         MindSheet sheet = wb.ActiveSheet();
         MindTopic? topic = sheet.FindTopic(topicId);
         if (topic == null) { return false; }
+
+        string curFill = topic.style != null ? topic.style.fillColor : "";
+        string curText = topic.style != null ? topic.style.textColor : "";
+        string curBorder = topic.style != null ? topic.style.borderColor : "";
+        bool changed = (fillHex != null && fillHex != curFill)
+            || (textHex != null && textHex != curText)
+            || (borderHex != null && borderHex != curBorder);
+        if (!changed) { return false; }
 
         MindEditorOps.Record(wb, history, topicId, MindI18n.T("undo.set_colors"));
         if (topic.style == null) { topic.style = new MindStyle(); }

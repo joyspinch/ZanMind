@@ -2023,6 +2023,34 @@ public class MindMapTests {
         MindMapTests.Assert(coordLay.HitTestRelationship(10.0, 5.0, 4.0) == null
             && coordLay.minX == coordLay.minX && coordLay.maxX == coordLay.maxX,
             "MindLayoutResult guards mismatched sample arrays and NaN bounds");
+
+        // Round 32: single-select callout delete, no-op SetTopicStyleColors, batch strikeMode set/clear
+        MindWorkbook r32Wb = MindWorkbook.CreateBlank("R32");
+        MindHistory r32Hist = new MindHistory();
+        MindSheet r32Sheet = r32Wb.ActiveSheet();
+        MindTopic r32A = r32Sheet.rootTopic.children[0];
+        MindTopic r32B = r32Sheet.rootTopic.children[1];
+        string r32CalloutId = MindEditorOps.SetTopicCallout(r32Wb, r32Hist, r32A.id, "Bubble");
+        MindEditorOps.AddRelationship(r32Wb, r32Hist, r32CalloutId, r32B.id, "FromBubble");
+        string delBack = MindEditorOps.DeleteTopic(r32Wb, r32Hist, r32CalloutId);
+        MindMapTests.Assert(delBack == r32A.id && r32A.callout == null && r32Sheet.relationships.Count == 0,
+            "DeleteTopic deletes selected callout and cleans dangling relationships");
+        r32Hist.Undo(r32Wb, r32A.id);
+        MindTopic? restoredR32A = r32Wb.ActiveSheet().FindTopic(r32A.id);
+        MindMapTests.Assert(restoredR32A != null && restoredR32A.callout != null && r32Wb.ActiveSheet().relationships.Count == 1,
+            "Undo restores deleted callout and its relationship");
+        r32Wb.dirty = false;
+        MindMapTests.Assert(!MindEditorOps.SetTopicStyleColors(r32Wb, r32Hist, r32A.id, "", "", "") && !r32Wb.dirty && r32Hist.CanRedo(),
+            "SetTopicStyleColors no-op preserves clean state and redo stack");
+        List<string> r32Ids = new List<string> { r32A.id, r32B.id };
+        MindMapTests.Assert(MindEditorOps.BatchUpdateTopics(r32Wb, r32Hist, r32A.id, r32Ids, 0, 0, 3, 0, -1, null, null, null, null)
+            && MindMapTests.RequireTopic(r32Wb.ActiveSheet().FindTopic(r32A.id), "r32A").style.strikeThrough
+            && MindMapTests.RequireTopic(r32Wb.ActiveSheet().FindTopic(r32B.id), "r32B").style.strikeThrough,
+            "BatchUpdateTopics strikeMode=3 sets strikethrough on all selected topics");
+        MindMapTests.Assert(MindEditorOps.BatchUpdateTopics(r32Wb, r32Hist, r32A.id, r32Ids, 0, 0, 2, 0, -1, null, null, null, null)
+            && !MindMapTests.RequireTopic(r32Wb.ActiveSheet().FindTopic(r32A.id), "r32A").style.strikeThrough
+            && !MindMapTests.RequireTopic(r32Wb.ActiveSheet().FindTopic(r32B.id), "r32B").style.strikeThrough,
+            "BatchUpdateTopics strikeMode=2 clears strikethrough on all selected topics");
     }
 
     private static int RunTests() {

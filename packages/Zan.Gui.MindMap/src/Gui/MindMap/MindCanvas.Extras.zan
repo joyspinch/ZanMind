@@ -165,7 +165,7 @@ public partial class MindCanvas {
         if (multi.Count > 1) {
             MindTopic? t = this.SelectedTopic();
             bool next = !(t != null && t.style != null && t.style.strikeThrough);
-            if (MindEditorOps.BatchUpdateTopics(this.Workbook(), this.history, selId, multi, 0, 0, next ? 1 : 2, 0, -1, null, null, null, null)) {
+            if (MindEditorOps.BatchUpdateTopics(this.Workbook(), this.history, selId, multi, 0, 0, next ? 3 : 2, 0, -1, null, null, null, null)) {
                 this.AfterDocumentMutation(selId, false, MindI18n.T("dlg.batch_strike"));
             }
             return;
@@ -550,29 +550,16 @@ public partial class MindCanvas {
     }
 
     private bool TryHandleNodeBadgeClick(MindLayoutNode node, double wx, double wy) {
-        if (node == null || this.layout == null) { return false; }
-        MindTopic? topic = this.layout.FindTopic(node.topicId);
-        if (topic == null) { return false; }
-        bool hasNote = topic.note != null && topic.note.Length > 0;
-        bool hasHref = topic.href != null && topic.href.Length > 0;
-        if (!hasNote && !hasHref) { return false; }
-
-        double badgeRight = node.x + node.w - 4.0;
-        double badgeLeft = badgeRight - 20.0;
-        if (wx < badgeLeft || wx > badgeRight) { return false; }
-
-        if (hasNote && hasHref) {
-            double midY = node.y + node.h * 0.5;
-            if (wy <= midY) { this.NoteRequested.Raise(this); }
-            else { this.OpenSelectedHref(); }
-            return true;
-        }
-        if (hasNote) {
+        int kind = this.HitTestNodeBadgeKind(node, wx, wy);
+        if (kind == 1) {
             this.NoteRequested.Raise(this);
             return true;
         }
-        this.OpenSelectedHref();
-        return true;
+        if (kind == 2) {
+            this.OpenSelectedHref();
+            return true;
+        }
+        return false;
     }
 
     // ==================== 注释对象直接点选与删除 ====================
