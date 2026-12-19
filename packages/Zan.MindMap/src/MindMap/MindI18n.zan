@@ -271,6 +271,22 @@ public class MindI18n {
         MindI18n.AddEntry("ctx.reset_zoom", "缩放 100%", "縮放 100%", "Zoom 100%", "Zoom 100%");
         MindI18n.AddEntry("ctx.edit_annotation", "重命名注释对象", "重新命名註釋", "Rename Annotation", "Renombrar anotación");
         MindI18n.AddEntry("ctx.delete_annotation", "删除注释对象", "刪除註釋物件", "Delete Annotation", "Eliminar anotación");
+        MindI18n.AddEntry("ctx.cycle_task", "切换任务状态", "切換任務狀態", "Cycle Task Status", "Cambiar estado de tarea");
+        MindI18n.AddEntry("ctx.move_up", "上移分支", "上移分支", "Move Branch Up", "Subir rama");
+        MindI18n.AddEntry("ctx.move_down", "下移分支", "下移分支", "Move Branch Down", "Bajar rama");
+        MindI18n.AddEntry("ctx.create_relationship", "创建联系线", "建立關聯線", "Create Relationship", "Crear relación");
+        MindI18n.AddEntry("ctx.expand_all", "展开全部分支", "展開全部分支", "Expand All Branches", "Expandir todas las ramas");
+        MindI18n.AddEntry("ctx.collapse_all", "折叠全部分支", "摺疊全部分支", "Collapse All Branches", "Contraer todas las ramas");
+
+        // Canvas Drag Hints, Badge Previews & Inline Editor
+        MindI18n.AddEntry("canvas.edit_placeholder", "输入主题内容...", "輸入主題內容...", "Enter topic text...", "Escribe el texto del tema...");
+        MindI18n.AddEntry("drag.move_topic", "移动主题", "移動主題", "Move Topic", "Mover tema");
+        MindI18n.AddEntry("drag.as_child", "↳ 作为子主题", "↳ 作為子主題", "↳ As Subtopic", "↳ Como subtema");
+        MindI18n.AddEntry("drag.insert_above", "↑ 插入上方", "↑ 插入上方", "↑ Insert Above", "↑ Insertar arriba");
+        MindI18n.AddEntry("drag.insert_below", "↓ 插入下方", "↓ 插入下方", "↓ Insert Below", "↓ Insertar abajo");
+        MindI18n.AddEntry("badge.note_edit", "备注 · 点击编辑", "備註 · 點擊編輯", "Notes · Click to edit", "Notas · Clic para editar");
+        MindI18n.AddEntry("badge.internal_link", "内部双链 · 点击跳转", "內部雙鏈 · 點擊跳轉", "Topic Link · Click to jump", "Enlace interno · Clic para ir");
+        MindI18n.AddEntry("badge.hyperlink_open", "超链接 · 点击打开", "超連結 · 點擊開啟", "Hyperlink · Click to open", "Enlace · Clic para abrir");
 
         // Canvas Status & Default Names
         MindI18n.AddEntry("topic.root_default", "中心主题", "中心主題", "Central Topic", "Tema Central");

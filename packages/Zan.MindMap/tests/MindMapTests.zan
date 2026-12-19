@@ -1441,6 +1441,21 @@ public class MindMapTests {
         MindWorkbook roadmap = MindTemplates.Create("roadmap");
         MindMapTests.Assert(roadmap.ActiveSheet().EffectiveStructure() == MindStructure.TimelineHorizontal, "Roadmap uses timeline");
 
+        List<string> canvasKeys = new List<string> {
+            "canvas.edit_placeholder", "drag.move_topic", "drag.as_child", "drag.insert_above", "drag.insert_below",
+            "badge.note_edit", "badge.internal_link", "badge.hyperlink_open",
+            "ctx.cycle_task", "ctx.move_up", "ctx.move_down", "ctx.create_relationship", "ctx.expand_all", "ctx.collapse_all"
+        };
+        List<string> langs = MindI18n.SupportedLanguages();
+        for (int li = 0; li < langs.Count; li = li + 1) {
+            MindI18n.SetLanguage(langs[li]);
+            for (int ki = 0; ki < canvasKeys.Count; ki = ki + 1) {
+                string k = canvasKeys[ki];
+                string v = MindI18n.T(k);
+                MindMapTests.Assert(v != null && v.Length > 0 && v != k, "i18n " + langs[li] + " has " + k);
+            }
+        }
+
         MindI18n.SetLanguage(prev);
     }
 

@@ -234,7 +234,7 @@ public partial class MindCanvas : Control {
         this.hoverMinimap = false;
         this.clipboardTopic = null;
 
-        this.inlineEdit = new Input("输入主题内容...");
+        this.inlineEdit = new Input(MindI18n.T("canvas.edit_placeholder"));
         this.inlineEdit.Visible = false;
         this.editAction = new MindCanvasEditAction(this);
         this.inlineEdit.Submit.Add(this.editAction.OnSubmit);
@@ -596,6 +596,7 @@ public partial class MindCanvas : Control {
         this.editingTopicId = topicId;
         this.renderState.editingTopicId = topicId;
         this.inlineEditHadFocus = false;
+        this.inlineEdit.SetProp("placeholder", MindI18n.T("canvas.edit_placeholder"));
         this.inlineEdit.Visible = true;
         if (replaceText != null) {
             this.inlineEdit.SetText(replaceText);
@@ -1281,12 +1282,12 @@ public partial class MindCanvas : Control {
             items.Add(MenuItem.Item(MindI18n.T("ctx.insert_parent"), "box", MindCanvas.CtxInsertParent));
             items.Add(MenuItem.Item(MindI18n.T("ctx.add_callout"), "message", MindCanvas.CtxAddCallout));
             items.Add(MenuItem.Separator());
-            items.Add(MenuItem.Shortcut("切换任务状态", "list-check", "Shift+Space", MindCanvas.CtxCycleTask));
+            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.cycle_task"), "list-check", "Shift+Space", MindCanvas.CtxCycleTask));
             if (!isRoot) {
-                items.Add(MenuItem.Shortcut("上移分支", "arrow-up", "Alt+↑", MindCanvas.CtxMoveUp));
-                items.Add(MenuItem.Shortcut("下移分支", "arrow-down", "Alt+↓", MindCanvas.CtxMoveDown));
+                items.Add(MenuItem.Shortcut(MindI18n.T("ctx.move_up"), "arrow-up", "Alt+↑", MindCanvas.CtxMoveUp));
+                items.Add(MenuItem.Shortcut(MindI18n.T("ctx.move_down"), "arrow-down", "Alt+↓", MindCanvas.CtxMoveDown));
             }
-            items.Add(MenuItem.Item("创建联系线", "link-plus", MindCanvas.CtxLinkMode));
+            items.Add(MenuItem.Item(MindI18n.T("ctx.create_relationship"), "link-plus", MindCanvas.CtxLinkMode));
             items.Add(MenuItem.Item(MindI18n.T("insp.link_topic"), "link", MindCanvas.CtxLinkTopic));
             items.Add(MenuItem.Item(MindI18n.T("ctx.edit_note"), "notes", MindCanvas.CtxEditNote));
             items.Add(MenuItem.Item(MindI18n.T("tb.image"), "photo", MindCanvas.CtxInsertImage));
@@ -1318,8 +1319,8 @@ public partial class MindCanvas : Control {
         } else {
             items.Add(MenuItem.Item(MindI18n.T("ctx.add_floating"), "plus", MindCanvas.CtxAddFloatingHere));
             items.Add(MenuItem.Separator());
-            items.Add(MenuItem.Shortcut("展开全部分支", "arrows-maximize", "Ctrl+Alt+E", MindCanvas.CtxExpandAll));
-            items.Add(MenuItem.Shortcut("折叠全部分支", "arrows-minimize", "Ctrl+Alt+C", MindCanvas.CtxCollapseAll));
+            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.expand_all"), "arrows-maximize", "Ctrl+Alt+E", MindCanvas.CtxExpandAll));
+            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.collapse_all"), "arrows-minimize", "Ctrl+Alt+C", MindCanvas.CtxCollapseAll));
             items.Add(MenuItem.Shortcut(MindI18n.T("ctx.fit_view"), "maximize", "", MindCanvas.CtxFitView));
             items.Add(MenuItem.Shortcut(MindI18n.T("ctx.reset_zoom"), "", "Ctrl+0", MindCanvas.CtxResetZoom));
             if (this.focusedTopicId.Length > 0) {

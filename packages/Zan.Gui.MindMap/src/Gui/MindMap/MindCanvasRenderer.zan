@@ -1339,7 +1339,7 @@ public class MindCanvasRenderer {
         c.FillRoundRect(gx, gy, gw, gh, rad, MindCanvasRenderer.WithAlpha(baseFill, 205));
         c.DrawRoundRect(gx, gy, gw, gh, rad, MindCanvasRenderer.WithAlpha(selectionArgb, 235), 2);
 
-        string label = topic != null && topic.title != null && topic.title.Length > 0 ? topic.title : "移动主题";
+        string label = topic != null && topic.title != null && topic.title.Length > 0 ? topic.title : MindI18n.T("drag.move_topic");
         int fs = MindCanvasRenderer.MaxI(8, MindCanvasRenderer.RoundInt(13.0 * zoom));
         c.DrawTextCentered(gx + 6, gy, gw - 12, gh, Ellipsis.Fit(label, gw - 12, fs), MindCanvasRenderer.WithAlpha(textCol, 235), fs);
 
@@ -1359,7 +1359,7 @@ public class MindCanvasRenderer {
                 MindCanvasRenderer.DrawDashedScreenPolyline(c, lpx, lpy, MindCanvasRenderer.WithAlpha(guideCol, 200), 2, 6.0, 4.0);
             }
             double uiDpi = st.dpiScale > 0.5 ? st.dpiScale : 1.0;
-            string hint = st.dropMode == 1 ? "↳ 作为子主题" : (st.dropMode == 2 ? "↑ 插入上方" : "↓ 插入下方");
+            string hint = st.dropMode == 1 ? MindI18n.T("drag.as_child") : (st.dropMode == 2 ? MindI18n.T("drag.insert_above") : MindI18n.T("drag.insert_below"));
             int pillBg = st.dropMode == 1 ? selectionArgb : (int)0xFF059669;
             int hfs = MindCanvasRenderer.ClampI(MindCanvasRenderer.RoundInt(11.0 * uiDpi), 10, 18);
             int htw = Canvas.MeasureText(hint, hfs);
@@ -1619,17 +1619,17 @@ public class MindCanvasRenderer {
         string body = "";
         if (st.hoverBadgeKind == 1) {
             if (topic.note == null || topic.note.Length == 0) { return; }
-            header = "备注 · 点击编辑";
+            header = MindI18n.T("badge.note_edit");
             body = topic.note.Replace("\r\n", " ").Replace("\n", " ").Trim();
         } else if (st.hoverBadgeKind == 2) {
             if (topic.href == null || topic.href.Length == 0) { return; }
             string href = topic.href.Trim();
             if (MindAnalytics.IsInternalTopicLink(href)) {
-                header = "内部双链 · 点击跳转";
+                header = MindI18n.T("badge.internal_link");
                 MindInternalLinkTarget? target = MindAnalytics.ResolveInternalLink(st.workbook, href);
                 body = (target != null && target.sheetIndex >= 0) ? ("→ " + target.topicTitle) : href;
             } else {
-                header = "超链接 · 点击打开";
+                header = MindI18n.T("badge.hyperlink_open");
                 body = href;
             }
         } else {
