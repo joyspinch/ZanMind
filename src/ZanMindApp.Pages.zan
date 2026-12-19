@@ -15,7 +15,7 @@ internal class MindPages {
     private Label counter;
 
     public MindPages(string id, int size) {
-        this.size = size;
+        this.size = size > 0 ? size : 1;
         this.row = Flex.Row();
         this.row.ClassName = "row gap-small align-center";
         this.row.ControlId = id + "Pages";
@@ -47,14 +47,15 @@ internal class MindPages {
     }
 
     public void Update(int count) {
+        int safeCount = count > 0 ? count : 0;
         if (this.start < 0) { this.start = 0; }
-        int last = count > 0 ? (count - 1) / this.size : 0;
+        int last = safeCount > 0 ? (safeCount - 1) / this.size : 0;
         if (this.start > last * this.size) { this.start = last * this.size; }
         this.end = this.start + this.size;
-        if (this.end > count) { this.end = count; }
+        if (this.end > safeCount) { this.end = safeCount; }
         this.row.Visible = last > 0;
         this.previous.Disabled.Set(this.start == 0);
-        this.next.Disabled.Set(this.end == count);
+        this.next.Disabled.Set(this.end == safeCount);
         this.counter.Text.Set(Convert.ToString(this.start / this.size + 1) + " / " + Convert.ToString(last + 1));
     }
 

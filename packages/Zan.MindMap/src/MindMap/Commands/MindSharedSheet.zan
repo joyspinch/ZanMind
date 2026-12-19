@@ -33,7 +33,7 @@ public class MindSharedSheet {
 
     public MindSharedSheet(MindSheet initial) {
         this.workbook = new MindWorkbook();
-        this.workbook.sheets.Add(initial.CloneDeep());
+        this.workbook.sheets.Add(initial != null ? initial.CloneDeep() : new MindSheet(MindIdGen.Next(), "Sheet", "Root"));
     }
 
     public MindSharedSnapshot Read() {
