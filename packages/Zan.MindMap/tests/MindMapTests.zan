@@ -2006,6 +2006,23 @@ public class MindMapTests {
         MindMapTests.Assert(coordLay.minX > -1000000.0 && coordLay.maxX < 1000000.0
             && coordLay.minY > -1000000.0 && coordLay.maxY < 1000000.0,
             "MindLayoutEngine sanitizes NaN and extreme detached/relationship coordinates");
+
+        // Round 20: MindLayoutResult null snapshot & mismatched/NaN sample bounds guard
+        MindLayoutResult nullSnap = coordLay.WithSnapshotTopics(null);
+        MindMapTests.Assert(nullSnap != null && nullSnap.topicMap.Count == 0,
+            "WithSnapshotTopics handles null sheet safely");
+        MindLayoutRelationship unevenRel = new MindLayoutRelationship();
+        unevenRel.labelHalfWidth = 20.0;
+        unevenRel.labelX = 0.0 / 0.0;
+        unevenRel.labelY = 0.0 / 0.0;
+        unevenRel.sampleX.Add(10.0);
+        unevenRel.sampleX.Add(20.0);
+        unevenRel.sampleY.Add(5.0);
+        coordLay.relationships.Add(unevenRel);
+        coordLay.RecomputeBounds();
+        MindMapTests.Assert(coordLay.HitTestRelationship(10.0, 5.0, 4.0) == null
+            && coordLay.minX == coordLay.minX && coordLay.maxX == coordLay.maxX,
+            "MindLayoutResult guards mismatched sample arrays and NaN bounds");
     }
 
     private static int RunTests() {

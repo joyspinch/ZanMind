@@ -355,6 +355,7 @@ public class MindLayoutResult {
         view.minY = this.minY;
         view.maxX = this.maxX;
         view.maxY = this.maxY;
+        if (sheet == null) { return view; }
         List<string> visible = new List<string>();
         for (int i = 0; i < this.nodes.Count; i = i + 1) { visible.Add(this.nodes[i].topicId); }
         List<MindTopic> topics = sheet.FindTopics(visible, false);
@@ -429,8 +430,9 @@ public class MindLayoutResult {
                     return r;
                 }
             }
-            if (r.sampleX != null && r.sampleY != null && r.sampleX.Count >= 2) {
-                for (int s = 1; s < r.sampleX.Count; s = s + 1) {
+            if (r.sampleX != null && r.sampleY != null) {
+                int sampleCount = r.sampleX.Count < r.sampleY.Count ? r.sampleX.Count : r.sampleY.Count;
+                for (int s = 1; s < sampleCount; s = s + 1) {
                     if (MindLayoutResult.PointToSegDistSq(wx, wy, r.sampleX[s - 1], r.sampleY[s - 1], r.sampleX[s], r.sampleY[s]) <= tolSq) {
                         return r;
                     }
@@ -605,10 +607,12 @@ public class MindLayoutResult {
 
         for (int i = 0; i < this.edges.Count; i = i + 1) {
             MindLayoutEdge e = this.edges[i];
-            for (int j = 0; j < e.sampleX.Count; j = j + 1) {
+            if (e.sampleX == null || e.sampleY == null) { continue; }
+            int nSamp = e.sampleX.Count < e.sampleY.Count ? e.sampleX.Count : e.sampleY.Count;
+            for (int j = 0; j < nSamp; j = j + 1) {
                 double sx = e.sampleX[j];
                 double sy = e.sampleY[j];
-                if (hasAny) {
+                if (hasAny && sx == sx && sy == sy) {
                     if (sx < loX) { loX = sx; }
                     if (sx > hiX) { hiX = sx; }
                     if (sy < loY) { loY = sy; }
@@ -619,16 +623,18 @@ public class MindLayoutResult {
 
         for (int i = 0; i < this.relationships.Count; i = i + 1) {
             MindLayoutRelationship r = this.relationships[i];
-            if (r.labelHalfWidth > 0.0) {
+            if (hasAny && r.labelHalfWidth > 0.0 && r.labelX == r.labelX && r.labelY == r.labelY) {
                 loX = Math.Min(loX, r.labelX - r.labelHalfWidth);
                 hiX = Math.Max(hiX, r.labelX + r.labelHalfWidth);
                 loY = Math.Min(loY, r.labelY - 13.0);
                 hiY = Math.Max(hiY, r.labelY + 13.0);
             }
-            for (int j = 0; j < r.sampleX.Count; j = j + 1) {
+            if (r.sampleX == null || r.sampleY == null) { continue; }
+            int nSamp = r.sampleX.Count < r.sampleY.Count ? r.sampleX.Count : r.sampleY.Count;
+            for (int j = 0; j < nSamp; j = j + 1) {
                 double sx = r.sampleX[j];
                 double sy = r.sampleY[j];
-                if (hasAny) {
+                if (hasAny && sx == sx && sy == sy) {
                     if (sx < loX) { loX = sx; }
                     if (sx > hiX) { hiX = sx; }
                     if (sy < loY) { loY = sy; }

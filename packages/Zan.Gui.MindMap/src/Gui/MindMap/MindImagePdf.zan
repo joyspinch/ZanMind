@@ -14,7 +14,11 @@ internal class MindImagePdf {
     }
 
     internal static bool SaveWithOptions(string path, int width, int height, byte[] pixels, string paper, bool tiledPoster) {
-        if (width <= 0 || height <= 0 || pixels == null || pixels.Length < 24 + width * height * 4) {
+        if (width <= 0 || height <= 0 || width > 8192 || height > 8192 || pixels == null) {
+            return false;
+        }
+        long expectedBytes = 24 + (long)width * (long)height * 4;
+        if ((long)pixels.Length < expectedBytes) {
             return false;
         }
         int baseShort = 595;
@@ -158,7 +162,8 @@ internal class MindImagePdf {
             pdf.Write("xref\n0 " + Convert.ToString(totalObjs + 1) + "\n0000000000 65535 f \n");
             for (int i = 1; i <= totalObjs; i = i + 1) {
                 string off = Convert.ToString(offsets[i]);
-                pdf.Write("0000000000".Substring(off.Length) + off + " 00000 n \n");
+                string padded = off.Length >= 10 ? off : ("0000000000".Substring(off.Length) + off);
+                pdf.Write(padded + " 00000 n \n");
             }
             pdf.Write("trailer\n<< /Size " + Convert.ToString(totalObjs + 1)
                 + " /Root 1 0 R >>\nstartxref\n" + Convert.ToString(xref) + "\n%%EOF\n");

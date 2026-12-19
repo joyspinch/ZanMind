@@ -48,13 +48,22 @@ internal class MindAiRequest {
         return url;
     }
 
+    private static bool HasControlChars(string s) {
+        if (s == null) { return false; }
+        for (int i = 0; i < s.Length; i = i + 1) {
+            int b = s[i] & 255;
+            if (b < 32 || b == 127) { return true; }
+        }
+        return false;
+    }
+
     public static AiConfig? Config(string url, string model, string key) {
         string endpoint = MindAiRequest.Endpoint(url);
         if (model == "") { model = MindAiRequest.Env("ZANMIND_AI_MODEL"); }
-        if (endpoint == "" || model == "" || model.Length > 200) { return null; }
+        if (endpoint == "" || model == "" || model.Length > 200 || MindAiRequest.HasControlChars(model)) { return null; }
         // A key supplied by the environment only belongs to its own endpoint.
         if (key == "" && endpoint == MindAiRequest.Endpoint("")) { key = MindAiRequest.Env("ZANMIND_AI_API_KEY"); }
-        if (key.Contains("\n") || key.Contains("\r")) { return null; }
+        if (MindAiRequest.HasControlChars(key)) { return null; }
         AiConfig cfg = new AiConfig(endpoint, key, model);
         cfg.connectTimeoutMs = 8000;
         cfg.readTimeoutMs = 45000;

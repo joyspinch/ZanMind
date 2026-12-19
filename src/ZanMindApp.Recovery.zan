@@ -271,7 +271,12 @@ partial class ZanMindApp {
         dialog.Close.Add(() => {
             if (!accepted) { ReleaseRecoveryLock(path, draftLock); }
             documentPrompt = null;
-            app.Post(() => { restore.Click.Clear(); keep.Click.Clear(); next.Click.Clear(); });
+            app.Post(() => {
+                restore.Click.Clear();
+                keep.Click.Clear();
+                next.Click.Clear();
+                dialog.Close.Clear();
+            });
         });
         List<Control> actions = new List<Control> { keep };
         if (hasNext) { actions.Add(next); }

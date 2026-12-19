@@ -14,6 +14,7 @@ internal class MindObstacleIndex {
     private double y1;
 
     public MindObstacleIndex(List<MindLayoutNode> nodes, int start, int end) {
+        if (nodes == null || end <= start) { return; }
         if (end - start == 1) {
             this.node = nodes[start];
             this.x0 = this.node.x;
@@ -196,6 +197,7 @@ internal class MindConnectorRouter {
     private static bool Detour(MindObstacleIndex index, MindLayoutNode? a, MindLayoutNode? b,
         List<double> xs, List<double> ys, double gap, bool alternate = false, bool keepStart = false,
         bool openings = false) {
+        if (xs == null || ys == null || xs.Count < 2 || ys.Count < 2) { return false; }
         List<MindRoutePoint> points = new List<MindRoutePoint>();
         points.Add(new MindRoutePoint(xs[0], ys[0]));
         // 原端口被挡时，把两端的边中点放入同一次最短路搜索。每段仍需避开两端的内部。

@@ -96,6 +96,9 @@ partial class ZanMindApp {
                 if (File.Exists(dir) || (Directory.Exists(dir) && Directory.GetFiles(dir, "*.xmind").Count > 0)) { return null; }
                 return index;
             }
+            if (File.IsReparsePoint(idxPath)) { return null; }
+            long idxSize = File.GetSize64(idxPath);
+            if (idxSize <= 0 || idxSize > 4194304) { return null; }
             index.original = File.ReadAllText(idxPath);
             if (index.original == null || index.original == "") { return null; }
             JsonValue root = JsonValue.Parse(index.original);
@@ -131,9 +134,9 @@ partial class ZanMindApp {
     }
 
     static bool SnapshotIndexUnchanged(string path, string original) {
-        if (path == "" || Directory.Exists(path)) { return false; }
+        if (path == "" || Directory.Exists(path) || File.IsReparsePoint(path)) { return false; }
         if (original == "") { return !File.Exists(path); }
-        return File.Exists(path) && File.ReadAllText(path) == original;
+        return File.Exists(path) && File.GetSize64(path) <= 4194304 && File.ReadAllText(path) == original;
     }
 
     // All mutations hold the same stable lock, including file publication and
