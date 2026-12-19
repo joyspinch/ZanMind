@@ -1962,6 +1962,50 @@ public class MindMapTests {
         MindMapTests.Assert(calloutSheet.relationships.Count == 1, "relationship to additionalCallout created");
         MindEditorOps.DeleteTopic(calloutWb, null, host.id);
         MindMapTests.Assert(calloutSheet.relationships.Count == 0, "deleting host cleans up relationship to additionalCallout");
+
+        // Round 19: archive entry-count & control-char path guards, Windows reserved stem names, layout coordinate sanitization
+        List<ZipEntry> ctrlZip = new List<ZipEntry>();
+        ctrlZip.Add(new ZipEntry("content\n.json", Encoding.GetBytes("[{\"id\":\"s\",\"rootTopic\":{\"id\":\"r\",\"title\":\"x\"}}]")));
+        bool ctrlRejected = false;
+        try { XMindArchiveCodec.LoadFromBytes(Zip.Create(ctrlZip, 0), "ctrl.xmind"); }
+        catch (IOException) { ctrlRejected = true; }
+        MindMapTests.Assert(ctrlRejected, "XMindArchiveCodec rejects ZIP entry names containing control characters");
+
+        List<ZipEntry> manyZip = new List<ZipEntry>();
+        byte[] emptyPayload = new byte[0];
+        for (int i = 0; i < 4100; i = i + 1) {
+            manyZip.Add(new ZipEntry("r/" + Convert.ToString(i) + ".txt", emptyPayload));
+        }
+        bool countRejected = false;
+        try { XMindArchiveCodec.LoadFromBytes(Zip.Create(manyZip, 0), "many.xmind"); }
+        catch (IOException) { countRejected = true; }
+        MindMapTests.Assert(countRejected, "XMindArchiveCodec rejects ZIP exceeding 4096 entries");
+
+        MindMapTests.Assert(MindFile.SuggestedStem("CON") == "_CON"
+            && MindFile.SuggestedStem("nul") == "_nul"
+            && MindFile.SuggestedStem("LPT1.bak") == "_LPT1.bak"
+            && MindFile.SuggestedStem("Plan\t2026") == "Plan 2026",
+            "MindFile.SuggestedStem guards Windows reserved names and strips control chars");
+
+        MindWorkbook coordWb = MindWorkbook.CreateBlank("CoordGuard");
+        MindSheet coordSheet = coordWb.ActiveSheet();
+        MindTopic badFloat = new MindTopic(MindIdGen.Next(), "BadFloat");
+        badFloat.hasCustomPos = true;
+        badFloat.posX = 1e20;
+        badFloat.posY = 0.0 / 0.0;
+        coordSheet.rootTopic.detachedChildren.Add(badFloat);
+        MindRelationship badRel = new MindRelationship();
+        badRel.id = MindIdGen.Next();
+        badRel.end1Id = coordSheet.rootTopic.id;
+        badRel.end2Id = coordSheet.rootTopic.children[0].id;
+        badRel.hasControlPoints = true;
+        badRel.ctrl1Dx = 1e20;
+        badRel.ctrl1Dy = 0.0 / 0.0;
+        coordSheet.relationships.Add(badRel);
+        MindLayoutResult coordLay = MindLayoutEngine.Compute(coordSheet, new ApproxTextMeasurer());
+        MindMapTests.Assert(coordLay.minX > -1000000.0 && coordLay.maxX < 1000000.0
+            && coordLay.minY > -1000000.0 && coordLay.maxY < 1000000.0,
+            "MindLayoutEngine sanitizes NaN and extreme detached/relationship coordinates");
     }
 
     private static int RunTests() {

@@ -168,6 +168,11 @@ public partial class MindLayoutEngine {
 
     // ==================== 自由主题与标注气泡 ====================
 
+    private static double SafeCoord(double v, double fallback) {
+        if (v != v || v > 10000000.0 || v < -10000000.0) { return fallback; }
+        return v;
+    }
+
     private static void LayoutDetachedSubtrees(
         MindTopic topic,
         double fallbackX,
@@ -177,6 +182,20 @@ public partial class MindLayoutEngine {
         ITextMeasurer tm,
         MindLayoutResult result
     ) {
+        MindLayoutEngine.LayoutDetachedSubtreesAt(topic, fallbackX, fallbackY, rootStruct, theme, tm, result, 0);
+    }
+
+    private static void LayoutDetachedSubtreesAt(
+        MindTopic topic,
+        double fallbackX,
+        double fallbackY,
+        MindStructure rootStruct,
+        MindTheme theme,
+        ITextMeasurer tm,
+        MindLayoutResult result,
+        int depth
+    ) {
+        if (depth > MindLayoutEngine.MAX_LAYOUT_DEPTH) { return; }
         double nextX = fallbackX;
         double baseY = fallbackY + 48.0;
 
@@ -188,8 +207,9 @@ public partial class MindLayoutEngine {
             MindLayoutEngine.AssignSideRecursive(item, 1);
             MindLayoutEngine.MeasureHorizontalSubtree(item, theme, tm);
 
-            double x = dc.hasCustomPos ? dc.posX : nextX;
-            double y = dc.hasCustomPos ? dc.posY : (baseY + item.subtreeH * 0.5);
+            double defY = baseY + item.subtreeH * 0.5;
+            double x = dc.hasCustomPos ? MindLayoutEngine.SafeCoord(dc.posX, nextX) : nextX;
+            double y = dc.hasCustomPos ? MindLayoutEngine.SafeCoord(dc.posY, defY) : defY;
             if (!dc.hasCustomPos) {
                 nextX = nextX + item.subtreeW + 32.0;
             }
@@ -208,8 +228,8 @@ public partial class MindLayoutEngine {
 
         for (int i = 0; i < topic.children.Count; i = i + 1) {
             if (!topic.folded) {
-                MindLayoutEngine.LayoutDetachedSubtrees(
-                    topic.children[i], fallbackX, baseY, rootStruct, theme, tm, result);
+                MindLayoutEngine.LayoutDetachedSubtreesAt(
+                    topic.children[i], fallbackX, baseY, rootStruct, theme, tm, result, depth + 1);
             }
         }
     }
@@ -220,6 +240,17 @@ public partial class MindLayoutEngine {
         ITextMeasurer tm,
         MindLayoutResult result
     ) {
+        MindLayoutEngine.LayoutCalloutsAt(topic, theme, tm, result, 0);
+    }
+
+    private static void LayoutCalloutsAt(
+        MindTopic topic,
+        MindTheme theme,
+        ITextMeasurer tm,
+        MindLayoutResult result,
+        int depth
+    ) {
+        if (depth > MindLayoutEngine.MAX_LAYOUT_DEPTH) { return; }
         MindLayoutNode? host = result.FindNode(topic.id);
         MindTopic? bubble = topic.callout;
         if (host != null && bubble != null) {
@@ -252,7 +283,7 @@ public partial class MindLayoutEngine {
 
         if (topic.folded) { return; }
         for (int i = 0; i < topic.children.Count; i = i + 1) {
-            MindLayoutEngine.LayoutCallouts(topic.children[i], theme, tm, result);
+            MindLayoutEngine.LayoutCalloutsAt(topic.children[i], theme, tm, result, depth + 1);
         }
     }
 
@@ -287,10 +318,10 @@ public partial class MindLayoutEngine {
             double cy2 = y1;
 
             if (rel.hasControlPoints) {
-                cx1 = x0 + rel.ctrl1Dx;
-                cy1 = y0 + rel.ctrl1Dy;
-                cx2 = x1 + rel.ctrl2Dx;
-                cy2 = y1 + rel.ctrl2Dy;
+                cx1 = x0 + MindLayoutEngine.SafeCoord(rel.ctrl1Dx, 0.0);
+                cy1 = y0 + MindLayoutEngine.SafeCoord(rel.ctrl1Dy, 0.0);
+                cx2 = x1 + MindLayoutEngine.SafeCoord(rel.ctrl2Dx, 0.0);
+                cy2 = y1 + MindLayoutEngine.SafeCoord(rel.ctrl2Dy, 0.0);
             } else {
                 double dx = x1 - x0;
                 double dy = y1 - y0;

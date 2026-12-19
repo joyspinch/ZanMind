@@ -11,6 +11,9 @@ namespace MindMap.Codec;
 // .xmind / .xmin 归档双向编解码器（支持 ZIP 容器与裸 JSON/XML 回退）
 public class XMindArchiveCodec {
     private const int MaxEntryBytes = 67108864; // 64 MB 单条目安全上限
+    private const int MaxEntries = 4096; // 单归档最大条目数上限
+    private const long MaxTotalExtractedBytes = 268435456; // 256 MB 累计解压总量上限
+    private const long MaxArchiveFileBytes = 134217728; // 128 MB 归档文件体积上限
 
     private static bool IsZipMagic(byte[] bytes) {
         if (bytes == null || bytes.Length < 4) { return false; }
@@ -23,7 +26,8 @@ public class XMindArchiveCodec {
     private static bool HasUnsafePath(string entryName) {
         if (entryName == null || entryName.Length == 0) { return true; }
         for (int i = 0; i < entryName.Length; i = i + 1) {
-            if ((entryName[i] & 255) == 0) { return true; }
+            int b = entryName[i] & 255;
+            if (b < 32 || b == 127) { return true; }
         }
         string norm = entryName.Replace("\\", "/");
         if (norm.StartsWith("/")) { return true; }
@@ -56,6 +60,9 @@ public class XMindArchiveCodec {
         }
 
         if (!XMindArchiveCodec.IsZipMagic(bytes)) {
+            if (bytes.Length > XMindArchiveCodec.MaxEntryBytes) {
+                throw new IOException("Mind map data exceeds 64 MB safety limit: " + label);
+            }
             string rawText = File.StripBom(Encoding.GetString(bytes)).TrimStart();
             if (rawText.Length == 0) {
                 throw new IOException("Empty mind map text: " + label);
@@ -73,6 +80,9 @@ public class XMindArchiveCodec {
         if (entries == null) {
             throw new IOException("Corrupt ZIP archive: " + label);
         }
+        if (entries.Count > XMindArchiveCodec.MaxEntries) {
+            throw new IOException("Archive exceeds maximum entry count limit: " + label);
+        }
 
         byte[]? contentJsonBytes = null;
         byte[]? contentXmlBytes = null;
@@ -80,6 +90,7 @@ public class XMindArchiveCodec {
         Dict<string, bool> seen = new Dict<string, bool>();
         List<string> resourceNames = new List<string>();
         List<byte[]> resourceDatas = new List<byte[]>();
+        long totalExtracted = 0;
 
         for (int i = 0; i < entries.Count; i = i + 1) {
             ZipEntry e = entries[i];
@@ -96,10 +107,17 @@ public class XMindArchiveCodec {
             if (e.uncompressedSize < 0 || e.uncompressedSize > XMindArchiveCodec.MaxEntryBytes) {
                 throw new IOException("Archive entry exceeds 64 MB safety limit: " + e.name);
             }
+            if (totalExtracted + (long)e.uncompressedSize > XMindArchiveCodec.MaxTotalExtractedBytes) {
+                throw new IOException("Archive total decompressed size exceeds 256 MB safety limit: " + label);
+            }
 
             byte[] extracted = Zip.Extract(bytes, e, XMindArchiveCodec.MaxEntryBytes);
             if (extracted == null) {
                 throw new IOException("Failed to extract archive entry: " + e.name);
+            }
+            totalExtracted = totalExtracted + (long)extracted.Length;
+            if (totalExtracted > XMindArchiveCodec.MaxTotalExtractedBytes) {
+                throw new IOException("Archive total decompressed size exceeds 256 MB safety limit: " + label);
             }
             if (normName == "content.json") {
                 contentJsonBytes = extracted;
@@ -170,6 +188,9 @@ public class XMindArchiveCodec {
             throw new ArgumentException("File path cannot be empty");
         }
         string source = Path.GetFullPath(path);
+        if (File.Exists(source) && File.GetSize64(source) > XMindArchiveCodec.MaxArchiveFileBytes) {
+            throw new IOException("Mind map archive exceeds 128 MB file size limit: " + path);
+        }
         byte[] bytes = File.ReadAllBytes(source);
         MindWorkbook wb = XMindArchiveCodec.LoadFromBytes(bytes, path);
         XMindArchiveCodec.RememberDisk(wb, source, bytes, Convert.ToHexString(Sha256.Hash(bytes)));
