@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Text;
 using MindMap;
 using MindMap.Models;
@@ -9,6 +10,7 @@ namespace MindMap.Export;
 // Mermaid Mindmap 双向编解码器 + Excel 友好 CSV 导出器
 public class MindMermaidCodec {
     private const int MaxDepth = 256;
+    private const int MaxImportBytes = 33554432; // 32 MB
 
     // ==================== Mermaid 导出 ====================
 
@@ -72,7 +74,9 @@ public class MindMermaidCodec {
     public static MindSheet ImportMermaid(string mermaidText, string sheetTitle) {
         string title = (sheetTitle != null && sheetTitle.Length > 0) ? sheetTitle : "Mermaid";
         MindSheet sheet = new MindSheet(MindIdGen.Next(), title, title);
-        if (mermaidText == null || mermaidText.Trim().Length == 0) { return sheet; }
+        if (mermaidText == null || mermaidText.Length == 0) { return sheet; }
+        if (mermaidText.Length > MindMermaidCodec.MaxImportBytes) { throw new IOException("Mermaid text exceeds 32 MB limit"); }
+        if (mermaidText.Trim().Length == 0) { return sheet; }
 
         string norm = mermaidText.Replace("\r\n", "\n").Replace("\r", "\n");
         List<string> lines = norm.Split("\n");
@@ -209,12 +213,16 @@ public class MindMermaidCodec {
         int prio = MindAnalytics.TopicPriority(topic);
         string prioStr = prio > 0 ? ("P" + Convert.ToString(prio)) : "";
 
-        StringBuilder lblSb = new StringBuilder();
-        if (topic.labels != null) {
+        string lblStr = "";
+        if (topic.labels != null && topic.labels.Count == 1) {
+            lblStr = topic.labels[0] != null ? topic.labels[0] : "";
+        } else if (topic.labels != null && topic.labels.Count > 1) {
+            StringBuilder lblSb = new StringBuilder();
             for (int i = 0; i < topic.labels.Count; i = i + 1) {
                 if (i > 0) { lblSb.Append("; "); }
                 lblSb.Append(topic.labels[i]);
             }
+            lblStr = lblSb.ToString();
         }
 
         string metricStr = "";
@@ -233,7 +241,7 @@ public class MindMermaidCodec {
         sb.Append(",");
         sb.Append(MindMermaidCodec.CsvCell(prioStr));
         sb.Append(",");
-        sb.Append(MindMermaidCodec.CsvCell(lblSb.ToString()));
+        sb.Append(MindMermaidCodec.CsvCell(lblStr));
         sb.Append(",");
         sb.Append(MindMermaidCodec.CsvCell(metricStr));
         sb.Append(",");
@@ -271,8 +279,16 @@ public class MindMermaidCodec {
         string val = raw;
         if (val.Length > 0) {
             int first = val[0] & 255;
-            bool dangerous = first == 61 || first == 64 || first == 9 || first == 13
+            bool dangerous = first == 61 || first == 64 || first == 9 || first == 10 || first == 13
                 || ((first == 43 || first == 45) && !MindMermaidCodec.IsPureSignedNumber(val));
+            if (!dangerous && first == 32) {
+                string trimmed = val.TrimStart();
+                if (trimmed.Length > 0) {
+                    int tf = trimmed[0] & 255;
+                    dangerous = tf == 61 || tf == 64 || tf == 9 || tf == 10 || tf == 13
+                        || ((tf == 43 || tf == 45) && !MindMermaidCodec.IsPureSignedNumber(trimmed));
+                }
+            }
             if (dangerous) {
                 val = "'" + val;
             }

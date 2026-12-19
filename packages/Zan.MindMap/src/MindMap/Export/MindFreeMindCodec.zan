@@ -10,6 +10,7 @@ namespace MindMap.Export;
 // FreeMind / Freeplane (.mm) 双向导入导出编解码器
 public class MindFreeMindCodec {
     private const int MaxDepth = 256;
+    private const int MaxImportBytes = 33554432; // 32 MB
 
     public static string ExportSheet(MindSheet sheet) {
         if (sheet == null || sheet.rootTopic == null) { return ""; }
@@ -57,7 +58,7 @@ public class MindFreeMindCodec {
 
         bool hasNote = topic.note != null && topic.note.Length > 0;
         bool hasFont = topic.style != null && (topic.style.fontBold || topic.style.fontItalic || topic.style.fontSize > 0);
-        bool hasKids = topic.children != null && topic.children.Count > 0;
+        bool hasKids = topic.children != null && topic.children.Count > 0 && depth < MindFreeMindCodec.MaxDepth;
         bool hasMarkers = topic.markers != null && topic.markers.Count > 0;
 
         if (!hasNote && !hasFont && !hasKids && !hasMarkers) {
@@ -112,6 +113,7 @@ public class MindFreeMindCodec {
         string stTitle = (fallbackTitle != null && fallbackTitle.Length > 0) ? fallbackTitle : "FreeMind";
         MindSheet sheet = new MindSheet(MindIdGen.Next(), stTitle, stTitle);
         if (xmlText == null || xmlText.Length == 0) { return sheet; }
+        if (xmlText.Length > MindFreeMindCodec.MaxImportBytes) { throw new IOException("FreeMind XML exceeds 32 MB limit"); }
 
         string clean = File.StripBom(xmlText).Trim();
         if (clean.Length == 0) { return sheet; }

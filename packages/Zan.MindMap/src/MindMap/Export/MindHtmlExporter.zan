@@ -145,6 +145,10 @@ public class MindHtmlExporter {
         if (href == null) { return false; }
         string t = href.Trim();
         if (t.Length == 0) { return false; }
+        for (int i = 0; i < t.Length; i = i + 1) {
+            int b = t[i] & 255;
+            if (b < 32 || b == 127) { return false; }
+        }
         string low = t.ToLower();
         return low.StartsWith("https://") || low.StartsWith("http://") || low.StartsWith("mailto:");
     }

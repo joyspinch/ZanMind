@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using MindMap;
 using System.Collections.Generic;
 using Zan.Xml;
@@ -7,8 +8,12 @@ using MindMap.Models;
 namespace MindMap.Export;
 
 public class MindOpmlImporter {
+    private const int MaxImportBytes = 33554432; // 32 MB
+
     public static MindSheet Import(string text, string fileTitle) {
-        XmlDocument doc = XmlDocument.Parse(text);
+        if (text == null || text.Length == 0) { throw new FormatException("OPML 内容为空"); }
+        if (text.Length > MindOpmlImporter.MaxImportBytes) { throw new IOException("OPML exceeds 32 MB limit"); }
+        XmlDocument doc = XmlDocument.Parse(File.StripBom(text));
         XmlNode root = doc.RootElement();
         if (root == null || root.LocalName() != "opml") { throw new FormatException("文件不是 OPML 大纲"); }
         XmlNode body = root.Element("body");
@@ -17,7 +22,7 @@ public class MindOpmlImporter {
         XmlNode titleNode = head != null ? head.Element("title") : null;
         string title = titleNode != null ? titleNode.InnerText().Trim() : "";
         if (title.Length == 0) { title = fileTitle; }
-        MindSheet sheet = new MindSheet("", title, title);
+        MindSheet sheet = new MindSheet(MindIdGen.Next(), title, title);
         List<XmlNode> outlines = body.Elements("outline");
         if (outlines.Count == 1) {
             MindOpmlImporter.ReadOutline(outlines[0], sheet.rootTopic, 0);

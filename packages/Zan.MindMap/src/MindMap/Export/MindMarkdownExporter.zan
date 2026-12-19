@@ -8,6 +8,7 @@ namespace MindMap.Export;
 // 商业级 Markdown 大纲双向导出与导入器
 public class MindMarkdownExporter {
     private const int MaxDepth = 256;
+    private const int MaxImportBytes = 33554432; // 32 MB
 
     public static string ExportSheet(MindSheet sheet) {
         if (sheet == null || sheet.rootTopic == null) { return ""; }
@@ -53,8 +54,9 @@ public class MindMarkdownExporter {
             for (int i = 0; i < topic.labels.Count; i = i + 1) {
                 string lbl = topic.labels[i];
                 if (lbl != null && lbl.Length > 0) {
+                    string safeLbl = lbl.Replace("\r", " ").Replace("\n", " ").Replace("`", "'");
                     sb.Append(" `");
-                    sb.Append(lbl);
+                    sb.Append(safeLbl);
                     sb.Append("`");
                 }
             }
@@ -91,10 +93,17 @@ public class MindMarkdownExporter {
         }
     }
 
+    private static void FlushPendingNote(MindTopic? topic, StringBuilder noteBuf) {
+        if (topic == null || noteBuf.Length == 0) { return; }
+        string chunk = noteBuf.ToString();
+        noteBuf.Clear();
+        topic.note = topic.note.Length > 0 ? (topic.note + "\n" + chunk) : chunk;
+    }
+
     public static MindSheet ImportMarkdown(string mdText, string sheetTitle) {
         string stTitle = (sheetTitle != null && sheetTitle.Length > 0) ? sheetTitle : "Markdown 导入";
         MindSheet sheet = new MindSheet(MindIdGen.Next(), stTitle, stTitle);
-        if (mdText == null || mdText.Length == 0) { return sheet; }
+        if (mdText == null || mdText.Length == 0 || mdText.Length > MindMarkdownExporter.MaxImportBytes) { return sheet; }
 
         string norm = mdText.Replace("\r\n", "\n").Replace("\r", "\n");
         List<string> lines = norm.Split("\n");
@@ -109,6 +118,7 @@ public class MindMarkdownExporter {
 
         MindTopic currentHeadingParent = sheet.rootTopic;
         MindTopic lastTopic = sheet.rootTopic;
+        StringBuilder noteBuf = new StringBuilder();
         bool rootAssignedFromH1 = false;
         bool inCodeBlock = false;
 
@@ -122,8 +132,8 @@ public class MindMarkdownExporter {
             }
             if (inCodeBlock) {
                 if (lastTopic != null) {
-                    if (lastTopic.note.Length > 0) { lastTopic.note = lastTopic.note + "\n" + raw; }
-                    else { lastTopic.note = raw; }
+                    if (noteBuf.Length > 0) { noteBuf.Append("\n"); }
+                    noteBuf.Append(raw);
                 }
                 continue;
             }
@@ -134,8 +144,8 @@ public class MindMarkdownExporter {
             if (trimmed.StartsWith(">")) {
                 string notePart = trimmed.Substring(1).Trim();
                 if (lastTopic != null) {
-                    if (lastTopic.note.Length > 0) { lastTopic.note = lastTopic.note + "\n" + notePart; }
-                    else { lastTopic.note = notePart; }
+                    if (noteBuf.Length > 0) { noteBuf.Append("\n"); }
+                    noteBuf.Append(notePart);
                 }
                 continue;
             }
@@ -143,6 +153,7 @@ public class MindMarkdownExporter {
             // 2) Markdown 标题 (# .. ######)
             int hLevel = MindMarkdownExporter.ParseHeadingLevel(trimmed);
             if (hLevel > 0) {
+                MindMarkdownExporter.FlushPendingNote(lastTopic, noteBuf);
                 string hTitle = trimmed.Substring(hLevel).Trim();
                 if (hTitle.Length == 0) { hTitle = MindI18n.T("outline.unnamed"); }
 
@@ -181,6 +192,7 @@ public class MindMarkdownExporter {
             int indent = MindMarkdownExporter.CountIndentColumns(raw);
             string? itemTitle = MindMarkdownExporter.ParseListItemText(trimmed);
             if (itemTitle != null) {
+                MindMarkdownExporter.FlushPendingNote(lastTopic, noteBuf);
                 string titleText = itemTitle.Length == 0 ? MindI18n.T("outline.unnamed") : itemTitle;
 
                 while (listIndents.Count > 0 && listIndents[listIndents.Count - 1] >= indent) {
@@ -200,6 +212,7 @@ public class MindMarkdownExporter {
             }
         }
 
+        MindMarkdownExporter.FlushPendingNote(lastTopic, noteBuf);
         return sheet;
     }
 
