@@ -51,14 +51,16 @@ partial class ZanMindApp {
         MindI18n.SetLanguage(resolvedLang);
         Lang.Set(resolvedLang);
 
-        if (!loaded) {
-            app.Post(() => { ShowToast("warning", MindI18n.T("settings.unreadable")); });
-        } else if (prefs.hasLegacyKey) {
-            bool migrated = prefs.Migrate();
-            app.Post(() => { ShowToast("warning", MindI18n.T(migrated ? "ai.migrated" : "ai.migration_failed")); });
-        }
-        if (app != null && prefs.skinIndex >= 0) {
-            app.EnableSkins(prefs.skinIndex);
+        if (app != null) {
+            if (!loaded) {
+                app.Post(() => { ShowToast("warning", MindI18n.T("settings.unreadable")); });
+            } else if (prefs.hasLegacyKey) {
+                bool migrated = prefs.Migrate();
+                app.Post(() => { ShowToast("warning", MindI18n.T(migrated ? "ai.migrated" : "ai.migration_failed")); });
+            }
+            if (prefs.skinIndex >= 0) {
+                app.EnableSkins(prefs.skinIndex);
+            }
         }
     }
 
@@ -231,13 +233,13 @@ partial class ZanMindApp {
         btnEn.Click.Add(() => { SwitchLanguageLive(MindI18n.LangEn); dialog.Hide(); OnOpenSettings(); });
         btnEs.Click.Add(() => { SwitchLanguageLive(MindI18n.LangEs); dialog.Hide(); OnOpenSettings(); });
         btnLight.Click.Add(() => {
-            if (!prefs.SetSkin(0)) { outcome.Text.Set(MindI18n.T("ai.save_failed")); return; }
+            if (!prefs.SetSkin(0)) { outcome.Text.Set(MindI18n.T("ai.save_failed")); app.RequestRedraw(); return; }
             app.EnableSkins(0);
             dialog.Hide();
             OnOpenSettings();
         });
         btnDark.Click.Add(() => {
-            if (!prefs.SetSkin(1)) { outcome.Text.Set(MindI18n.T("ai.save_failed")); return; }
+            if (!prefs.SetSkin(1)) { outcome.Text.Set(MindI18n.T("ai.save_failed")); app.RequestRedraw(); return; }
             app.EnableSkins(1);
             dialog.Hide();
             OnOpenSettings();
@@ -253,8 +255,9 @@ partial class ZanMindApp {
             if (key == "" && !forget.IsChecked() && prefs.aiKeyEndpoint == MindAiRequest.Endpoint(url)
                 && prefs.aiAnthropic == (protocol.Selected() == 1)) { key = prefs.aiApiKey; }
             AiConfig? cfg = MindAiRequest.Config(url, modelIn.GetText().Trim(), key);
-            if (cfg == null) { outcome.Text.Set(MindI18n.T("ai.config")); return; }
+            if (cfg == null) { outcome.Text.Set(MindI18n.T("ai.config")); app.RequestRedraw(); return; }
             outcome.Text.Set(MindI18n.T("ai.busy"));
+            app.RequestRedraw();
             probe.Send(app, cfg, protocol.Selected() == 1, "Reply with OK only.", "ping", (string reply, string error) => {
                 if (dialog.IsOpen()) { outcome.Text.Set(MindI18n.T(error == "" ? "ai.ok" : error)); app.RequestRedraw(); }
             });
@@ -267,9 +270,10 @@ partial class ZanMindApp {
             string model = modelIn.GetText().Trim();
             string endpoint = MindAiRequest.Endpoint(url);
             string key = keyIn.GetText().Trim();
-            if ((url != "" || key != "") && endpoint == "") { outcome.Text.Set(MindI18n.T("ai.config")); return; }
+            if ((url != "" || key != "") && endpoint == "") { outcome.Text.Set(MindI18n.T("ai.config")); app.RequestRedraw(); return; }
             if (model.Length > 200 || MindAiRequest.HasControlChars(model) || MindAiRequest.HasControlChars(key)) {
                 outcome.Text.Set(MindI18n.T("ai.config"));
+                app.RequestRedraw();
                 return;
             }
             bool anthropic = protocol.Selected() == 1;
@@ -278,6 +282,7 @@ partial class ZanMindApp {
             }
             if (!prefs.SaveProvider(url, model, anthropic, key, endpoint)) {
                 outcome.Text.Set(MindI18n.T(prefs.conflict ? "settings.conflict" : "ai.save_failed"));
+                app.RequestRedraw();
                 return;
             }
             dialog.Hide();
@@ -356,6 +361,8 @@ partial class ZanMindApp {
             app.Post(() => {
                 for (int i = 0; i < btns.Count; i = i + 1) { btns[i].Click.Clear(); }
                 btns.Clear();
+                catalog.Clear();
+                list.RemoveAll();
                 dialog.Close.Clear();
             });
         });
@@ -434,6 +441,7 @@ partial class ZanMindApp {
             app.Post(() => {
                 for (int i = 0; i < btns.Count; i = i + 1) { btns[i].Click.Clear(); }
                 btns.Clear();
+                list.RemoveAll();
                 dialog.Close.Clear();
             });
         });

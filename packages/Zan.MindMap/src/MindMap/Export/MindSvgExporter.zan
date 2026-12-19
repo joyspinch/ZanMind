@@ -7,6 +7,9 @@ namespace MindMap.Export;
 
 // 纯矢量 SVG 思维导图导出器（100% 对齐 MindLayoutResult 几何与主题色）
 public class MindSvgExporter {
+    private static readonly ApproxTextMeasurer s_measurer = new ApproxTextMeasurer();
+    private const int MaxEmbeddedImageBytes = 33554432; // 32 MB
+
     public static string ExportSheet(MindSheet sheet, MindLayoutResult layout, double padding) {
         return MindSvgExporter.ExportSheetWithWorkbook(sheet, layout, padding, null);
     }
@@ -132,9 +135,8 @@ public class MindSvgExporter {
         sb.Append("\" stroke-width=\"1.5\" stroke-dasharray=\"6,4\"/>\n");
 
         if (b.title != null && b.title.Length > 0) {
-            ApproxTextMeasurer measurer = new ApproxTextMeasurer();
-            string caption = MindLayoutEngine.FitCaption(b.title, b.w - 36.0, 11, measurer);
-            double pillW = measurer.MeasureWidth(caption, 11, false) + 16.0;
+            string caption = MindLayoutEngine.FitCaption(b.title, b.w - 36.0, 11, MindSvgExporter.s_measurer);
+            double pillW = MindSvgExporter.s_measurer.MeasureWidth(caption, 11, false) + 16.0;
             if (pillW < 42.0) { pillW = 42.0; }
             double pillX = b.alignTitleRight ? b.x + b.w - 10.0 - pillW : b.x + 10.0;
             sb.Append("      <rect x=\"");
@@ -388,7 +390,7 @@ public class MindSvgExporter {
             string resKey = picture.src;
             if (resKey.StartsWith("xap:")) { resKey = resKey.Substring(4); }
             byte[]? imgBytes = wb.GetResource(resKey);
-            if (imgBytes != null && imgBytes.Length > 0) {
+            if (imgBytes != null && imgBytes.Length > 0 && imgBytes.Length <= MindSvgExporter.MaxEmbeddedImageBytes) {
                 string mime = MindSvgExporter.GuessImageMime(resKey, imgBytes);
                 string b64 = Convert.ToBase64String(imgBytes);
                 sb.Append("      <image x=\"");
@@ -555,7 +557,7 @@ public class MindSvgExporter {
         sb.Append(MindSvgExporter.Fmt(rel.x0));
         sb.Append(" ");
         sb.Append(MindSvgExporter.Fmt(rel.y0));
-        if (rel.rerouted) {
+        if (rel.rerouted && rel.sampleX != null && rel.sampleY != null && rel.sampleX.Count == rel.sampleY.Count) {
             for (int i = 1; i < rel.sampleX.Count; i = i + 1) {
                 sb.Append(" L ");
                 sb.Append(MindSvgExporter.Fmt(rel.sampleX[i]));
@@ -587,9 +589,8 @@ public class MindSvgExporter {
         if (rel.title != null && rel.title.Length > 0) {
             double midX = rel.labelX;
             double midY = rel.labelY;
-            ApproxTextMeasurer measurer = new ApproxTextMeasurer();
-            string caption = MindLayoutEngine.FitCaption(rel.title, 220.0, 11, measurer);
-            double pw = measurer.MeasureWidth(caption, 11, false) + 14.0;
+            string caption = MindLayoutEngine.FitCaption(rel.title, 220.0, 11, MindSvgExporter.s_measurer);
+            double pw = MindSvgExporter.s_measurer.MeasureWidth(caption, 11, false) + 14.0;
             if (pw < 34.0) { pw = 34.0; }
             sb.Append("      <rect x=\"");
             sb.Append(MindSvgExporter.Fmt(midX - pw * 0.5));
@@ -673,21 +674,10 @@ public class MindSvgExporter {
         if (scaled == 0L) { return "0"; }
         long intPart = scaled / 100L;
         long fracPart = scaled % 100L;
-
-        StringBuilder sb = new StringBuilder();
-        if (neg) { sb.Append("-"); }
-        sb.Append(intPart.ToString());
-        if (fracPart > 0L) {
-            sb.Append(".");
-            if (fracPart < 10L) {
-                sb.Append("0");
-                sb.Append(fracPart.ToString());
-            } else if ((fracPart % 10L) == 0L) {
-                sb.Append((fracPart / 10L).ToString());
-            } else {
-                sb.Append(fracPart.ToString());
-            }
-        }
-        return sb.ToString();
+        string head = neg ? ("-" + intPart.ToString()) : intPart.ToString();
+        if (fracPart == 0L) { return head; }
+        if (fracPart < 10L) { return head + ".0" + fracPart.ToString(); }
+        if ((fracPart % 10L) == 0L) { return head + "." + (fracPart / 10L).ToString(); }
+        return head + "." + fracPart.ToString();
     }
 }
