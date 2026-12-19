@@ -288,7 +288,8 @@ public partial class MindCanvas {
             return;
         }
         string low = url.ToLower();
-        if (!low.StartsWith("http://") && !low.StartsWith("https://") && !low.StartsWith("mailto:")) {
+        bool safeScheme = low.StartsWith("http://") || low.StartsWith("https://") || low.StartsWith("mailto:");
+        if (!safeScheme || url.Length > 2048 || url.Contains("\r") || url.Contains("\n") || url.Contains("\0")) {
             this.SetStatus(MindI18n.T("status.href_invalid"));
             return;
         }

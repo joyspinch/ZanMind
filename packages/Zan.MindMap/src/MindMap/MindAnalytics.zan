@@ -46,6 +46,7 @@ public class MindMetricRollup {
 
     public string FormatValue() {
         double v = this.sumValue;
+        if (v != v || v > 100000000000000.0 || v < -100000000000000.0) { return "0"; }
         long rounded = (long)(v >= 0.0 ? (v + 0.5) : (v - 0.5));
         double diff = v - (double)rounded;
         if (diff < 0.0) { diff = 0.0 - diff; }
@@ -143,6 +144,7 @@ public class MindInternalLinkTarget {
 // 思维导图分析引擎：任务自动 Rollup、数值属性公式汇总、聚光灯筛选、看板分组与内部主题双链
 public class MindAnalytics {
     public const string InternalLinkPrefix = "xmind:#";
+    private const int MaxDepth = 256;
 
     // ==================== 任务进度与优先级解析 ====================
 
@@ -185,23 +187,23 @@ public class MindAnalytics {
     public static Dict<string, MindTaskRollup> ComputeTaskRollups(MindSheet sheet) {
         Dict<string, MindTaskRollup> map = new Dict<string, MindTaskRollup>();
         if (sheet == null || sheet.rootTopic == null) { return map; }
-        MindAnalytics.CollectTaskRollup(sheet.rootTopic, map);
+        MindAnalytics.CollectTaskRollup(sheet.rootTopic, map, 0);
         if (sheet.rootTopic.detachedChildren != null) {
             for (int i = 0; i < sheet.rootTopic.detachedChildren.Count; i = i + 1) {
-                MindAnalytics.CollectTaskRollup(sheet.rootTopic.detachedChildren[i], map);
+                MindAnalytics.CollectTaskRollup(sheet.rootTopic.detachedChildren[i], map, 0);
             }
         }
         return map;
     }
 
-    private static MindTaskRollup CollectTaskRollup(MindTopic topic, Dict<string, MindTaskRollup> map) {
+    private static MindTaskRollup CollectTaskRollup(MindTopic topic, Dict<string, MindTaskRollup> map, int depth) {
         MindTaskRollup self = new MindTaskRollup();
-        if (topic == null) { return self; }
+        if (topic == null || depth > MindAnalytics.MaxDepth) { return self; }
 
         MindTaskRollup childrenSum = new MindTaskRollup();
-        if (topic.children != null) {
+        if (topic.children != null && depth < MindAnalytics.MaxDepth) {
             for (int i = 0; i < topic.children.Count; i = i + 1) {
-                MindTaskRollup cr = MindAnalytics.CollectTaskRollup(topic.children[i], map);
+                MindTaskRollup cr = MindAnalytics.CollectTaskRollup(topic.children[i], map, depth + 1);
                 childrenSum.doneCount = childrenSum.doneCount + cr.doneCount;
                 childrenSum.totalCount = childrenSum.totalCount + cr.totalCount;
                 childrenSum.percentSum = childrenSum.percentSum + cr.percentSum;
@@ -314,22 +316,22 @@ public class MindAnalytics {
     public static Dict<string, MindMetricRollup> ComputeMetricRollups(MindSheet sheet) {
         Dict<string, MindMetricRollup> map = new Dict<string, MindMetricRollup>();
         if (sheet == null || sheet.rootTopic == null) { return map; }
-        MindAnalytics.CollectMetricRollup(sheet.rootTopic, map);
+        MindAnalytics.CollectMetricRollup(sheet.rootTopic, map, 0);
         if (sheet.rootTopic.detachedChildren != null) {
             for (int i = 0; i < sheet.rootTopic.detachedChildren.Count; i = i + 1) {
-                MindAnalytics.CollectMetricRollup(sheet.rootTopic.detachedChildren[i], map);
+                MindAnalytics.CollectMetricRollup(sheet.rootTopic.detachedChildren[i], map, 0);
             }
         }
         return map;
     }
 
-    private static MindMetricRollup CollectMetricRollup(MindTopic topic, Dict<string, MindMetricRollup> map) {
+    private static MindMetricRollup CollectMetricRollup(MindTopic topic, Dict<string, MindMetricRollup> map, int depth) {
         MindMetricRollup childAgg = new MindMetricRollup();
-        if (topic == null) { return childAgg; }
+        if (topic == null || depth > MindAnalytics.MaxDepth) { return childAgg; }
 
-        if (topic.children != null) {
+        if (topic.children != null && depth < MindAnalytics.MaxDepth) {
             for (int i = 0; i < topic.children.Count; i = i + 1) {
-                MindMetricRollup cr = MindAnalytics.CollectMetricRollup(topic.children[i], map);
+                MindMetricRollup cr = MindAnalytics.CollectMetricRollup(topic.children[i], map, depth + 1);
                 if (cr.count > 0) {
                     childAgg.sumValue = childAgg.sumValue + cr.sumValue;
                     childAgg.count = childAgg.count + cr.count;
@@ -366,18 +368,25 @@ public class MindAnalytics {
 
     public static bool TopicMatchesCriteria(MindTopic topic, MindFilterCriteria criteria) {
         if (topic == null || criteria == null) { return false; }
+        string wantLbl = criteria.label != null ? criteria.label.Trim().ToLower() : "";
+        string wantMk = criteria.marker != null ? criteria.marker.Trim() : "";
+        string q = criteria.query != null ? criteria.query.Trim().ToLower() : "";
+        return MindAnalytics.TopicMatchesNormalized(topic, criteria.taskMode, wantLbl, wantMk, q);
+    }
 
-        if (criteria.taskMode == 1) {
+    private static bool TopicMatchesNormalized(MindTopic topic, int taskMode, string wantLbl, string wantMk, string q) {
+        if (topic == null) { return false; }
+
+        if (taskMode == 1) {
             if (MindAnalytics.TopicTaskPercent(topic) < 0) { return false; }
-        } else if (criteria.taskMode == 2) {
+        } else if (taskMode == 2) {
             int p = MindAnalytics.TopicTaskPercent(topic);
             if (p < 0 || p >= 100) { return false; }
-        } else if (criteria.taskMode == 3) {
+        } else if (taskMode == 3) {
             if (MindAnalytics.TopicTaskPercent(topic) < 100) { return false; }
         }
 
-        if (criteria.label != null && criteria.label.Trim().Length > 0) {
-            string wantLbl = criteria.label.Trim().ToLower();
+        if (wantLbl.Length > 0) {
             bool hasLbl = false;
             if (topic.labels != null) {
                 for (int i = 0; i < topic.labels.Count; i = i + 1) {
@@ -390,8 +399,7 @@ public class MindAnalytics {
             if (!hasLbl) { return false; }
         }
 
-        if (criteria.marker != null && criteria.marker.Trim().Length > 0) {
-            string wantMk = criteria.marker.Trim();
+        if (wantMk.Length > 0) {
             bool hasMk = false;
             if (topic.markers != null) {
                 for (int i = 0; i < topic.markers.Count; i = i + 1) {
@@ -401,8 +409,7 @@ public class MindAnalytics {
             if (!hasMk) { return false; }
         }
 
-        if (criteria.query != null && criteria.query.Trim().Length > 0) {
-            string q = criteria.query.Trim().ToLower();
+        if (q.Length > 0) {
             bool hit = (topic.title != null && topic.title.ToLower().IndexOf(q, 0) >= 0)
                 || (topic.note != null && topic.note.ToLower().IndexOf(q, 0) >= 0)
                 || (topic.href != null && topic.href.ToLower().IndexOf(q, 0) >= 0);
@@ -425,8 +432,12 @@ public class MindAnalytics {
     public static List<MindTopic> FilterTopics(MindSheet sheet, MindFilterCriteria criteria) {
         List<MindTopic> result = new List<MindTopic>();
         if (sheet == null || sheet.rootTopic == null || criteria == null) { return result; }
+        int taskMode = criteria.taskMode;
+        string wantLbl = criteria.label != null ? criteria.label.Trim().ToLower() : "";
+        string wantMk = criteria.marker != null ? criteria.marker.Trim() : "";
+        string q = criteria.query != null ? criteria.query.Trim().ToLower() : "";
         sheet.rootTopic.VisitTopics((MindTopic topic) => {
-            if (MindAnalytics.TopicMatchesCriteria(topic, criteria)) { result.Add(topic); }
+            if (MindAnalytics.TopicMatchesNormalized(topic, taskMode, wantLbl, wantMk, q)) { result.Add(topic); }
         });
         return result;
     }
@@ -436,34 +447,39 @@ public class MindAnalytics {
         if (sheet == null || sheet.rootTopic == null || criteria == null || !criteria.IsActive()) {
             return res;
         }
-        MindAnalytics.WalkSpotlight(sheet.rootTopic, criteria, res);
+        string wantLbl = criteria.label != null ? criteria.label.Trim().ToLower() : "";
+        string wantMk = criteria.marker != null ? criteria.marker.Trim() : "";
+        string q = criteria.query != null ? criteria.query.Trim().ToLower() : "";
+        MindAnalytics.WalkSpotlight(sheet.rootTopic, criteria.taskMode, wantLbl, wantMk, q, res, 0);
         return res;
     }
 
-    private static bool WalkSpotlight(MindTopic topic, MindFilterCriteria criteria, MindSpotlightResult res) {
-        if (topic == null) { return false; }
-        bool selfMatch = MindAnalytics.TopicMatchesCriteria(topic, criteria);
+    private static bool WalkSpotlight(MindTopic topic, int taskMode, string wantLbl, string wantMk, string q, MindSpotlightResult res, int depth) {
+        if (topic == null || depth > MindAnalytics.MaxDepth) { return false; }
+        bool selfMatch = MindAnalytics.TopicMatchesNormalized(topic, taskMode, wantLbl, wantMk, q);
         if (selfMatch) {
             res.matchedIds[topic.id] = true;
             res.orderedMatchIds.Add(topic.id);
         }
         bool anyChildVisible = false;
-        if (topic.children != null) {
-            for (int i = 0; i < topic.children.Count; i = i + 1) {
-                if (MindAnalytics.WalkSpotlight(topic.children[i], criteria, res)) {
-                    anyChildVisible = true;
+        if (depth < MindAnalytics.MaxDepth) {
+            if (topic.children != null) {
+                for (int i = 0; i < topic.children.Count; i = i + 1) {
+                    if (MindAnalytics.WalkSpotlight(topic.children[i], taskMode, wantLbl, wantMk, q, res, depth + 1)) {
+                        anyChildVisible = true;
+                    }
                 }
             }
-        }
-        for (int i = 0; i < topic.detachedChildren.Count; i = i + 1) {
-            if (MindAnalytics.WalkSpotlight(topic.detachedChildren[i], criteria, res)) { anyChildVisible = true; }
-        }
-        for (int i = 0; i < topic.summaryTopics.Count; i = i + 1) {
-            if (MindAnalytics.WalkSpotlight(topic.summaryTopics[i], criteria, res)) { anyChildVisible = true; }
-        }
-        MindTopic? bubble = topic.callout;
-        if (bubble != null && MindAnalytics.WalkSpotlight(bubble, criteria, res)) {
-            anyChildVisible = true;
+            for (int i = 0; i < topic.detachedChildren.Count; i = i + 1) {
+                if (MindAnalytics.WalkSpotlight(topic.detachedChildren[i], taskMode, wantLbl, wantMk, q, res, depth + 1)) { anyChildVisible = true; }
+            }
+            for (int i = 0; i < topic.summaryTopics.Count; i = i + 1) {
+                if (MindAnalytics.WalkSpotlight(topic.summaryTopics[i], taskMode, wantLbl, wantMk, q, res, depth + 1)) { anyChildVisible = true; }
+            }
+            MindTopic? bubble = topic.callout;
+            if (bubble != null && MindAnalytics.WalkSpotlight(bubble, taskMode, wantLbl, wantMk, q, res, depth + 1)) {
+                anyChildVisible = true;
+            }
         }
         if (selfMatch || anyChildVisible) {
             res.visibleIds[topic.id] = true;
@@ -499,7 +515,7 @@ public class MindAnalytics {
     }
 
     private static void WalkBoardItems(MindTopic topic, string parentTitle, int depth, bool tasksOnly, List<MindTaskItem> items) {
-        if (topic == null) { return; }
+        if (topic == null || depth > MindAnalytics.MaxDepth) { return; }
         int pct = MindAnalytics.TopicTaskPercent(topic);
         int prio = MindAnalytics.TopicPriority(topic);
         bool include = depth > 0 && (!tasksOnly || pct >= 0 || prio > 0);

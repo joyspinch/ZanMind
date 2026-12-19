@@ -1907,6 +1907,21 @@ public class MindMapTests {
         string deepHtml = MindHtmlExporter.ExportSheet(mdDeepSheet, MindLayoutEngine.Compute(mdDeepSheet, new ApproxTextMeasurer()), svgWb);
         MindMapTests.Assert(deepHtml.IndexOf("<!doctype html>", 0) >= 0,
             "HTML exporter handles 256-level deep tree safely");
+
+        // Analytics depth guard & metric FormatValue bounds
+        MindMetricRollup hugeMetric = new MindMetricRollup();
+        hugeMetric.sumValue = 1e20;
+        hugeMetric.count = 1;
+        MindMapTests.Assert(hugeMetric.FormatValue() == "0",
+            "MindMetricRollup.FormatValue guards against extreme overflow values");
+        MindFilterCriteria deepFlt = new MindFilterCriteria();
+        deepFlt.query = "m100";
+        MindSpotlightResult deepSp = MindAnalytics.ComputeSpotlight(mdDeepSheet, deepFlt);
+        MindMapTests.Assert(deepSp.orderedMatchIds.Count >= 1
+            && MindAnalytics.ComputeTaskRollups(mdDeepSheet) != null
+            && MindAnalytics.ComputeMetricRollups(mdDeepSheet) != null
+            && MindAnalytics.CollectBoardItems(mdDeepSheet, false).Count > 0,
+            "MindAnalytics handles 256-level deep tree safely");
     }
 
     private static int RunTests() {
