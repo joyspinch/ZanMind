@@ -423,7 +423,14 @@ partial class ZanMindApp {
         if (app == null || sel == null) { return; }
 
         string sourceId = sel.id;
+        int docAtStart = docGen;
         List<MindInternalLinkTarget> allTargets = MindAnalytics.ListAllLinkTargets(canvas.Workbook());
+        List<string> lowerSheets = new List<string>();
+        List<string> lowerTopics = new List<string>();
+        for (int i = 0; i < allTargets.Count; i = i + 1) {
+            lowerSheets.Add(allTargets[i].sheetTitle.ToLower());
+            lowerTopics.Add(allTargets[i].topicTitle.ToLower());
+        }
         List<Button> rowBtns = new List<Button>();
 
         Flex root = Flex.Column();
@@ -460,8 +467,8 @@ partial class ZanMindApp {
             for (int i = 0; i < allTargets.Count; i = i + 1) {
                 MindInternalLinkTarget t = allTargets[i];
                 if (t.topicId == sourceId) { continue; }
-                if (q.Length > 0 && t.sheetTitle.ToLower().IndexOf(q, 0) < 0
-                    && t.topicTitle.ToLower().IndexOf(q, 0) < 0) { continue; }
+                if (q.Length > 0 && lowerSheets[i].IndexOf(q, 0) < 0
+                    && lowerTopics[i].IndexOf(q, 0) < 0) { continue; }
                 matches.Add(t);
             }
             pages.Update(matches.Count);
@@ -477,6 +484,7 @@ partial class ZanMindApp {
                 b.InlineStyle("width:100%;min-width:0");
                 b.Click.Add(() => {
                     dialog.Hide();
+                    if (docGen != docAtStart) { return; }
                     canvas.SelectTopic(sourceId, false);
                     canvas.SetSelectedHref(MindAnalytics.MakeInternalTopicLink(targetId));
                     SetStatusMessage(MindI18n.TFmt("link.bound", targetTitle));

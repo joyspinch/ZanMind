@@ -7,18 +7,15 @@ using MindMap.Models;
 
 partial class ZanMindApp {
     public void OnBatchTopics() {
+        if (ui == null || canvas == null || canvas.IsEditing() || documentPrompt != null) { return; }
         MindSheet sheet = canvas.ActiveSheet();
         MindTopic? current = canvas.SelectedTopic();
-        if (sheet == null || current == null || canvas.IsEditing()) { return; }
+        if (sheet == null || current == null) { return; }
         MindTopic? parent = sheet.FindParent(current.id);
         List<MindTopic> topics = parent != null ? parent.children : current.children;
         List<string> selection = canvas.SelectedTopicIds();
         if (selection.Count > 1) {
-            topics = new List<MindTopic>();
-            for (int i = 0; i < selection.Count; i = i + 1) {
-                MindTopic? topic = sheet.FindTopic(selection[i]);
-                if (topic != null) { topics.Add(topic); }
-            }
+            topics = sheet.FindTopics(selection, false);
         }
         if (topics.Count == 0) {
             SetStatusMessage(MindI18n.T("outline.empty"));
@@ -30,7 +27,8 @@ partial class ZanMindApp {
         List<Checkbox> checks = new List<Checkbox>();
         ScrollColumn list = new ScrollColumn();
         list.InlineStyle("height:200px");
-        for (int i = 0; i < topics.Count; i = i + 1) {
+        int maxShown = topics.Count < 500 ? topics.Count : 500;
+        for (int i = 0; i < maxShown; i = i + 1) {
             MindTopic topic = topics[i];
             Checkbox check = new Checkbox(topic.title);
             check.SetChecked(selection.Count > 1 ? true : selection.Contains(topic.id));
@@ -40,6 +38,8 @@ partial class ZanMindApp {
         }
 
         App app = ui.GetApp();
+        if (app == null) { return; }
+        int docAtStart = docGen;
         int editAtStart = docEditSeq;
         List<Button> allBtns = new List<Button>();
 
@@ -81,14 +81,14 @@ partial class ZanMindApp {
         row2.Add(bFontDec); row2.Add(bFontInc); row2.Add(bBlue); row2.Add(bGreen); row2.Add(bOrange); row2.Add(bResetColor);
         body.Add(row2);
 
-        Modal dialog = new Modal(MindI18n.TFmt("dlg.batch_title", Convert.ToString(topics.Count)));
+        Modal dialog = new Modal(MindI18n.TFmt("dlg.batch_title", Convert.ToString(maxShown)));
         dialog.Width(560);
         SetModalBody(dialog, body);
 
         Action<int, int, int, int, int, string, string, string, string> runBatch = (
             int boldMode, int italicMode, int strikeMode, int fsDelta, int shapeOv,
             string fillHex, string textHex, string addLbl, string mk) => {
-            if (canvas.ActiveSheet() != sheet || docEditSeq != editAtStart) {
+            if (docGen != docAtStart || canvas.ActiveSheet() != sheet || docEditSeq != editAtStart) {
                 dialog.Hide();
                 return;
             }
@@ -120,7 +120,7 @@ partial class ZanMindApp {
         Button bDeleteAll = new Button(MindI18n.T("dlg.batch_delete"));
         bDeleteAll.ClassName = "secondary small";
         bDeleteAll.Click.Add(() => {
-            if (canvas.ActiveSheet() != sheet || docEditSeq != editAtStart) {
+            if (docGen != docAtStart || canvas.ActiveSheet() != sheet || docEditSeq != editAtStart) {
                 dialog.Hide();
                 return;
             }

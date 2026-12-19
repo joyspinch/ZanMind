@@ -21,12 +21,12 @@ internal class MindSlideDialog : Modal {
 
 // 商业演说模式可视化幻灯片舞台控件（主题配色 + 进度条 + 嵌入式图片 + 子分支卡片网格 + 演讲者备注）
 internal class MindSlideStage : Control {
-    public MindWorkbook workbook;
+    public MindWorkbook? workbook;
     public MindTheme theme;
     public List<MindTopic> slides;
     public int index;
 
-    public MindSlideStage(MindWorkbook wb, MindTheme theme, List<MindTopic> slides, int initialIndex) {
+    public MindSlideStage(MindWorkbook? wb, MindTheme theme, List<MindTopic> slides, int initialIndex) {
         this.InitControl("mindslidestage");
         this.workbook = wb;
         this.theme = theme != null ? theme : MindTheme.ClassicLight();
@@ -182,7 +182,13 @@ internal class MindSlideStage : Control {
                 c.SurfaceRoundRect(innerX, ny, innerW, noteH, app.Scale(8),
                     MindCanvasRenderer.WithAlpha(cardBg, 220), cardBorder, 1);
                 int nFs = app.Scale(12);
-                string cleanNote = topic.note.Replace("\r\n", " · ").Replace("\n", " · ").Replace("\r", " · ").Trim();
+                string noteSlice = topic.note;
+                if (noteSlice.Length > 256) {
+                    int end = 256;
+                    while (end > 0 && (noteSlice[end] & 192) == 128) { end = end - 1; }
+                    noteSlice = noteSlice.Substring(0, end);
+                }
+                string cleanNote = noteSlice.Replace("\r\n", " · ").Replace("\n", " · ").Replace("\r", " · ").Trim();
                 string fitNote = Ellipsis.Fit(cleanNote, innerW - app.Scale(24), nFs);
                 c.DrawText(innerX + app.Scale(12), Canvas.CenterTextY(ny, noteH, nFs), fitNote, textSecondary, nFs);
             }
@@ -283,6 +289,8 @@ partial class ZanMindApp {
         dialog.Close.Add(() => {
             app.Post(() => {
                 dialog.turn = null;
+                stage.workbook = null;
+                stage.slides.Clear();
                 notes.Click.Clear();
                 previous.Click.Clear();
                 next.Click.Clear();
@@ -296,12 +304,19 @@ partial class ZanMindApp {
     }
 
     static void CollectSlides(MindTopic topic, List<MindTopic> slides) {
+        CollectSlidesAt(topic, slides, 0);
+    }
+
+    static void CollectSlidesAt(MindTopic topic, List<MindTopic> slides, int depth) {
+        if (topic == null || depth > 256 || slides.Count >= 2000) { return; }
         slides.Add(topic);
         for (int i = 0; i < topic.children.Count; i = i + 1) {
-            CollectSlides(topic.children[i], slides);
+            if (slides.Count >= 2000) { return; }
+            CollectSlidesAt(topic.children[i], slides, depth + 1);
         }
         for (int i = 0; i < topic.detachedChildren.Count; i = i + 1) {
-            CollectSlides(topic.detachedChildren[i], slides);
+            if (slides.Count >= 2000) { return; }
+            CollectSlidesAt(topic.detachedChildren[i], slides, depth + 1);
         }
     }
 }
