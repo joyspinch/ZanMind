@@ -189,6 +189,7 @@ partial class ZanMindApp : Form {
 
     public void OnToolbarClick() {
         ToolStrip tb = (ToolStrip)ui.Ctl("MainToolbar");
+        if (tb == null || canvas == null) { return; }
         int idx = tb.LastIndex();
         if (idx == 0) { DoNewWorkbook(); }
         else if (idx == 1) { OnNewFromTemplate(); }
@@ -431,7 +432,12 @@ partial class ZanMindApp : Form {
             return false;
         }
         if (saveInProgress || recoveryWriting || documentPrompt != null || pickerMode != PickerNone) { return false; }
-        if (!canvas.IsDirty() && !canvas.IsEditing()) { return true; }
+        if (!canvas.IsDirty() && !canvas.IsEditing()) {
+            StopPomodoroTimer();
+            StopRecoveryTimer();
+            ClearRecoveryDraft();
+            return true;
+        }
         if (!closePromptQueued && ui != null && ui.GetApp() != null) {
             closePromptQueued = true;
             ui.GetApp().Post(() => {
@@ -485,6 +491,7 @@ partial class ZanMindApp : Form {
 
     static void RequestAppClose() {
         StopPomodoroTimer();
+        StopRecoveryTimer();
         ClearRecoveryDraft();
         closeApproved = true;
         App app = ui != null ? ui.GetApp() : null;
@@ -719,10 +726,12 @@ partial class ZanMindApp : Form {
         int budget = app.Scale(width);
         if (Canvas.MeasureText(text, fs) <= budget) { return text; }
         int pos = text.Length;
+        int minPos = text.Length > 256 ? text.Length - 256 : 0;
         string suffix = "…";
-        while (pos > 0) {
+        while (pos > minPos) {
             pos = pos - 1;
-            while (pos > 0 && (text[pos] & 192) == 128) { pos = pos - 1; }
+            while (pos > minPos && (text[pos] & 192) == 128) { pos = pos - 1; }
+            if ((text[pos] & 192) == 128) { break; }
             string candidate = "…" + text.Substring(pos);
             if (Canvas.MeasureText(candidate, fs) > budget / 2) { break; }
             suffix = candidate;

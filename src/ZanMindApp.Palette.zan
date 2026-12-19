@@ -10,12 +10,18 @@ class PaletteActionItem {
     public string title;
     public string category;
     public string shortcut;
+    public string titleLower;
+    public string categoryLower;
+    public string shortcutLower;
     public Action run;
 
     public PaletteActionItem(string category, string title, string shortcut, Action run) {
-        this.category = category;
-        this.title = title;
-        this.shortcut = shortcut;
+        this.category = category != null ? category : "";
+        this.title = title != null ? title : "";
+        this.shortcut = shortcut != null ? shortcut : "";
+        this.titleLower = this.title.ToLower();
+        this.categoryLower = this.category.ToLower();
+        this.shortcutLower = this.shortcut.ToLower();
         this.run = run;
     }
 }
@@ -243,9 +249,9 @@ partial class ZanMindApp {
             for (int i = 0; i < catalog.Count; i = i + 1) {
                 PaletteActionItem item = catalog[i];
                 if (q.Length == 0
-                    || item.title.ToLower().IndexOf(q, 0) >= 0
-                    || item.category.ToLower().IndexOf(q, 0) >= 0
-                    || item.shortcut.ToLower().IndexOf(q, 0) >= 0) {
+                    || item.titleLower.IndexOf(q, 0) >= 0
+                    || item.categoryLower.IndexOf(q, 0) >= 0
+                    || item.shortcutLower.IndexOf(q, 0) >= 0) {
                     filtered.Add(item);
                 }
             }
@@ -283,7 +289,7 @@ partial class ZanMindApp {
         pages.Bind(rebuildList);
         queryIn.Change.Add(() => { pages.start = 0; rebuildList(); });
         queryIn.Submit.Add(() => {
-            if (filtered.Count > 0 && filtered[pages.start].run != null) {
+            if (filtered.Count > 0 && pages.start >= 0 && pages.start < filtered.Count && filtered[pages.start].run != null) {
                 Action targetRun = filtered[pages.start].run;
                 dialog.Hide();
                 targetRun();
@@ -304,6 +310,8 @@ partial class ZanMindApp {
                 closeBtn.Click.Clear();
                 for (int i = 0; i < rowBtns.Count; i = i + 1) { rowBtns[i].Click.Clear(); }
                 rowBtns.Clear();
+                filtered.Clear();
+                catalog.Clear();
                 listBox.RemoveAll();
                 rebuildList = null;
                 dialog.Close.Clear();

@@ -9,7 +9,7 @@ using MindMap.Codec;
 using MindMap.Models;
 
 partial class ZanMindApp {
-    static Timer recoveryTimer;
+    static Timer? recoveryTimer;
     static string recoveryDirectory = "";
     static string recoveryFile = "";
     static long recoveryLock;
@@ -18,6 +18,14 @@ partial class ZanMindApp {
     static string recoverySha256 = "";
     static bool recoveryWriting;
     static int recoveryEdit = -1;
+
+    static void StopRecoveryTimer() {
+        Timer? timer = recoveryTimer;
+        if (timer != null) {
+            timer.Stop();
+            recoveryTimer = null;
+        }
+    }
 
     static void StartRecovery(App app, bool offerRestore) {
         string directory = "";
@@ -38,8 +46,10 @@ partial class ZanMindApp {
             return;
         }
         recoveryDirectory = Path.Combine(directory, "ZanMind/recovery");
-        recoveryTimer = new Timer(5000, () => { app.Post(WriteRecoveryDraft); });
-        if (!recoveryTimer.Start()) { ReportRecoveryError(); }
+        StopRecoveryTimer();
+        Timer timer = new Timer(5000, () => { app.Post(WriteRecoveryDraft); });
+        recoveryTimer = timer;
+        if (!timer.Start()) { ReportRecoveryError(); }
         if (offerRestore) { FindRecoveryDraft(app, ""); }
     }
 
