@@ -1,4 +1,5 @@
 using System;
+using MindMap;
 using System.Text;
 using MindMap.Models;
 
@@ -17,7 +18,7 @@ public class MindMarkdownExporter {
         if (topic == null) { return; }
 
         string title = topic.title != null ? topic.title.Replace("\r\n", " ").Replace("\n", " ").Trim() : "";
-        if (title.Length == 0) { title = "未命名主题"; }
+        if (title.Length == 0) { title = MindI18n.T("outline.unnamed"); }
 
         if (depth == 0) {
             sb.Append("# ");
@@ -140,7 +141,7 @@ public class MindMarkdownExporter {
             int hLevel = MindMarkdownExporter.ParseHeadingLevel(trimmed);
             if (hLevel > 0) {
                 string hTitle = trimmed.Substring(hLevel).Trim();
-                if (hTitle.Length == 0) { hTitle = "未命名主题"; }
+                if (hTitle.Length == 0) { hTitle = MindI18n.T("outline.unnamed"); }
 
                 // 切换标题分支时重置列表缩进栈
                 listIndents.Clear();
@@ -177,7 +178,7 @@ public class MindMarkdownExporter {
             int indent = MindMarkdownExporter.CountIndentColumns(raw);
             string? itemTitle = MindMarkdownExporter.ParseListItemText(trimmed);
             if (itemTitle != null) {
-                string titleText = itemTitle.Length == 0 ? "未命名主题" : itemTitle;
+                string titleText = itemTitle.Length == 0 ? MindI18n.T("outline.unnamed") : itemTitle;
 
                 while (listIndents.Count > 0 && listIndents[listIndents.Count - 1] >= indent) {
                     listIndents.RemoveAt(listIndents.Count - 1);

@@ -1,4 +1,5 @@
 using System;
+using MindMap;
 using System.Collections.Generic;
 using System.IO;
 using Zan.Json;
@@ -290,8 +291,8 @@ public class XMindZenCodec {
         if (rt == null || !rt.IsObject()) { throw new IOException("Missing rootTopic in content.json"); }
         string id = obj.Str("id", "");
         if (id.Length == 0) { id = MindIdGen.Next(); }
-        string title = obj.Str("title", "画布 1");
-        MindSheet sheet = new MindSheet(id, title, "中心主题");
+        string title = obj.Str("title", MindI18n.TFmt("app.sheet_default", "1"));
+        MindSheet sheet = new MindSheet(id, title, MindI18n.T("topic.root_default"));
 
         HashSet<string> usedIds = new HashSet<string>();
         sheet.rootTopic = XMindZenCodec.ParseTopicDepth(rt, 0, usedIds);
@@ -666,7 +667,7 @@ public class XMindZenCodec {
 
         string sid = (sheet.id != null && sheet.id.Length > 0) ? sheet.id : MindIdGen.Next();
         obj.Set("id", JsonValue.NewStr(sid));
-        obj.Set("title", JsonValue.NewStr(sheet.title != null ? sheet.title : "画布 1"));
+        obj.Set("title", JsonValue.NewStr(sheet.title != null ? sheet.title : MindI18n.TFmt("app.sheet_default", "1")));
 
         if (sheet.rootTopic != null) {
             obj.Set("rootTopic", XMindZenCodec.SerializeTopic(sheet.rootTopic));

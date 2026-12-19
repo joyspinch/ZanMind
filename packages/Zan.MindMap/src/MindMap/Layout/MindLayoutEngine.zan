@@ -1,4 +1,5 @@
 using System;
+using MindMap;
 using System.Text;
 using MindMap.Models;
 
@@ -292,7 +293,7 @@ public partial class MindLayoutEngine {
             minW = 54.0;
         }
 
-        string titleText = topic.title != null && topic.title.Length > 0 ? topic.title : "主题";
+        string titleText = topic.title != null && topic.title.Length > 0 ? topic.title : MindI18n.T("status.topic_fallback");
         n.wrappedLines = MindLayoutEngine.WrapText(titleText, n.fontSize, n.bold, maxTextW, tm);
 
         double lineH = tm.LineHeight(n.fontSize);
