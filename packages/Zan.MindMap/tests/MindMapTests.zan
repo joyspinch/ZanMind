@@ -2082,6 +2082,23 @@ public class MindMapTests {
         MindAiBranchSelection r35Sel = new MindAiBranchSelection();
         MindMapTests.Assert(!r35Sel.Update(null) && MindAiDraft.SystemPrompt(MindAiDraft.Text, null).Contains("English"),
             "MindAiDraft guards null branch selection and null language");
+
+        // Round 36: MindSheet null-safe constructor & SnapshotActiveSheet deduplicated resources
+        MindSheet r36NullSheet = new MindSheet(null, null, null);
+        MindMapTests.Assert(r36NullSheet.id == "" && r36NullSheet.title == "" && r36NullSheet.rootTopic.title == "",
+            "MindSheet constructor guards null id/title/rootTitle");
+        MindWorkbook r36Wb = MindWorkbook.CreateBlank("SnapDedup");
+        byte[] r36Img = new byte[] { 1, 2, 3, 4 };
+        r36Wb.PutResource("resources/shared.png", r36Img);
+        MindImageRef ref1 = new MindImageRef();
+        ref1.src = "xap:resources/shared.png";
+        MindImageRef ref2 = new MindImageRef();
+        ref2.src = "xap:resources/shared.png";
+        r36Wb.ActiveSheet().rootTopic.children[0].image = ref1;
+        r36Wb.ActiveSheet().rootTopic.children[1].image = ref2;
+        MindWorkbook r36Snap = r36Wb.SnapshotActiveSheet();
+        MindMapTests.Assert(r36Snap.resourceOrder.Count == 1 && r36Snap.GetResource("resources/shared.png") != null,
+            "SnapshotActiveSheet deduplicates shared image resources");
     }
 
     private static int RunTests() {

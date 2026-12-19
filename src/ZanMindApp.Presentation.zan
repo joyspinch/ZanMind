@@ -142,11 +142,12 @@ internal class MindSlideStage : Control {
             }
 
             // 子主题卡片网格（2 列自适应）
-            if (topic.children.Count > 0 && curY + cardH <= cardsBottom) {
-                int colW = (innerW - gap * (cols - 1)) / cols;
+            int stepH = Math.Max(1, cardH + gap);
+            int colW = (innerW - gap * (cols - 1)) / Math.Max(1, cols);
+            if (topic.children.Count > 0 && curY + cardH <= cardsBottom && colW > app.Scale(40)) {
                 int itemFs = app.Scale(13);
                 int subFs = app.Scale(11);
-                int maxCards = ((cardsBottom - curY + gap) / (cardH + gap)) * cols;
+                int maxCards = ((cardsBottom - curY + gap) / stepH) * cols;
                 if (topic.children.Count > maxCards) {
                     string more = "+" + Convert.ToString(topic.children.Count - maxCards);
                     int moreW = Canvas.MeasureText(more, subFs) + app.Scale(12);
@@ -220,6 +221,8 @@ partial class ZanMindApp {
         }
 
         App app = ui.GetApp();
+        if (app == null) { return; }
+        int docAtStart = docGen;
         MindSlideStage stage = new MindSlideStage(canvas.Workbook(), sheet.ResolveTheme(), slides, index);
         Checkbox syncCanvas = new Checkbox(MindI18n.T("dlg.present_sync"));
         syncCanvas.ControlId = "SlideSync";
@@ -271,14 +274,17 @@ partial class ZanMindApp {
             index = target;
             fullNote.Visible = false;
             refresh();
-            if (syncCanvas.IsChecked()) { canvas.SelectTopic(slides[index].id, true); }
+            if (syncCanvas.IsChecked() && canvas != null && docGen == docAtStart && canvas.ActiveSheet() == sheet) {
+                canvas.SelectTopic(slides[index].id, true);
+            }
         };
         previous.Click.Add(() => { dialog.turn(-1); });
         next.Click.Add(() => { dialog.turn(1); });
         notes.Click.Add(() => {
             fullNote.Visible = !fullNote.Visible;
             if (fullNote.Visible) {
-                fullNote.SetText(slides[index].note);
+                string slideNote = slides[index].note;
+                fullNote.SetText(slideNote != null ? slideNote : "");
                 fullNote.cursorPos = 0;
                 fullNote.scrollY = 0;
             }

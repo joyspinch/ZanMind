@@ -157,7 +157,7 @@ public class MindFile {
         MindFile.CheckDestination(destination);
         // Keep edited bytes unnamed while waiting for the version callback.
         bool existing = overwrite && File.Exists(destination);
-        AnonymousFileStage fresh;
+        AnonymousFileStage? fresh = null;
         try { fresh = AnonymousFileStage.TryWrite(destination, bytes, existing); }
         catch (FileMetadataException) { throw new IOException(MindFile.SaveMetadata); }
         catch (FilePermissionException) { throw new IOException(MindFile.SavePermissions); }

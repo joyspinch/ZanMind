@@ -56,8 +56,8 @@ public class MindSheet {
     public JsonValue? rawExtra;
 
     public MindSheet(string id, string title, string rootTitle) {
-        this.id = id;
-        this.title = title;
+        this.id = id != null ? id : "";
+        this.title = title != null ? title : "";
         this.rootTopic = new MindTopic(MindIdGen.Next(), rootTitle);
         this.rootTopic.structure = MindStructure.MindMapBalanced;
         this.relationships = new List<MindRelationship>();
@@ -198,14 +198,17 @@ public class MindWorkbook {
         MindWorkbook snapshot = new MindWorkbook();
         MindSheet sheet = this.ActiveSheet().CloneDeep();
         snapshot.sheets.Add(sheet);
-        sheet.rootTopic.VisitTopics((MindTopic topic) => {
-            MindImageRef? picture = topic.image;
-            if (picture == null || picture.src == null) { return; }
-            string key = picture.src;
-            if (key.StartsWith("xap:")) { key = key.Substring(4); }
-            byte[]? bytes = this.GetResource(key);
-            if (bytes != null) { snapshot.PutResource(key, bytes); }
-        });
+        if (sheet.rootTopic != null) {
+            sheet.rootTopic.VisitTopics((MindTopic topic) => {
+                MindImageRef? picture = topic.image;
+                if (picture == null || picture.src == null) { return; }
+                string key = picture.src;
+                if (key.StartsWith("xap:")) { key = key.Substring(4); }
+                if (snapshot.resources.ContainsKey(key)) { return; }
+                byte[]? bytes = this.GetResource(key);
+                if (bytes != null) { snapshot.PutResource(key, bytes); }
+            });
+        }
         return snapshot;
     }
 

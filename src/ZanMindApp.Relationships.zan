@@ -40,6 +40,7 @@ partial class ZanMindApp {
         MindSheet sheet = canvas.ActiveSheet();
         MindTopic? topic = canvas.SelectedTopic();
         if (app == null || sheet == null || topic == null) { return; }
+        int docAtStart = docGen;
         int editAtStart = docEditSeq;
         List<AnnotationEntry> entries = new List<AnnotationEntry>();
         List<MindRelationship> matchedRels = new List<MindRelationship>();
@@ -99,7 +100,7 @@ partial class ZanMindApp {
             clearRows();
             pages.Update(entries.Count);
             for (int i = pages.start; i < pages.end; i = i + 1) {
-                AddAnnotationRow(list, actions, titles, dialog, sheet, editAtStart, selection, entries[i], i);
+                AddAnnotationRow(list, actions, titles, dialog, sheet, docAtStart, editAtStart, selection, entries[i], i);
             }
             app.RequestRedraw();
         };
@@ -140,8 +141,8 @@ partial class ZanMindApp {
     }
 
     static Label AnnotationCaption(AnnotationEntry entry) {
-        App app = ui.GetApp();
-        int fs = app.Scale(15);
+        App app = ui != null ? ui.GetApp() : null;
+        int fs = app != null ? app.Scale(15) : 15;
         string caption = "";
         string full = "";
         MindRelationship? link = entry.link;
@@ -149,13 +150,13 @@ partial class ZanMindApp {
             // Fit each endpoint independently so even a very long source cannot hide the target.
             string source = entry.sourceTitle;
             string target = entry.targetTitle;
-            int width = app.Scale(270);
+            int width = app != null ? app.Scale(270) : 270;
             caption = Ellipsis.Fit(source.Replace("\n", " ").Replace("\r", " "), width, fs) + " → "
                 + Ellipsis.Fit(target.Replace("\n", " ").Replace("\r", " "), width, fs);
             full = source + " → " + target;
         } else {
             full = MindI18n.T(entry.summary ? "tb.summary" : "tb.boundary") + " · " + entry.ownerTitle;
-            caption = Ellipsis.Fit(full.Replace("\n", " ").Replace("\r", " "), app.Scale(570), fs);
+            caption = Ellipsis.Fit(full.Replace("\n", " ").Replace("\r", " "), app != null ? app.Scale(570) : 570, fs);
         }
         Label label = new Label(caption);
         label.InlineStyle("width:100%;min-width:0");
@@ -164,7 +165,7 @@ partial class ZanMindApp {
     }
 
     static void AddAnnotationRow(Flex list, List<Button> actions, List<Input> titles, Modal dialog, MindSheet sheet,
-        int editAtStart, List<string> selection, AnnotationEntry entry, int index) {
+        int docAtStart, int editAtStart, List<string> selection, AnnotationEntry entry, int index) {
         string key = "AnnotationItem" + Convert.ToString(index);
         Flex item = Flex.Column();
         item.ClassName = "column gap-small";
@@ -177,19 +178,19 @@ partial class ZanMindApp {
         title.ControlId = key + "Title";
         title.InlineStyle("flex:1;min-width:0");
         title.SetText(entry.draft);
-        title.Change.Add(() => { entry.draft = title.GetText(); });
+        title.Change.Add(() => { string t = title.GetText(); entry.draft = t != null ? t : ""; });
         titles.Add(title);
         row.Add(title);
         Button save = new Button(MindI18n.T("dlg.rename"));
         save.ControlId = key + "Rename";
         save.InlineStyle("flex-shrink:0");
-        save.Click.Add(() => { ApplyAnnotationEdit(dialog, sheet, editAtStart, entry, title.GetText().Trim()); });
+        save.Click.Add(() => { string t = title.GetText(); ApplyAnnotationEdit(dialog, sheet, docAtStart, editAtStart, entry, t != null ? t.Trim() : ""); });
         row.Add(save);
         actions.Add(save);
         Button remove = new Button(MindI18n.T("dlg.delete"));
         remove.ControlId = key + "Delete";
         remove.InlineStyle("flex-shrink:0");
-        remove.Click.Add(() => { ApplyAnnotationEdit(dialog, sheet, editAtStart, entry, null); });
+        remove.Click.Add(() => { ApplyAnnotationEdit(dialog, sheet, docAtStart, editAtStart, entry, null); });
         row.Add(remove);
         actions.Add(remove);
         if (entry.link == null) {
@@ -197,7 +198,7 @@ partial class ZanMindApp {
             resize.ControlId = key + "Range";
             resize.InlineStyle("flex-shrink:0");
             resize.Click.Add(() => {
-                if (canvas.ActiveSheet() != sheet || docEditSeq != editAtStart) {
+                if (canvas == null || docGen != docAtStart || canvas.ActiveSheet() != sheet || docEditSeq != editAtStart) {
                     dialog.Hide();
                     SetStatusMessage(StaleAnnotationsMessage());
                 } else if (canvas.SetBranchAnnotationRange(entry.ownerId, entry.id, entry.summary, selection)) {
@@ -214,8 +215,8 @@ partial class ZanMindApp {
         list.Add(item);
     }
 
-    static void ApplyAnnotationEdit(Modal dialog, MindSheet sheet, int editAtStart, AnnotationEntry entry, string? title) {
-        if (canvas.ActiveSheet() != sheet || docEditSeq != editAtStart) {
+    static void ApplyAnnotationEdit(Modal dialog, MindSheet sheet, int docAtStart, int editAtStart, AnnotationEntry entry, string? title) {
+        if (canvas == null || docGen != docAtStart || canvas.ActiveSheet() != sheet || docEditSeq != editAtStart) {
             dialog.Hide();
             SetStatusMessage(StaleAnnotationsMessage());
         } else {

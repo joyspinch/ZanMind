@@ -21,8 +21,8 @@ internal class MindAiRequest {
     }
 
     public static string UserMessage(string instruction, string source) {
-        string extra = instruction.Trim();
-        string text = source.Trim();
+        string extra = instruction != null ? instruction.Trim() : "";
+        string text = source != null ? source.Trim() : "";
         if (extra == "") { return text; }
         return text == "" ? extra : extra + "\n\n" + text;
     }
@@ -236,8 +236,10 @@ partial class ZanMindApp {
         input.Change.Add(() => {
             // A failed refill leaves the old text intact. Require an explicit
             // replacement before treating it as a manual excerpt.
-            if (input.GetText().Trim() == "") { request.filledScope = -1; }
-            if (request.filledScope < 0 && input.GetText().Trim() != "") { request.fillFailed = false; }
+            string rawIn = input.GetText();
+            string trimmedIn = rawIn != null ? rawIn.Trim() : "";
+            if (trimmedIn == "") { request.filledScope = -1; }
+            if (request.filledScope < 0 && trimmedIn != "") { request.fillFailed = false; }
             describe();
         });
         if (initialMode != MindAiDraft.Text && initialMode != MindAiDraft.Meeting) { load(); }
@@ -261,7 +263,8 @@ partial class ZanMindApp {
                 fill.Focus();
                 return;
             }
-            string extra = instruction.GetText().Trim();
+            string rawInst = instruction.GetText();
+            string extra = rawInst != null ? rawInst.Trim() : "";
             string prompt = MindAiRequest.UserMessage(extra, input.GetText());
             int mode = modes.Selected();
             if (mode == MindAiDraft.Ask && extra == "") { status.Text.Set(MindI18n.T("ai.question")); instruction.Focus(); return; }
@@ -353,7 +356,8 @@ partial class ZanMindApp {
         }
         Action showPage = () => {
             pages.Update(selection.titles.Count);
-            int budget = Math.Min(app.Scale(690), app.window.ClientWidth() - app.Scale(40)) - app.Scale(104);
+            int clientW = app.window != null ? app.window.ClientWidth() : app.Scale(690);
+            int budget = Math.Min(app.Scale(690), clientW - app.Scale(40)) - app.Scale(104);
             for (int i = 0; i < rows.Count; i = i + 1) {
                 int index = pages.start + i;
                 Checkbox row = rows[i];
@@ -371,7 +375,8 @@ partial class ZanMindApp {
         all.Click.Add(() => { selection.SelectAll(true); showPage(); });
         none.Click.Add(() => { selection.SelectAll(false); showPage(); });
         Action refresh = () => {
-            List<string>? titles = MindAiDraft.BranchTitles(preview.GetText().Trim(), sizes);
+            string rawPreview = preview.GetText();
+            List<string>? titles = MindAiDraft.BranchTitles(rawPreview != null ? rawPreview.Trim() : "", sizes);
             picker.Visible = titles != null;
             if (titles == null) {
                 status.Text.Set(MindI18n.T("ai.invalid"));
@@ -425,7 +430,8 @@ partial class ZanMindApp {
             if (!dialog.IsOpen() || !AiTargetCurrent(sheet, parentId, documentAtStart, editAtStart)) {
                 status.Text.Set(MindI18n.T("ai.stale")); app.RequestRedraw(); return;
             }
-            string edited = preview.GetText().Trim();
+            string rawEdited = preview.GetText();
+            string edited = rawEdited != null ? rawEdited.Trim() : "";
             if (edited.Length == 0 || edited.Length > MindAiDraft.OutputLimit) {
                 status.Text.Set(MindI18n.T("ai.invalid")); app.RequestRedraw(); preview.Focus(); return;
             }
