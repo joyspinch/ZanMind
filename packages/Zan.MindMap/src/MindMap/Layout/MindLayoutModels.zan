@@ -90,6 +90,10 @@ public class MindLayoutNode {
     public string textColor;
     public string borderColor;
     public string branchColor;
+    public int fillArgb;
+    public int textArgb;
+    public int borderArgb;
+    public int branchArgb;
     public int borderWidth;
     public int cornerRadius;
     public MindNodeShape shape;
@@ -132,6 +136,10 @@ public class MindLayoutNode {
         this.textColor = "#0F172A";
         this.borderColor = "#CBD5E1";
         this.branchColor = "#64748B";
+        this.fillArgb = 0;
+        this.textArgb = 0;
+        this.borderArgb = 0;
+        this.branchArgb = 0;
         this.borderWidth = 1;
         this.cornerRadius = 6;
         this.shape = MindNodeShape.RoundedRect;
@@ -172,6 +180,7 @@ public class MindLayoutEdge {
     public double y1;
     public MindLineStyle lineStyle;
     public string color;
+    public int colorArgb;
     public double width;
     public bool tapered;
     public bool rerouted;
@@ -191,6 +200,7 @@ public class MindLayoutEdge {
         this.y1 = 0.0;
         this.lineStyle = MindLineStyle.Bezier;
         this.color = "#64748B";
+        this.colorArgb = 0;
         this.width = 2.0;
         this.tapered = false;
         this.sampleX = new List<double>();

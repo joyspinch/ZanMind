@@ -114,9 +114,40 @@ public class MindLayoutEngine {
         MindLayoutEngine.LayoutRelationships(sheet, theme, result);
         MindConnectorRouter.Route(result, rootStruct, tm);
 
-        // 5. 最终全图包围盒
+        // 5. 最终全图包围盒与颜色预解析（消除渲染热路径每帧重复 Hex 解析）
         result.RecomputeBounds();
+        MindLayoutEngine.PreparseArgbColors(result, theme);
         return result;
+    }
+
+    private static int ParseHexCached(Dict<string, int> cache, string hex, int fallback) {
+        if (hex == null || hex.Length == 0) { return fallback; }
+        int hit = 0;
+        if (cache.TryGetValue(hex, out hit)) { return hit; }
+        int parsed = MindTheme.ParseHexArgb(hex, fallback);
+        cache[hex] = parsed;
+        return parsed;
+    }
+
+    private static void PreparseArgbColors(MindLayoutResult result, MindTheme theme) {
+        if (result == null) { return; }
+        Dict<string, int> hexCache = new Dict<string, int>();
+        int defFill = MindTheme.ParseHexArgb(theme.subFill, 0xFFFFFFFF);
+        int defText = MindTheme.ParseHexArgb(theme.subText, 0xFF334155);
+        int defBorder = MindTheme.ParseHexArgb(theme.subBorder, 0xFFE2E8F0);
+        int defLine = MindTheme.ParseHexArgb(theme.lineColor, 0xFF64748B);
+
+        for (int i = 0; i < result.nodes.Count; i = i + 1) {
+            MindLayoutNode n = result.nodes[i];
+            n.fillArgb = MindLayoutEngine.ParseHexCached(hexCache, n.fillColor, defFill);
+            n.textArgb = MindLayoutEngine.ParseHexCached(hexCache, n.textColor, defText);
+            n.borderArgb = MindLayoutEngine.ParseHexCached(hexCache, n.borderColor, defBorder);
+            n.branchArgb = MindLayoutEngine.ParseHexCached(hexCache, n.branchColor, n.borderArgb);
+        }
+        for (int i = 0; i < result.edges.Count; i = i + 1) {
+            MindLayoutEdge e = result.edges[i];
+            e.colorArgb = MindLayoutEngine.ParseHexCached(hexCache, e.color, defLine);
+        }
     }
 
     // ==================== 节点构建与文本换行 ====================
