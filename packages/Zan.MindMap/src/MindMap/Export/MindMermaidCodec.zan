@@ -8,6 +8,8 @@ namespace MindMap.Export;
 
 // Mermaid Mindmap 双向编解码器 + Excel 友好 CSV 导出器
 public class MindMermaidCodec {
+    private const int MaxDepth = 256;
+
     // ==================== Mermaid 导出 ====================
 
     public static string ExportMermaid(MindSheet sheet) {
@@ -24,7 +26,7 @@ public class MindMermaidCodec {
     }
 
     private static void WriteMermaidTopic(StringBuilder sb, MindTopic topic, int level) {
-        if (topic == null) { return; }
+        if (topic == null || level > MindMermaidCodec.MaxDepth) { return; }
         for (int i = 0; i < level; i = i + 1) {
             sb.Append("  ");
         }
@@ -119,8 +121,10 @@ public class MindMermaidCodec {
             if (parsedShape != MindNodeShape.Auto) {
                 child.style.shape = parsedShape;
             }
-            stackIndents.Add(indent);
-            stackTopics.Add(child);
+            if (stackTopics.Count < MindMermaidCodec.MaxDepth) {
+                stackIndents.Add(indent);
+                stackTopics.Add(child);
+            }
         }
         return sheet;
     }
@@ -187,7 +191,7 @@ public class MindMermaidCodec {
         Dict<string, MindTaskRollup> taskRollups,
         Dict<string, MindMetricRollup> metricRollups
     ) {
-        if (topic == null) { return; }
+        if (topic == null || depth > MindMermaidCodec.MaxDepth) { return; }
         string title = topic.title != null ? topic.title : "";
         string path = parentPath.Length > 0 ? (parentPath + " / " + title) : title;
 

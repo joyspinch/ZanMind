@@ -1855,6 +1855,36 @@ public class MindMapTests {
         MindMapTests.Assert(legCallout != null && legCallout.title == "Call1"
             && lr.additionalCallouts != null && lr.additionalCallouts.Count == 1 && lr.additionalCallouts[0].title == "Call2",
             "XMind 8 legacy XML preserves additional callouts");
+
+        StringBuilder deepMmd = new StringBuilder();
+        deepMmd.Append("mindmap\n  root((Deep))\n");
+        StringBuilder deepMd = new StringBuilder();
+        deepMd.Append("# Deep\n");
+        string pad = "  ";
+        for (int i = 0; i < 290; i = i + 1) {
+            pad = pad + " ";
+            deepMmd.Append(pad);
+            deepMmd.Append("N");
+            deepMmd.Append(Convert.ToString(i));
+            deepMmd.Append("\n");
+            deepMd.Append(pad);
+            deepMd.Append("- M");
+            deepMd.Append(Convert.ToString(i));
+            deepMd.Append("\n");
+        }
+        MindSheet mmdDeepSheet = MindMermaidCodec.ImportMermaid(deepMmd.ToString(), "DeepMmd");
+        MindSheet mdDeepSheet = MindMarkdownExporter.ImportMarkdown(deepMd.ToString(), "DeepMd");
+        int mmdDepth = 0;
+        MindTopic curM = mmdDeepSheet.rootTopic;
+        while (curM.children.Count > 0) { curM = curM.children[0]; mmdDepth = mmdDepth + 1; }
+        int mdDepth = 0;
+        MindTopic curD = mdDeepSheet.rootTopic;
+        while (curD.children.Count > 0) { curD = curD.children[0]; mdDepth = mdDepth + 1; }
+        MindMapTests.Assert(mmdDepth <= 256 && MindMermaidCodec.ExportMermaid(mmdDeepSheet).Length > 0
+            && MindMermaidCodec.ExportCsv(mmdDeepSheet).Length > 0,
+            "Mermaid import/export caps pathological nesting depth <= 256");
+        MindMapTests.Assert(mdDepth <= 256 && MindMarkdownExporter.ExportSheet(mdDeepSheet).Length > 0,
+            "Markdown import/export caps pathological nesting depth <= 256");
     }
 
     private static int RunTests() {

@@ -7,6 +7,8 @@ namespace MindMap.Export;
 
 // 商业级 Markdown 大纲双向导出与导入器
 public class MindMarkdownExporter {
+    private const int MaxDepth = 256;
+
     public static string ExportSheet(MindSheet sheet) {
         if (sheet == null || sheet.rootTopic == null) { return ""; }
         StringBuilder sb = new StringBuilder();
@@ -15,7 +17,7 @@ public class MindMarkdownExporter {
     }
 
     private static void WriteTopic(StringBuilder sb, MindTopic topic, int depth) {
-        if (topic == null) { return; }
+        if (topic == null || depth > MindMarkdownExporter.MaxDepth) { return; }
 
         string title = topic.title != null ? topic.title.Replace("\r\n", " ").Replace("\n", " ").Trim() : "";
         if (title.Length == 0) { title = MindI18n.T("outline.unnamed"); }
@@ -37,10 +39,11 @@ public class MindMarkdownExporter {
         }
 
         if (topic.href != null && topic.href.Length > 0) {
+            string safeHref = topic.href.Replace("\r", "").Replace("\n", "").Replace(")", "%29");
             sb.Append("[");
             sb.Append(title);
             sb.Append("](");
-            sb.Append(topic.href);
+            sb.Append(safeHref);
             sb.Append(")");
         } else {
             sb.Append(title);
@@ -188,8 +191,10 @@ public class MindMarkdownExporter {
                 if (parent == null) { parent = sheet.rootTopic; }
                 MindTopic node = parent.AddChild(titleText);
 
-                listIndents.Add(indent);
-                listTopics.Add(node);
+                if (listTopics.Count < MindMarkdownExporter.MaxDepth - 1) {
+                    listIndents.Add(indent);
+                    listTopics.Add(node);
+                }
                 lastTopic = node;
                 continue;
             }
