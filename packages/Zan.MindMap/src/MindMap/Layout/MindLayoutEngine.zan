@@ -396,6 +396,16 @@ public partial class MindLayoutEngine {
             result.Add("");
             return result;
         }
+        // 单行快路径：绝大多数节点标题不含换行符，避免每次布局分配 Replace/Split 临时对象
+        if (text.IndexOf("\n", 0) < 0 && text.IndexOf("\r", 0) < 0) {
+            if (maxW <= 0.0 || tm.MeasureWidth(text, fontSize, bold) <= maxW) {
+                result.Add(text);
+                return result;
+            }
+            MindLayoutEngine.WrapParagraph(text, fontSize, bold, maxW, tm, result);
+            if (result.Count == 0) { result.Add(""); }
+            return result;
+        }
         string normalized = text.Replace("\r\n", "\n").Replace("\r", "\n");
         List<string> paragraphs = normalized.Split("\n");
         for (int p = 0; p < paragraphs.Count && result.Count < MindLayoutEngine.MAX_WRAP_LINES; p = p + 1) {
@@ -623,7 +633,7 @@ public partial class MindLayoutEngine {
 
         // 支持子分支混合结构：当非根节点显式切换为向下组织架构图时按 Org 方式测量
         if (item.node.depth > 0 && item.topic.structure == MindStructure.OrgChartDown) {
-            MindLayoutEngine.MeasureOrgSubtree(item, theme, tm);
+            MindLayoutEngine.MeasureOrgSubtree(item, theme, tm, item.node.depth);
             return;
         }
 
@@ -777,7 +787,7 @@ public partial class MindLayoutEngine {
                 result.edges.RemoveAt(result.edges.Count - 1);
                 MindLayoutEngine.EmitEdge(parentItem.node, item.node, side, false, childLineStyle, theme, result);
             }
-            MindLayoutEngine.PlaceOrgChildren(item, theme, tm, result);
+            MindLayoutEngine.PlaceOrgChildren(item, theme, tm, result, item.node.depth);
             return;
         }
 

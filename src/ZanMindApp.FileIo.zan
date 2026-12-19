@@ -181,10 +181,11 @@ partial class ZanMindApp : Form {
         TrackFileTask(Task.Run(() => {
             MindWorkbook? loaded = null;
             string err = "";
-            bool isMd = path.ToLower().EndsWith(".md") || path.ToLower().EndsWith(".markdown");
-            bool isOpml = path.ToLower().EndsWith(".opml");
-            bool isMm = path.ToLower().EndsWith(".mm");
-            bool isMmd = path.ToLower().EndsWith(".mmd") || path.ToLower().EndsWith(".mermaid");
+            string lowerPath = path.ToLower();
+            bool isMd = lowerPath.EndsWith(".md") || lowerPath.EndsWith(".markdown");
+            bool isOpml = lowerPath.EndsWith(".opml");
+            bool isMm = lowerPath.EndsWith(".mm");
+            bool isMmd = lowerPath.EndsWith(".mmd") || lowerPath.EndsWith(".mermaid");
             bool isOutline = isMd || isOpml || isMm || isMmd;
             try {
                 if (isOutline) {

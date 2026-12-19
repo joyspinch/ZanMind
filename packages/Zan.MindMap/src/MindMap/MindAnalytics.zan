@@ -187,42 +187,68 @@ public class MindAnalytics {
     public static Dict<string, MindTaskRollup> ComputeTaskRollups(MindSheet sheet) {
         Dict<string, MindTaskRollup> map = new Dict<string, MindTaskRollup>();
         if (sheet == null || sheet.rootTopic == null) { return map; }
-        MindAnalytics.CollectTaskRollup(sheet.rootTopic, map, 0);
+        int rootDone = 0;
+        int rootTotal = 0;
+        int rootPct = 0;
+        MindAnalytics.CollectTaskRollup(sheet.rootTopic, map, 0, out rootDone, out rootTotal, out rootPct);
         if (sheet.rootTopic.detachedChildren != null) {
             for (int i = 0; i < sheet.rootTopic.detachedChildren.Count; i = i + 1) {
-                MindAnalytics.CollectTaskRollup(sheet.rootTopic.detachedChildren[i], map, 0);
+                int dd = 0;
+                int dt = 0;
+                int dp = 0;
+                MindAnalytics.CollectTaskRollup(sheet.rootTopic.detachedChildren[i], map, 0, out dd, out dt, out dp);
             }
         }
         return map;
     }
 
-    private static MindTaskRollup CollectTaskRollup(MindTopic topic, Dict<string, MindTaskRollup> map, int depth) {
-        MindTaskRollup self = new MindTaskRollup();
-        if (topic == null || depth > MindAnalytics.MaxDepth) { return self; }
+    private static void CollectTaskRollup(
+        MindTopic? topic,
+        Dict<string, MindTaskRollup> map,
+        int depth,
+        out int doneCount,
+        out int totalCount,
+        out int percentSum
+    ) {
+        doneCount = 0;
+        totalCount = 0;
+        percentSum = 0;
+        if (topic == null || depth > MindAnalytics.MaxDepth) { return; }
 
-        MindTaskRollup childrenSum = new MindTaskRollup();
+        int childDone = 0;
+        int childTotal = 0;
+        int childPctSum = 0;
         if (topic.children != null && depth < MindAnalytics.MaxDepth) {
             for (int i = 0; i < topic.children.Count; i = i + 1) {
-                MindTaskRollup cr = MindAnalytics.CollectTaskRollup(topic.children[i], map, depth + 1);
-                childrenSum.doneCount = childrenSum.doneCount + cr.doneCount;
-                childrenSum.totalCount = childrenSum.totalCount + cr.totalCount;
-                childrenSum.percentSum = childrenSum.percentSum + cr.percentSum;
+                int cd = 0;
+                int ct = 0;
+                int cp = 0;
+                MindAnalytics.CollectTaskRollup(topic.children[i], map, depth + 1, out cd, out ct, out cp);
+                childDone = childDone + cd;
+                childTotal = childTotal + ct;
+                childPctSum = childPctSum + cp;
             }
         }
 
         // 仅当有子任务时，为父节点登记汇总徽标（叶子节点本身已有 task-xx 圆形标记）
-        if (childrenSum.totalCount > 0) {
-            map[topic.id] = childrenSum;
-            return childrenSum;
+        if (childTotal > 0) {
+            MindTaskRollup rollup = new MindTaskRollup();
+            rollup.doneCount = childDone;
+            rollup.totalCount = childTotal;
+            rollup.percentSum = childPctSum;
+            map[topic.id] = rollup;
+            doneCount = childDone;
+            totalCount = childTotal;
+            percentSum = childPctSum;
+            return;
         }
 
         int ownPct = MindAnalytics.TopicTaskPercent(topic);
         if (ownPct >= 0) {
-            self.totalCount = 1;
-            self.doneCount = ownPct >= 100 ? 1 : 0;
-            self.percentSum = ownPct;
+            totalCount = 1;
+            doneCount = ownPct >= 100 ? 1 : 0;
+            percentSum = ownPct;
         }
-        return self;
     }
 
     // ==================== 节点数值属性解析与自动汇总（SUM / AVG） ====================
@@ -280,7 +306,13 @@ public class MindAnalytics {
         else if (suffix == "w" || suffix == "万") { mult = 10000.0; }
 
         double parsed = MindAnalytics.ParseDoubleSimple(numPart);
-        val = parsed * mult;
+        double scaled = parsed * mult;
+        if (scaled != scaled || scaled > 100000000000000.0 || scaled < -100000000000000.0) {
+            key = "";
+            val = 0.0;
+            return false;
+        }
+        val = scaled;
         return true;
     }
 
@@ -301,8 +333,11 @@ public class MindAnalytics {
             } else if (ch >= '0' && ch <= '9') {
                 int d = (int)(ch - '0');
                 if (!afterDot) {
+                    if (whole > 1000000000000000.0) {
+                        return neg ? -1000000000000000.0 : 1000000000000000.0;
+                    }
                     whole = whole * 10.0 + (double)d;
-                } else {
+                } else if (fracDiv <= 100000000000000.0) {
                     fracDiv = fracDiv * 10.0;
                     frac = frac + (double)d / fracDiv;
                 }
@@ -316,52 +351,78 @@ public class MindAnalytics {
     public static Dict<string, MindMetricRollup> ComputeMetricRollups(MindSheet sheet) {
         Dict<string, MindMetricRollup> map = new Dict<string, MindMetricRollup>();
         if (sheet == null || sheet.rootTopic == null) { return map; }
-        MindAnalytics.CollectMetricRollup(sheet.rootTopic, map, 0);
+        string rk = "";
+        double rs = 0.0;
+        int rc = 0;
+        MindAnalytics.CollectMetricRollup(sheet.rootTopic, map, 0, out rk, out rs, out rc);
         if (sheet.rootTopic.detachedChildren != null) {
             for (int i = 0; i < sheet.rootTopic.detachedChildren.Count; i = i + 1) {
-                MindAnalytics.CollectMetricRollup(sheet.rootTopic.detachedChildren[i], map, 0);
+                string dk = "";
+                double ds = 0.0;
+                int dc = 0;
+                MindAnalytics.CollectMetricRollup(sheet.rootTopic.detachedChildren[i], map, 0, out dk, out ds, out dc);
             }
         }
         return map;
     }
 
-    private static MindMetricRollup CollectMetricRollup(MindTopic topic, Dict<string, MindMetricRollup> map, int depth) {
-        MindMetricRollup childAgg = new MindMetricRollup();
-        if (topic == null || depth > MindAnalytics.MaxDepth) { return childAgg; }
+    private static void CollectMetricRollup(
+        MindTopic? topic,
+        Dict<string, MindMetricRollup> map,
+        int depth,
+        out string primaryKey,
+        out double sumValue,
+        out int count
+    ) {
+        primaryKey = "";
+        sumValue = 0.0;
+        count = 0;
+        if (topic == null || depth > MindAnalytics.MaxDepth) { return; }
 
+        string childKey = "";
+        double childSum = 0.0;
+        int childCount = 0;
         if (topic.children != null && depth < MindAnalytics.MaxDepth) {
             for (int i = 0; i < topic.children.Count; i = i + 1) {
-                MindMetricRollup cr = MindAnalytics.CollectMetricRollup(topic.children[i], map, depth + 1);
-                if (cr.count > 0) {
-                    childAgg.sumValue = childAgg.sumValue + cr.sumValue;
-                    childAgg.count = childAgg.count + cr.count;
-                    if (childAgg.primaryKey.Length == 0) {
-                        childAgg.primaryKey = cr.primaryKey;
-                    } else if (cr.primaryKey.Length > 0 && childAgg.primaryKey != cr.primaryKey) {
-                        childAgg.primaryKey = "Σ";
+                string ck = "";
+                double cs = 0.0;
+                int cc = 0;
+                MindAnalytics.CollectMetricRollup(topic.children[i], map, depth + 1, out ck, out cs, out cc);
+                if (cc > 0) {
+                    childSum = childSum + cs;
+                    childCount = childCount + cc;
+                    if (childKey.Length == 0) {
+                        childKey = ck;
+                    } else if (ck.Length > 0 && childKey != ck) {
+                        childKey = "Σ";
                     }
                 }
             }
         }
 
-        if (childAgg.count > 0) {
-            map[topic.id] = childAgg;
-            return childAgg;
+        if (childCount > 0) {
+            MindMetricRollup rollup = new MindMetricRollup();
+            rollup.primaryKey = childKey;
+            rollup.sumValue = childSum;
+            rollup.count = childCount;
+            map[topic.id] = rollup;
+            primaryKey = childKey;
+            sumValue = childSum;
+            count = childCount;
+            return;
         }
 
-        MindMetricRollup own = new MindMetricRollup();
         if (topic.labels != null) {
             for (int i = 0; i < topic.labels.Count; i = i + 1) {
                 string k = "";
                 double v = 0.0;
                 if (MindAnalytics.TryParseMetricLabel(topic.labels[i], out k, out v)) {
-                    own.sumValue = own.sumValue + v;
-                    own.count = own.count + 1;
-                    if (own.primaryKey.Length == 0) { own.primaryKey = k; }
+                    sumValue = sumValue + v;
+                    count = count + 1;
+                    if (primaryKey.Length == 0) { primaryKey = k; }
                 }
             }
         }
-        return own;
     }
 
     // ==================== 聚光灯筛选（标签 / 优先级 / 任务 / 关键字） ====================

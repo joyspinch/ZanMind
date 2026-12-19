@@ -14,7 +14,7 @@ public partial class MindLayoutEngine {
         ITextMeasurer tm,
         MindLayoutResult result
     ) {
-        MindLayoutEngine.MeasureOrgSubtree(rootItem, theme, tm);
+        MindLayoutEngine.MeasureOrgSubtree(rootItem, theme, tm, 0);
         double rx = 0.0 - rootItem.node.w * 0.5;
         double ry = 0.0 - rootItem.node.h * 0.5;
         MindLayoutEngine.SetNodePos(rootItem.node, rx, ry);
@@ -22,13 +22,13 @@ public partial class MindLayoutEngine {
         MindLayoutEngine.RegisterItem(rootItem, result);
 
         if (rootItem.children.Count == 0) { return; }
-        MindLayoutEngine.PlaceOrgChildren(rootItem, theme, tm, result);
+        MindLayoutEngine.PlaceOrgChildren(rootItem, theme, tm, result, 0);
     }
 
-    private static void MeasureOrgSubtree(MindLayoutItem item, MindTheme theme, ITextMeasurer tm) {
+    private static void MeasureOrgSubtree(MindLayoutItem item, MindTheme theme, ITextMeasurer tm, int depth) {
         item.extraTopPad = 0.0;
         item.extraRightPad = 0.0;
-        if (item.children.Count == 0) {
+        if (item.children.Count == 0 || depth >= MindLayoutEngine.MAX_LAYOUT_DEPTH) {
             item.subtreeW = item.node.w;
             item.subtreeH = item.node.h;
             return;
@@ -36,7 +36,7 @@ public partial class MindLayoutEngine {
         double maxChildH = 0.0;
         for (int i = 0; i < item.children.Count; i = i + 1) {
             MindLayoutItem ch = item.children[i];
-            MindLayoutEngine.MeasureOrgSubtree(ch, theme, tm);
+            MindLayoutEngine.MeasureOrgSubtree(ch, theme, tm, depth + 1);
             if (ch.subtreeH > maxChildH) { maxChildH = ch.subtreeH; }
         }
 
@@ -87,8 +87,10 @@ public partial class MindLayoutEngine {
         MindLayoutItem parent,
         MindTheme theme,
         ITextMeasurer tm,
-        MindLayoutResult result
+        MindLayoutResult result,
+        int depth
     ) {
+        if (depth >= MindLayoutEngine.MAX_LAYOUT_DEPTH) { return; }
         double gapY = parent.node.depth == 0 ? MindLayoutEngine.ORG_ROOT_GAP_Y : MindLayoutEngine.ORG_SUB_GAP_Y;
         if (parent.topic.boundaries.Count > 0) {
             gapY = gapY + MindLayoutEngine.BOUNDARY_PAD + MindLayoutEngine.BOUNDARY_TITLE_H;
@@ -117,8 +119,8 @@ public partial class MindLayoutEngine {
             MindLineStyle childLineStyle = ch.topic.style != null ? ch.topic.style.lineStyle : MindLineStyle.Auto;
             MindLayoutEngine.EmitEdge(parent.node, ch.node, 1, true, childLineStyle, theme, result);
 
-            if (ch.children.Count > 0) {
-                MindLayoutEngine.PlaceOrgChildren(ch, theme, tm, result);
+            if (ch.children.Count > 0 && depth + 1 < MindLayoutEngine.MAX_LAYOUT_DEPTH) {
+                MindLayoutEngine.PlaceOrgChildren(ch, theme, tm, result, depth + 1);
             }
             curX = curX + ch.subtreeW + ch.extraRightPad + MindLayoutEngine.ORG_GAP_X;
         }
@@ -230,6 +232,8 @@ public partial class MindLayoutEngine {
         double topCursorX = rootItem.node.x + rootItem.node.w + 48.0;
         double botCursorX = rootItem.node.x + rootItem.node.w + 48.0;
         double lastAttachX = rootItem.node.x + rootItem.node.w + 24.0;
+        List<double> ribLocalX = new List<double>();
+        List<double> ribCenterY = new List<double>();
 
         for (int i = 0; i < rootItem.children.Count; i = i + 1) {
             MindLayoutItem bone = rootItem.children[i];
@@ -261,9 +265,9 @@ public partial class MindLayoutEngine {
             double localMinX = boneLocalX;
             double localMaxX = boneLocalX + bone.node.w;
 
-            // 子刺的局部位置与水平包络
-            List<double> ribLocalX = new List<double>();
-            List<double> ribCenterY = new List<double>();
+            // 子刺的局部位置与水平包络（跨鱼骨复用缓冲）
+            ribLocalX.Clear();
+            ribCenterY.Clear();
             double curRibY = vDir < 0 ? spineY - 34.0 : spineY + 34.0;
             for (int c = 0; c < bone.children.Count; c = c + 1) {
                 MindLayoutItem rib = bone.children[c];
