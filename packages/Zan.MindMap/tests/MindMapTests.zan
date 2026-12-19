@@ -1831,6 +1831,30 @@ public class MindMapTests {
         MindMapTests.Assert(mmSheet.rootTopic.style.fillColor == "#2563EB"
             && mmSheet.rootTopic.style.textColor == "",
             "FreeMind import accepts valid hex color and rejects injected color");
+
+        string dupZen = "[{\"id\":\"s1\",\"rootTopic\":{\"id\":\"same\",\"title\":\"R\","
+            + "\"boundaries\":[{\"id\":\"b1\",\"range\":\"(-3,2)\",\"title\":\"B\"}],"
+            + "\"children\":{\"attached\":[{\"id\":\"same\",\"title\":\"A\"},{\"id\":\"same\",\"title\":\"B\"}]}}}]";
+        MindWorkbook zenWb = XMindZenCodec.ParseContentJson(dupZen);
+        MindTopic zr = zenWb.ActiveSheet().rootTopic;
+        MindMapTests.Assert(zr.id == "same" && zr.children[0].id != "same" && zr.children[1].id != "same"
+            && zr.children[0].id != zr.children[1].id,
+            "XMind Zen import deduplicates colliding topic IDs");
+        MindMapTests.Assert(zr.boundaries.Count == 1 && zr.boundaries[0].rangeStart == 0 && zr.boundaries[0].rangeEnd == 2,
+            "XMind Zen ParseRange clamps negative start to 0");
+
+        string legacyMulti = "<xmap-content version=\"2.0\"><sheet id=\"s1\"><topic id=\"dup\"><title>Root</title>"
+            + "<children><topics type=\"attached\"><topic id=\"dup\"><title>C1</title></topic></topics>"
+            + "<topics type=\"callout\"><topic id=\"c1\"><title>Call1</title></topic><topic id=\"c2\"><title>Call2</title></topic></topics>"
+            + "</children></topic></sheet></xmap-content>";
+        MindWorkbook legWb = XMindLegacyXmlCodec.ParseContentXml(legacyMulti);
+        MindTopic lr = legWb.ActiveSheet().rootTopic;
+        MindMapTests.Assert(lr.id == "dup" && lr.children.Count == 1 && lr.children[0].id != "dup",
+            "XMind 8 legacy XML deduplicates colliding topic IDs");
+        MindTopic? legCallout = lr.callout;
+        MindMapTests.Assert(legCallout != null && legCallout.title == "Call1"
+            && lr.additionalCallouts != null && lr.additionalCallouts.Count == 1 && lr.additionalCallouts[0].title == "Call2",
+            "XMind 8 legacy XML preserves additional callouts");
     }
 
     private static int RunTests() {

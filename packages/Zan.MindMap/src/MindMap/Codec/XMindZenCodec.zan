@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Zan.Json;
 using System.Text;
@@ -33,6 +34,8 @@ public class XMindZenCodec {
             start = end;
             end = tmp;
         }
+        if (start < 0) { start = 0; }
+        if (end < start) { end = start; }
     }
 
     public static string FormatRange(int start, int end) {
@@ -290,7 +293,8 @@ public class XMindZenCodec {
         string title = obj.Str("title", "画布 1");
         MindSheet sheet = new MindSheet(id, title, "中心主题");
 
-        sheet.rootTopic = XMindZenCodec.ParseTopicDepth(rt, 0);
+        HashSet<string> usedIds = new HashSet<string>();
+        sheet.rootTopic = XMindZenCodec.ParseTopicDepth(rt, 0, usedIds);
 
         JsonValue rels = obj.Get("relationships");
         if (rels != null && rels.IsArray()) {
@@ -314,12 +318,15 @@ public class XMindZenCodec {
     }
 
     public static MindTopic ParseTopic(JsonValue obj) {
-        return XMindZenCodec.ParseTopicDepth(obj, 0);
+        return XMindZenCodec.ParseTopicDepth(obj, 0, new HashSet<string>());
     }
 
-    private static MindTopic ParseTopicDepth(JsonValue obj, int depth) {
-        string id = obj.Str("id", "");
-        if (id.Length == 0) { id = MindIdGen.Next(); }
+    private static MindTopic ParseTopicDepth(JsonValue obj, int depth, HashSet<string> usedIds) {
+        string id = obj.Str("id", "").Trim();
+        if (id.Length == 0 || !usedIds.Add(id)) {
+            id = MindIdGen.Next();
+            usedIds.Add(id);
+        }
         string title = obj.Str("title", "");
         MindTopic topic = new MindTopic(id, title);
 
@@ -407,7 +414,7 @@ public class XMindZenCodec {
                     for (int i = 0; i < cn; i = i + 1) {
                         JsonValue cv = attachedVal.At(i);
                         if (cv != null && cv.IsObject()) {
-                            topic.children.Add(XMindZenCodec.ParseTopicDepth(cv, depth + 1));
+                            topic.children.Add(XMindZenCodec.ParseTopicDepth(cv, depth + 1, usedIds));
                         }
                     }
                 }
@@ -418,7 +425,7 @@ public class XMindZenCodec {
                     for (int i = 0; i < dn; i = i + 1) {
                         JsonValue dv = detachedVal.At(i);
                         if (dv != null && dv.IsObject()) {
-                            topic.detachedChildren.Add(XMindZenCodec.ParseTopicDepth(dv, depth + 1));
+                            topic.detachedChildren.Add(XMindZenCodec.ParseTopicDepth(dv, depth + 1, usedIds));
                         }
                     }
                 }
@@ -429,7 +436,7 @@ public class XMindZenCodec {
                     for (int i = 0; i < sn; i = i + 1) {
                         JsonValue sv = summaryArr.At(i);
                         if (sv != null && sv.IsObject()) {
-                            topic.summaryTopics.Add(XMindZenCodec.ParseTopicDepth(sv, depth + 1));
+                            topic.summaryTopics.Add(XMindZenCodec.ParseTopicDepth(sv, depth + 1, usedIds));
                         }
                     }
                 }
@@ -439,7 +446,7 @@ public class XMindZenCodec {
                     for (int i = 0; i < calloutVal.Count(); i = i + 1) {
                         JsonValue item = calloutVal.At(i);
                         if (item == null || !item.IsObject()) { continue; }
-                        MindTopic child = XMindZenCodec.ParseTopicDepth(item, depth + 1);
+                        MindTopic child = XMindZenCodec.ParseTopicDepth(item, depth + 1, usedIds);
                         if (topic.callout == null) { topic.callout = child; }
                         else {
                             if (topic.additionalCallouts == null) { topic.additionalCallouts = new List<MindTopic>(); }
@@ -447,7 +454,7 @@ public class XMindZenCodec {
                         }
                     }
                 } else if (calloutVal != null && calloutVal.IsObject()) {
-                    topic.callout = XMindZenCodec.ParseTopicDepth(calloutVal, depth + 1);
+                    topic.callout = XMindZenCodec.ParseTopicDepth(calloutVal, depth + 1, usedIds);
                 }
             }
         }

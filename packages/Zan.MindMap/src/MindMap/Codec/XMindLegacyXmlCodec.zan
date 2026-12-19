@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Zan.Xml;
 using MindMap.Models;
@@ -70,7 +71,8 @@ public class XMindLegacyXmlCodec {
 
         XmlNode rootTopicEl = sheetEl.Element("topic");
         if (rootTopicEl != null) {
-            sheet.rootTopic = XMindLegacyXmlCodec.ParseTopicDepth(rootTopicEl, 0);
+            HashSet<string> usedIds = new HashSet<string>();
+            sheet.rootTopic = XMindLegacyXmlCodec.ParseTopicDepth(rootTopicEl, 0, usedIds);
         }
 
         XmlNode relsEl = sheetEl.Element("relationships");
@@ -84,9 +86,12 @@ public class XMindLegacyXmlCodec {
         return sheet;
     }
 
-    private static MindTopic ParseTopicDepth(XmlNode el, int depth) {
-        string id = el.AttrOr("id", "");
-        if (id.Length == 0) { id = MindIdGen.Next(); }
+    private static MindTopic ParseTopicDepth(XmlNode el, int depth, HashSet<string> usedIds) {
+        string id = el.AttrOr("id", "").Trim();
+        if (id.Length == 0 || !usedIds.Add(id)) {
+            id = MindIdGen.Next();
+            usedIds.Add(id);
+        }
         XmlNode titleEl = el.Element("title");
         string title = titleEl != null ? titleEl.InnerText() : "";
         MindTopic topic = new MindTopic(id, title);
@@ -178,7 +183,7 @@ public class XMindLegacyXmlCodec {
                     string ttype = grp.AttrOr("type", "attached").ToLower();
                     List<XmlNode> childNodes = grp.Elements("topic");
                     for (int c = 0; c < childNodes.Count; c = c + 1) {
-                        MindTopic child = XMindLegacyXmlCodec.ParseTopicDepth(childNodes[c], depth + 1);
+                        MindTopic child = XMindLegacyXmlCodec.ParseTopicDepth(childNodes[c], depth + 1, usedIds);
                         if (ttype == "detached") {
                             topic.detachedChildren.Add(child);
                         } else if (ttype == "summary") {
@@ -186,6 +191,9 @@ public class XMindLegacyXmlCodec {
                         } else if (ttype == "callout") {
                             if (topic.callout == null) {
                                 topic.callout = child;
+                            } else {
+                                if (topic.additionalCallouts == null) { topic.additionalCallouts = new List<MindTopic>(); }
+                                topic.additionalCallouts.Add(child);
                             }
                         } else {
                             topic.children.Add(child);
