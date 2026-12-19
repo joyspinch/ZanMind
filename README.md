@@ -91,7 +91,7 @@ pwsh -NoProfile -File scripts/release_windows.ps1
 
 如果仅需封装已测试的程序，可运行 `pwsh -File scripts/package_installer.ps1`。Windows 默认生成未签名 MSI，如需签名，通过 `-Signing` 传入本地 JSON 文件，使用 `thumbprint` 指定证书存储区中的证书指纹，可选 `timestamp` 指定时间戳服务。通过 `ZAN_SIGNTOOL` 指定 Windows SDK 的 signtool。签名或验签失败会中止打包。`package_windows.ps1` 单独提供未签名便携 ZIP，完整发布传入 JSON `null` 或 `{}` 等同于不签名，仍生成便携包。指定证书时只生成签名 MSI，并复核其中的程序及文档。错误配置会阻止发行。
 
-Linux 使用 `-Target linux -Source build/ZanMind` 生成带菜单启动项和图标的 DEB。请先在目标系统验证窗口能够显示。静态 musl 版本无法通过 `dlopen` 加载 X11。macOS 需先准备对应的 `.app`，再用 `-Target macos -Source build/ZanMind.app` 生成 PKG。可通过 `-SdkRoot` 指定 SDK 根目录。其他平台的工具和签名条件见 SDK 中的 `docs/APP_INSTALLER.md`。
+Linux 使用 `-Target linux -Source build/ZanMind` 生成带菜单启动项和图标的 DEB。请先在目标系统验证窗口能够显示。静态 musl 版本无法通过 `dlopen` 加载 X11。macOS 在运行 `scripts/build_app.ps1 -Release`（或显式加 `-MacAppBundle`）时会自动装配 `build/ZanMind.app`（含 `Contents/MacOS/ZanMind` 与 `Info.plist`），随后可用 `scripts/package_installer.ps1 -Target macos -Source build/ZanMind.app` 生成 PKG。可通过 `-SdkRoot` 指定 SDK 根目录。其他平台的工具和签名条件见 SDK 中的 `docs/APP_INSTALLER.md`。
 
 ### Windows 便携版离线更新
 
