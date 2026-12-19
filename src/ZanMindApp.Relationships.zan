@@ -11,12 +11,16 @@ internal class AnnotationEntry {
     public bool summary;
     public string draft;
     public string ownerTitle;
+    public string sourceTitle = "";
+    public string targetTitle = "";
     public MindRelationship? link;
 
-    public AnnotationEntry(MindRelationship link) {
+    public AnnotationEntry(MindRelationship link, string sourceTitle, string targetTitle) {
         this.link = link;
         this.ownerId = "";
         this.id = link.id;
+        this.sourceTitle = sourceTitle;
+        this.targetTitle = targetTitle;
         this.draft = link.title != null ? link.title : "";
     }
 
@@ -38,10 +42,28 @@ partial class ZanMindApp {
         if (app == null || sheet == null || topic == null) { return; }
         int editAtStart = docEditSeq;
         List<AnnotationEntry> entries = new List<AnnotationEntry>();
+        List<MindRelationship> matchedRels = new List<MindRelationship>();
+        List<string> endpointIds = new List<string>();
         for (int i = 0; i < sheet.relationships.Count; i = i + 1) {
             MindRelationship rel = sheet.relationships[i];
             if (rel.end1Id != topic.id && rel.end2Id != topic.id) { continue; }
-            entries.Add(new AnnotationEntry(rel));
+            matchedRels.Add(rel);
+            endpointIds.Add(rel.end1Id);
+            endpointIds.Add(rel.end2Id);
+        }
+        if (matchedRels.Count > 0) {
+            List<MindTopic> resolved = sheet.FindTopics(endpointIds, false);
+            Dict<string, string> titlesById = new Dict<string, string>();
+            for (int i = 0; i < resolved.Count; i = i + 1) {
+                titlesById[resolved[i].id] = AnnotationTopicTitle(resolved[i]);
+            }
+            string missing = MissingTopicLabel();
+            for (int i = 0; i < matchedRels.Count; i = i + 1) {
+                MindRelationship rel = matchedRels[i];
+                string sTitle = titlesById.ContainsKey(rel.end1Id) ? titlesById[rel.end1Id] : missing;
+                string tTitle = titlesById.ContainsKey(rel.end2Id) ? titlesById[rel.end2Id] : missing;
+                entries.Add(new AnnotationEntry(rel, sTitle, tTitle));
+            }
         }
         AddBranchAnnotations(entries, topic);
         MindTopic? parent = sheet.FindParent(topic.id);
@@ -92,6 +114,7 @@ partial class ZanMindApp {
             app.Post(() => {
                 pages.Unbind();
                 clearRows();
+                entries.Clear();
                 close.Click.Clear();
                 dialog.Close.Clear();
             });
@@ -116,7 +139,7 @@ partial class ZanMindApp {
         return topic.title;
     }
 
-    static Label AnnotationCaption(MindSheet sheet, AnnotationEntry entry) {
+    static Label AnnotationCaption(AnnotationEntry entry) {
         App app = ui.GetApp();
         int fs = app.Scale(15);
         string caption = "";
@@ -124,8 +147,8 @@ partial class ZanMindApp {
         MindRelationship? link = entry.link;
         if (link != null) {
             // Fit each endpoint independently so even a very long source cannot hide the target.
-            string source = AnnotationTopicTitle(sheet.FindTopic(link.end1Id));
-            string target = AnnotationTopicTitle(sheet.FindTopic(link.end2Id));
+            string source = entry.sourceTitle;
+            string target = entry.targetTitle;
             int width = app.Scale(270);
             caption = Ellipsis.Fit(source.Replace("\n", " ").Replace("\r", " "), width, fs) + " → "
                 + Ellipsis.Fit(target.Replace("\n", " ").Replace("\r", " "), width, fs);
@@ -146,7 +169,7 @@ partial class ZanMindApp {
         Flex item = Flex.Column();
         item.ClassName = "column gap-small";
         item.InlineStyle("min-width:0");
-        item.Add(AnnotationCaption(sheet, entry));
+        item.Add(AnnotationCaption(entry));
         Flex row = Flex.Row();
         row.ClassName = "row gap-small align-center";
         row.InlineStyle("min-width:0");

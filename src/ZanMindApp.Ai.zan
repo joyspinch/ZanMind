@@ -48,7 +48,7 @@ internal class MindAiRequest {
         return url;
     }
 
-    private static bool HasControlChars(string s) {
+    public static bool HasControlChars(string s) {
         if (s == null) { return false; }
         for (int i = 0; i < s.Length; i = i + 1) {
             int b = s[i] & 255;

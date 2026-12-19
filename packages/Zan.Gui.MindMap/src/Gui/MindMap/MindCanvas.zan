@@ -348,6 +348,7 @@ public partial class MindCanvas : Control {
         this.dirty = false;
         this.history.Clear();
         this.focusedTopicId = "";
+        this.spotlightCriteria = null;
         this.ClearAnnotationSelection();
         MindImageCache.Clear();
         this.hoverTopicId = "";
@@ -871,6 +872,7 @@ public partial class MindCanvas : Control {
         this.renderState.dragTopicId = "";
         this.renderState.dropTargetId = "";
         this.renderState.dropMode = 0;
+        this.renderState.marqueeActive = false;
     }
 
     private bool HitMinimap(int sx, int sy) {
@@ -955,7 +957,8 @@ public partial class MindCanvas : Control {
 
         MindSheet sheet = this.ActiveSheet();
         if (sheet == null) { return; }
-        MindTopic? dragTopic = sheet.FindTopic(dragId);
+        MindTopic? dragTopic = this.layout.FindTopic(dragId);
+        if (dragTopic == null) { dragTopic = sheet.FindTopic(dragId); }
         if (dragTopic == null || dragTopic.ContainsDescendant(target.topicId)) {
             return;
         }
@@ -1003,22 +1006,22 @@ public partial class MindCanvas : Control {
     }
 
     private static bool ExpandAncestorsOf(MindTopic cur, string targetId) {
-        if (cur == null || targetId == null || targetId.Length == 0) { return false; }
-        if (cur.id == targetId) { return false; }
+        return MindCanvas.ExpandAncestorsInternal(cur, targetId, 0) == 2;
+    }
+
+    private static int ExpandAncestorsInternal(MindTopic cur, string targetId, int depth) {
+        if (cur == null || targetId == null || targetId.Length == 0 || depth > 256) { return 0; }
+        if (cur.id == targetId) { return 1; }
         for (int i = 0; i < cur.children.Count; i = i + 1) {
-            MindTopic ch = cur.children[i];
-            if (ch.id == targetId || ch.ContainsDescendant(targetId)) {
-                bool changed = false;
+            int res = MindCanvas.ExpandAncestorsInternal(cur.children[i], targetId, depth + 1);
+            if (res != 0) {
                 if (cur.folded) {
                     cur.folded = false;
-                    changed = true;
+                    return 2;
                 }
-                if (MindCanvas.ExpandAncestorsOf(ch, targetId)) {
-                    changed = true;
-                }
-                return changed;
+                return res;
             }
         }
-        return false;
+        return 0;
     }
 }

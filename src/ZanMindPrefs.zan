@@ -24,6 +24,7 @@ internal class ZanMindPrefs {
     private JsonValue? Read() {
         if (this.path == "" || Directory.Exists(this.path)) { return null; }
         if (!File.Exists(this.path)) { return JsonValue.NewObject(); }
+        if (File.IsReparsePoint(this.path)) { return null; }
         long size = File.GetSize64(this.path);
         if (size <= 0 || size > 1048576) { return null; }
         JsonValue root = JsonValue.Parse(File.ReadAllText(this.path));

@@ -264,14 +264,19 @@ partial class ZanMindApp {
         saveBtn.ClassName = "primary small";
         saveBtn.Click.Add(() => {
             string url = urlIn.GetText().Trim();
+            string model = modelIn.GetText().Trim();
             string endpoint = MindAiRequest.Endpoint(url);
             string key = keyIn.GetText().Trim();
             if ((url != "" || key != "") && endpoint == "") { outcome.Text.Set(MindI18n.T("ai.config")); return; }
+            if (model.Length > 200 || MindAiRequest.HasControlChars(model) || MindAiRequest.HasControlChars(key)) {
+                outcome.Text.Set(MindI18n.T("ai.config"));
+                return;
+            }
             bool anthropic = protocol.Selected() == 1;
             if (key == "" && !forget.IsChecked() && prefs.aiKeyEndpoint == endpoint && prefs.aiAnthropic == anthropic) {
                 key = prefs.aiApiKey;
             }
-            if (!prefs.SaveProvider(url, modelIn.GetText().Trim(), anthropic, key, endpoint)) {
+            if (!prefs.SaveProvider(url, model, anthropic, key, endpoint)) {
                 outcome.Text.Set(MindI18n.T(prefs.conflict ? "settings.conflict" : "ai.save_failed"));
                 return;
             }
