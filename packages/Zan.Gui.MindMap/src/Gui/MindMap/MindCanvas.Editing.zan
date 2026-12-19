@@ -207,8 +207,10 @@ public partial class MindCanvas : Control {
     }
 
     public bool AppendTopicNote(string topicId, string content) {
-        if (this.IsEditing() || content == null || content.Trim() == "") { return false; }
-        MindTopic? topic = this.ActiveSheet().FindTopic(topicId);
+        if (this.IsEditing() || topicId == null || topicId.Length == 0 || content == null || content.Trim() == "") { return false; }
+        MindSheet sheet = this.ActiveSheet();
+        if (sheet == null) { return false; }
+        MindTopic? topic = sheet.FindTopic(topicId);
         if (topic == null) { return false; }
         string prefix = topic.note == null || topic.note == "" ? "" : topic.note + "\n\n";
         if (!MindEditorOps.SetTopicNote(this.Workbook(), this.history, topicId, prefix + content)) { return false; }
@@ -435,6 +437,9 @@ public partial class MindCanvas : Control {
         }
 
         this.history.PushUndo(this.Workbook(), parent.id, MindI18n.T("undo.paste_topic"));
+        toInsert.hasCustomPos = false;
+        toInsert.posX = 0.0;
+        toInsert.posY = 0.0;
         parent.folded = false;
         parent.children.Add(toInsert);
         this.AfterDocumentMutation(toInsert.id, true, MindI18n.T("status.pasted_topic"));
@@ -748,8 +753,11 @@ public partial class MindCanvas : Control {
             && this.Workbook().ActiveSheet() != null
             && this.Workbook().ActiveSheet().FindTopic(targetId) != null;
         if (hasTopic) {
-            // 选中右键命中的节点（保留视图位置，不强制居中）
-            this.SelectTopic(targetId, false);
+            // 若右键命中节点不在当前多选集合中，才切换单选（保留多选右键批量操作能力）
+            bool inCurrentSel = targetId == this.selectedTopicId || this.renderState.additionalSelection.Contains(targetId);
+            if (!inCurrentSel) {
+                this.SelectTopic(targetId, false);
+            }
         }
 
         List<MenuItem> items = new List<MenuItem>();

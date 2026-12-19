@@ -37,8 +37,8 @@ public class MindTopic {
     public JsonValue? rawExtra;
 
     public MindTopic(string id, string title) {
-        this.id = id;
-        this.title = title;
+        this.id = id != null ? id : "";
+        this.title = title != null ? title : "";
         this.note = "";
         this.noteHtml = "";
         this.href = "";
@@ -152,6 +152,7 @@ public class MindTopic {
     }
 
     public int IndexOfChild(string childId) {
+        if (childId == null || childId.Length == 0) { return -1; }
         for (int i = 0; i < this.children.Count; i = i + 1) {
             if (this.children[i].id == childId) { return i; }
         }

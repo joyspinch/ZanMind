@@ -25,7 +25,7 @@ partial class ZanMindApp : Form {
     private const long MaxImageImportBytes = 33554432;   // 32 MB 节点图片插入上限
 
     static void BeginOpenFile() {
-        if (pickerMode != PickerNone || documentPrompt != null) { return; }
+        if (pickerMode != PickerNone || documentPrompt != null || picker == null || ui == null) { return; }
         pickerMode = PickerOpen;
         List<FileFilter> filters = new List<FileFilter>();
         filters.Add(new FileFilter("Mind Map (*.xmind;*.xmin;*.mm)", "*.xmind;*.xmin;*.mm"));
@@ -43,7 +43,7 @@ partial class ZanMindApp : Form {
     }
 
     static void SaveThen(Action continuation) {
-        if (saveInProgress || pickerMode != PickerNone) { return; }
+        if (saveInProgress || pickerMode != PickerNone || canvas == null) { return; }
         canvas.CommitInlineEdit();
         if (currentFilePath != "" && canvas.Workbook().sourceFormat != "xmind-8" && XMindArchiveCodec.IsSupportedMindFile(currentFilePath)) {
             SaveWorkbookAsync(currentFilePath, continuation);
@@ -53,7 +53,7 @@ partial class ZanMindApp : Form {
     }
 
     static void BeginSaveAs(Action continuation) {
-        if (saveInProgress || pickerMode != PickerNone) { return; }
+        if (saveInProgress || pickerMode != PickerNone || canvas == null || picker == null || ui == null) { return; }
         canvas.CommitInlineEdit();
         pickerMode = PickerSaveXmind;
         afterSaveAs = continuation;
@@ -148,20 +148,28 @@ partial class ZanMindApp : Form {
         } else if (mode == PickerSaveXmind) {
             SaveWorkbookAsync(EnsureExtension(path, ".xmind", ".xmin"), continuation);
         } else if (mode == PickerExportPng) {
+            if (canvas != null && canvas.IsEditing()) { canvas.CommitInlineEdit(); }
             ExportPngDirect(EnsureExtension(path, ".png", ""));
         } else if (mode == PickerExportSvg) {
+            if (canvas != null && canvas.IsEditing()) { canvas.CommitInlineEdit(); }
             ExportSvgAsync(EnsureExtension(path, ".svg", ""));
         } else if (mode == PickerExportMd) {
+            if (canvas != null && canvas.IsEditing()) { canvas.CommitInlineEdit(); }
             ExportMarkdownAsync(EnsureExtension(path, ".md", ".markdown"));
         } else if (mode == PickerExportOpml) {
+            if (canvas != null && canvas.IsEditing()) { canvas.CommitInlineEdit(); }
             ExportOpmlAsync(EnsureExtension(path, ".opml", ""));
         } else if (mode == PickerExportHtml) {
+            if (canvas != null && canvas.IsEditing()) { canvas.CommitInlineEdit(); }
             ExportHtmlAsync(EnsureExtension(path, ".html", ".htm"));
         } else if (mode == PickerExportFreeMind) {
+            if (canvas != null && canvas.IsEditing()) { canvas.CommitInlineEdit(); }
             ExportFreeMindAsync(EnsureExtension(path, ".mm", ""));
         } else if (mode == PickerExportMermaid) {
+            if (canvas != null && canvas.IsEditing()) { canvas.CommitInlineEdit(); }
             ExportMermaidAsync(EnsureExtension(path, ".mmd", ".mermaid"));
         } else if (mode == PickerExportCsv) {
+            if (canvas != null && canvas.IsEditing()) { canvas.CommitInlineEdit(); }
             ExportCsvAsync(EnsureExtension(path, ".csv", ""));
         } else if (mode == PickerInsertImage) {
             InsertImageFromFileAsync(selectedPath);
@@ -519,8 +527,10 @@ partial class ZanMindApp : Form {
     }
 
     static void InsertImageFromFileAsync(string imagePath) {
-        if (canvas == null) { return; }
+        if (canvas == null || ui == null) { return; }
         int expectedDocGen = docGen;
+        MindSheet activeSheet = canvas.ActiveSheet();
+        string expectedSheetId = activeSheet != null ? activeSheet.id : "";
         App hostApp = ui.GetApp();
         TrackFileTask(Task.Run(() => {
             byte[]? data = null;
@@ -531,8 +541,10 @@ partial class ZanMindApp : Form {
                 long fileSize = File.GetSize64(imagePath);
                 if (fileSize > 0 && fileSize <= MaxImageImportBytes) {
                     byte[] bytes = File.ReadAllBytes(imagePath);
-                    ok = MindImageCache.ProbeImageSize(bytes, out iw, out ih);
-                    if (ok) { data = bytes; }
+                    if (bytes != null && bytes.Length > 0 && bytes.Length <= MaxImageImportBytes) {
+                        ok = MindImageCache.ProbeImageSize(bytes, out iw, out ih);
+                        if (ok) { data = bytes; }
+                    }
                 }
             } catch (Exception) {
                 ok = false;
@@ -544,7 +556,9 @@ partial class ZanMindApp : Form {
             string resKey = "resources/" + Guid.New() + ext;
 
             hostApp.Post(() => {
-                if (docGen != expectedDocGen || canvas == null) { return; }
+                if (docGen != expectedDocGen || canvas == null || canvas.IsEditing()) { return; }
+                MindSheet curSheet = canvas.ActiveSheet();
+                if (expectedSheetId.Length > 0 && (curSheet == null || curSheet.id != expectedSheetId)) { return; }
                 if (!ok || data == null) {
                     SetStatusMessage(MindI18n.T("status.image_failed"));
                     RefreshStatusBar();

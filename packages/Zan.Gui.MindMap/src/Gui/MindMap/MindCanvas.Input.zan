@@ -273,9 +273,14 @@ public partial class MindCanvas : Control {
 
         if (this.dragMode != 0 && app != null && app.GetCapturedPointer() == this) {
             if (this.dragMode == 1) {
+                int pdx = e.x - this.dragStartX;
+                int pdy = e.y - this.dragStartY;
+                if (pdx * pdx + pdy * pdy > 16) {
+                    this.lastEmptyClickMs = 0;
+                }
                 double z = this.renderState.zoom > 0.05 ? this.renderState.zoom : 1.0;
-                this.renderState.panX = this.panStartX + (double)(e.x - this.dragStartX) / z;
-                this.renderState.panY = this.panStartY + (double)(e.y - this.dragStartY) / z;
+                this.renderState.panX = this.panStartX + (double)pdx / z;
+                this.renderState.panY = this.panStartY + (double)pdy / z;
                 this.ViewportChanged.Raise(this);
                 this.RequestRedraw();
                 e.Handle();

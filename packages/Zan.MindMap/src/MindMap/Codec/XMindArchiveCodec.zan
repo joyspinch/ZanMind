@@ -213,11 +213,22 @@ public class XMindArchiveCodec {
         if (wb.resources == null || wb.resourceOrder == null || wb.resources.Count != wb.resourceOrder.Count) {
             throw new IOException("Inconsistent archive resource index");
         }
+        if (wb.resourceOrder.Count + 3 > XMindArchiveCodec.MaxEntries) {
+            throw new IOException("Archive exceeds maximum entry count limit");
+        }
         List<ZipEntry> entries = new List<ZipEntry>();
+        long totalBytes = 0;
 
-        XMindArchiveCodec.AddEntry(entries, "content.json", Encoding.GetBytes(XMindZenCodec.SerializeContentJson(wb)));
-        XMindArchiveCodec.AddEntry(entries, "metadata.json", Encoding.GetBytes(XMindZenCodec.BuildMetadataJson(wb)));
-        XMindArchiveCodec.AddEntry(entries, "manifest.json", Encoding.GetBytes(XMindZenCodec.BuildManifestJson(wb)));
+        byte[] contentBytes = Encoding.GetBytes(XMindZenCodec.SerializeContentJson(wb));
+        byte[] metaBytes = Encoding.GetBytes(XMindZenCodec.BuildMetadataJson(wb));
+        byte[] manifestBytes = Encoding.GetBytes(XMindZenCodec.BuildManifestJson(wb));
+        XMindArchiveCodec.AddEntry(entries, "content.json", contentBytes);
+        XMindArchiveCodec.AddEntry(entries, "metadata.json", metaBytes);
+        XMindArchiveCodec.AddEntry(entries, "manifest.json", manifestBytes);
+        totalBytes = (long)contentBytes.Length + (long)metaBytes.Length + (long)manifestBytes.Length;
+        if (totalBytes > XMindArchiveCodec.MaxTotalExtractedBytes) {
+            throw new IOException("Archive total size exceeds 256 MB safety limit");
+        }
 
         Dict<string, bool> seen = new Dict<string, bool>();
         for (int i = 0; i < wb.resourceOrder.Count; i = i + 1) {
@@ -231,6 +242,12 @@ public class XMindArchiveCodec {
             byte[]? data = wb.GetResource(key);
             if (key == "manifest.json" && data != null) { continue; }
             XMindArchiveCodec.AddEntry(entries, key, data);
+            if (data != null) {
+                totalBytes = totalBytes + (long)data.Length;
+                if (totalBytes > XMindArchiveCodec.MaxTotalExtractedBytes) {
+                    throw new IOException("Archive total size exceeds 256 MB safety limit");
+                }
+            }
         }
 
         return Zip.Create(entries, 6);
@@ -277,7 +294,14 @@ public class XMindArchiveCodec {
 
     // Only for fresh, unique draft and snapshot names. Never create a save lock or replace a file.
     public static void SaveNewFile(MindWorkbook wb, string path) {
+        if (wb == null) {
+            throw new ArgumentException("Workbook cannot be null");
+        }
+        if (path == null || path.Length == 0) {
+            throw new ArgumentException("File path cannot be empty");
+        }
         string destination = Path.GetFullPath(path);
+        MindFile.CheckDestination(destination);
         if (File.Exists(destination) || Directory.Exists(destination)) {
             throw new IOException("目标已存在，无法创建新文件");
         }

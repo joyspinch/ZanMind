@@ -85,7 +85,8 @@ partial class ZanMindApp {
         submit.InlineStyle("width:100%;min-width:0");
         submit.Disabled.Set(viewer);
         submit.Click.Add(() => {
-            MindSharedEditResult result = session.RenameTopic(access, snapshot.revision, topicId, draft.GetText().Trim());
+            string rawDraft = draft.GetText();
+            MindSharedEditResult result = session.RenameTopic(access, snapshot.revision, topicId, rawDraft != null ? rawDraft.Trim() : "");
             if (result == MindSharedEditResult.Applied) {
                 snapshot = session.Read();
                 state.SetText(DemoSnapshotText(snapshot, topicId));
@@ -103,7 +104,7 @@ partial class ZanMindApp {
     }
 
     static string DemoSnapshotText(MindSharedSnapshot snapshot, string topicId) {
-        MindTopic? topic = snapshot.sheet.FindTopic(topicId);
-        return DemoRevisionLabel() + " " + Convert.ToString(snapshot.revision) + "\n" + (topic != null ? topic.title : MissingTopicLabel());
+        MindTopic? topic = (snapshot != null && snapshot.sheet != null) ? snapshot.sheet.FindTopic(topicId) : null;
+        return DemoRevisionLabel() + " " + Convert.ToString(snapshot != null ? snapshot.revision : 0) + "\n" + (topic != null ? topic.title : MissingTopicLabel());
     }
 }

@@ -2051,6 +2051,26 @@ public class MindMapTests {
             && !MindMapTests.RequireTopic(r32Wb.ActiveSheet().FindTopic(r32A.id), "r32A").style.strikeThrough
             && !MindMapTests.RequireTopic(r32Wb.ActiveSheet().FindTopic(r32B.id), "r32B").style.strikeThrough,
             "BatchUpdateTopics strikeMode=2 clears strikethrough on all selected topics");
+
+        // Round 34: SaveNewFile null/empty validation, SaveToBytes entry-count cap, MindTopic null guards
+        bool saveNewNullWb = false;
+        try { XMindArchiveCodec.SaveNewFile(null, "build/test_artifacts/unused.xmind"); } catch (ArgumentException) { saveNewNullWb = true; }
+        bool saveNewEmptyPath = false;
+        try { XMindArchiveCodec.SaveNewFile(r32Wb, ""); } catch (ArgumentException) { saveNewEmptyPath = true; }
+        MindMapTests.Assert(saveNewNullWb && saveNewEmptyPath,
+            "SaveNewFile rejects null workbook and empty path");
+        MindWorkbook manyResWb = MindWorkbook.CreateBlank("ManyRes");
+        byte[] oneByte = new byte[] { 1 };
+        for (int i = 0; i < 4096; i = i + 1) {
+            manyResWb.PutResource("r/" + Convert.ToString(i) + ".bin", oneByte);
+        }
+        bool saveCountRejected = false;
+        try { XMindArchiveCodec.SaveToBytes(manyResWb); } catch (IOException) { saveCountRejected = true; }
+        MindMapTests.Assert(saveCountRejected,
+            "SaveToBytes rejects archives exceeding 4096 entries symmetrically with LoadFromBytes");
+        MindTopic nullSafeTopic = new MindTopic(null, null);
+        MindMapTests.Assert(nullSafeTopic.id == "" && nullSafeTopic.title == "" && nullSafeTopic.IndexOfChild(null) == -1,
+            "MindTopic constructor and IndexOfChild guard null inputs");
     }
 
     private static int RunTests() {
