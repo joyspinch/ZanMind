@@ -17,6 +17,7 @@ partial class ZanMindApp {
         App app = ui.GetApp();
         MindSheet sheet = canvas.ActiveSheet();
         if (app == null || sheet == null) { return; }
+        int docAtStart = docGen;
 
         MindFilterCriteria? cur = canvas.ActiveSpotlightCriteria();
         MindFilterCriteria draft = new MindFilterCriteria();
@@ -108,6 +109,7 @@ partial class ZanMindApp {
 
         Action rebuild = null;
         rebuild = () => {
+            if (docGen != docAtStart) { dialog.Hide(); return; }
             draft.query = queryIn.GetText().Trim();
             syncChipStyles();
             for (int i = 0; i < resultBtns.Count; i = i + 1) { resultBtns[i].Click.Clear(); }
@@ -134,8 +136,9 @@ partial class ZanMindApp {
                 jumpBtn.ClassName = "secondary small";
                 jumpBtn.InlineStyle("flex:1;min-width:0");
                 jumpBtn.Click.Add(() => {
-                    canvas.SelectTopic(tid, true);
                     dialog.Hide();
+                    if (docGen != docAtStart) { return; }
+                    canvas.SelectTopic(tid, true);
                 });
 
                 Button toggleBtn = new Button(pct >= 100 ? "↺" : "✓");
@@ -144,6 +147,7 @@ partial class ZanMindApp {
                 toggleBtn.Tip = MindI18n.T(pct >= 100 ? "flt.reopen" : "flt.complete");
                 toggleBtn.ClassName = pct >= 100 ? "secondary small" : "primary small";
                 toggleBtn.Click.Add(() => {
+                    if (docGen != docAtStart) { dialog.Hide(); return; }
                     canvas.SetTopicTaskStatus(tid, pct >= 100 ? 1 : 3);
                     rebuild();
                 });
@@ -180,20 +184,22 @@ partial class ZanMindApp {
         clearBtn.ControlId = "FilterClear";
         clearBtn.ClassName = "secondary small";
         clearBtn.Click.Add(() => {
+            dialog.Hide();
+            if (docGen != docAtStart) { return; }
             canvas.ClearSpotlightFilter();
             RefreshStatusBar();
-            dialog.Hide();
         });
 
         Button applyBtn = new Button(MindI18n.T("flt.apply_spotlight"));
         applyBtn.ControlId = "FilterApply";
         applyBtn.ClassName = "primary small";
         applyBtn.Click.Add(() => {
+            dialog.Hide();
+            if (docGen != docAtStart) { return; }
             draft.query = queryIn.GetText().Trim();
             if (draft.IsActive()) { canvas.SetSpotlightFilter(draft); }
             else { canvas.ClearSpotlightFilter(); }
             RefreshStatusBar();
-            dialog.Hide();
         });
 
         dialog.Actions(new List<Control> { clearBtn, applyBtn });
@@ -208,6 +214,7 @@ partial class ZanMindApp {
                 pages.Unbind();
                 for (int i = 0; i < resultBtns.Count; i = i + 1) { resultBtns[i].Click.Clear(); }
                 resultBtns.Clear();
+                allLabels.Clear();
                 resultList.RemoveAll();
                 syncChipStyles = null;
                 rebuild = null;
@@ -230,6 +237,7 @@ partial class ZanMindApp {
         if (ui == null || canvas == null || canvas.IsEditing() || documentPrompt != null) { return; }
         App app = ui.GetApp();
         if (app == null) { return; }
+        int docAtStart = docGen;
 
         bool tasksOnly = false;
         List<Button> cardBtns = new List<Button>();
@@ -278,6 +286,7 @@ partial class ZanMindApp {
 
         Action rebuildBoard = null;
         rebuildBoard = () => {
+            if (docGen != docAtStart) { dialog.Hide(); return; }
             for (int i = 0; i < cardBtns.Count; i = i + 1) { cardBtns[i].Click.Clear(); }
             cardBtns.Clear();
 
@@ -304,10 +313,10 @@ partial class ZanMindApp {
                 + " / " + Convert.ToString(totalTasks);
             statsLbl.Text.Set(statsTxt);
 
-            AddKanbanColumn(columns[0], headers[0], pages[0], cardBtns, dialog, MindI18n.T("kanban.col_backlog"), colBacklog, 0, rebuildBoard);
-            AddKanbanColumn(columns[1], headers[1], pages[1], cardBtns, dialog, MindI18n.T("kanban.col_todo"), colTodo, 1, rebuildBoard);
-            AddKanbanColumn(columns[2], headers[2], pages[2], cardBtns, dialog, MindI18n.T("kanban.col_doing"), colDoing, 2, rebuildBoard);
-            AddKanbanColumn(columns[3], headers[3], pages[3], cardBtns, dialog, MindI18n.T("kanban.col_done"), colDone, 3, rebuildBoard);
+            AddKanbanColumn(columns[0], headers[0], pages[0], cardBtns, dialog, docAtStart, MindI18n.T("kanban.col_backlog"), colBacklog, 0, rebuildBoard);
+            AddKanbanColumn(columns[1], headers[1], pages[1], cardBtns, dialog, docAtStart, MindI18n.T("kanban.col_todo"), colTodo, 1, rebuildBoard);
+            AddKanbanColumn(columns[2], headers[2], pages[2], cardBtns, dialog, docAtStart, MindI18n.T("kanban.col_doing"), colDoing, 2, rebuildBoard);
+            AddKanbanColumn(columns[3], headers[3], pages[3], cardBtns, dialog, docAtStart, MindI18n.T("kanban.col_done"), colDone, 3, rebuildBoard);
             app.RequestRedraw();
         };
 
@@ -348,6 +357,7 @@ partial class ZanMindApp {
         MindPages page,
         List<Button> cardBtns,
         Modal dialog,
+        int docAtStart,
         string colTitle,
         List<MindTaskItem> items,
         int statusCode,
@@ -379,6 +389,7 @@ partial class ZanMindApp {
                 leftBtn.ClassName = "secondary tiny";
                 int prevSt = statusCode - 1;
                 leftBtn.Click.Add(() => {
+                    if (docGen != docAtStart) { dialog.Hide(); return; }
                     canvas.SetTopicTaskStatus(tid, prevSt);
                     rebuildBoard();
                 });
@@ -391,6 +402,7 @@ partial class ZanMindApp {
                 rightBtn.ClassName = "primary tiny";
                 int nextSt = statusCode + 1;
                 rightBtn.Click.Add(() => {
+                    if (docGen != docAtStart) { dialog.Hide(); return; }
                     canvas.SetTopicTaskStatus(tid, nextSt);
                     rebuildBoard();
                 });
@@ -402,8 +414,9 @@ partial class ZanMindApp {
             goBtn.ControlId = key + "Locate";
             goBtn.ClassName = "text tiny";
             goBtn.Click.Add(() => {
-                canvas.SelectTopic(tid, true);
                 dialog.Hide();
+                if (docGen != docAtStart) { return; }
+                canvas.SelectTopic(tid, true);
             });
             cardBtns.Add(goBtn);
             actRow.Add(goBtn);
@@ -509,6 +522,9 @@ partial class ZanMindApp {
                 cancelBtn.Click.Clear();
                 for (int i = 0; i < rowBtns.Count; i = i + 1) { rowBtns[i].Click.Clear(); }
                 rowBtns.Clear();
+                allTargets.Clear();
+                lowerSheets.Clear();
+                lowerTopics.Clear();
                 listBox.RemoveAll();
                 rebuild = null;
                 dialog.Close.Clear();

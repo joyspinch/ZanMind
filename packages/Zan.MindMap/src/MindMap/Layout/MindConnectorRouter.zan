@@ -425,13 +425,17 @@ internal class MindConnectorRouter {
         for (int i = 1; i < result.nodes.Count; i = i + 1) {
             MindLayoutNode n = result.nodes[i];
             if (n.isDetached || n.isCallout) { return true; }
-            if (n.hasChildren && result.topicMap[n.topicId].structure != MindStructure.Inherit) { return true; }
+            if (n.hasChildren) {
+                MindTopic? t = result.FindTopic(n.topicId);
+                if (t != null && t.structure != MindStructure.Inherit) { return true; }
+            }
         }
         return false;
     }
 
     // 自由主题也可能挡住鱼骨。主骨改道后，子刺仍须落在实际绘制的主骨上。
     private static void AttachRib(MindLayoutEdge bone, MindLayoutEdge rib) {
+        if (rib.sampleX.Count == 0 || bone.sampleX.Count != bone.sampleY.Count) { return; }
         for (int i = bone.sampleY.Count - 1; i > 0; i = i - 1) {
             double dy = bone.sampleY[i] - bone.sampleY[i - 1];
             if (Math.Abs(dy) < 0.0001) { continue; }

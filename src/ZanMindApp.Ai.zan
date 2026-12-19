@@ -35,7 +35,7 @@ internal class MindAiRequest {
     public static string Endpoint(string value) {
         string url = value != null ? value.Trim() : "";
         if (url == "") { url = MindAiRequest.Env("ZANMIND_AI_BASE_URL"); }
-        if (url.Length > 512) { return ""; }
+        if (url.Length > 512 || MindAiRequest.HasControlChars(url)) { return ""; }
         while (url.EndsWith("/")) { url = url.Substring(0, url.Length - 1); }
         AiEndpoint ep = AiEndpoint.Parse(url);
         if (ep == null || (!ep.Tls() && !ep.Local()) || url.EndsWith("/chat/completions") || url.EndsWith("/messages")) { return ""; }
@@ -59,6 +59,8 @@ internal class MindAiRequest {
 
     public static AiConfig? Config(string url, string model, string key) {
         string endpoint = MindAiRequest.Endpoint(url);
+        model = model != null ? model.Trim() : "";
+        key = key != null ? key.Trim() : "";
         if (model == "") { model = MindAiRequest.Env("ZANMIND_AI_MODEL"); }
         if (endpoint == "" || model == "" || model.Length > 200 || MindAiRequest.HasControlChars(model)) { return null; }
         // A key supplied by the environment only belongs to its own endpoint.
@@ -268,7 +270,7 @@ partial class ZanMindApp {
                 input.Focus();
                 return;
             }
-            if (!AiTargetCurrent(sheet, parentId, documentAtStart, editAtStart)) { status.Text.Set(MindI18n.T("ai.stale")); return; }
+            if (!AiTargetCurrent(sheet, parentId, documentAtStart, editAtStart)) { status.Text.Set(MindI18n.T("ai.stale")); app.RequestRedraw(); return; }
             string system = MindAiDraft.SystemPrompt(mode, language.SelectedLabel());
             body.Disabled.Set(true);
             settings.Disabled.Set(true);
@@ -283,7 +285,7 @@ partial class ZanMindApp {
                 send.Disabled.Set(false);
                 send.SetText(MindI18n.T("dlg.ai_send"));
                 if (error != "") { status.Text.Set(MindI18n.T(error)); app.RequestRedraw(); return; }
-                if (!AiTargetCurrent(sheet, parentId, documentAtStart, editAtStart)) { status.Text.Set(MindI18n.T("ai.stale")); return; }
+                if (!AiTargetCurrent(sheet, parentId, documentAtStart, editAtStart)) { status.Text.Set(MindI18n.T("ai.stale")); app.RequestRedraw(); return; }
                 dialog.Hide();
                 ShowAiBranchPreview(app, sheet, parentId, documentAtStart, editAtStart, mode, MindAiDraft.Clean(raw));
             });
@@ -387,6 +389,8 @@ partial class ZanMindApp {
                 pages.Unbind();
                 all.Click.Clear(); none.Click.Clear();
                 for (int i = 0; i < rows.Count; i = i + 1) { rows[i].Change.Clear(); }
+                rows.Clear();
+                sizes.Clear();
             });
         });
     }
@@ -419,11 +423,11 @@ partial class ZanMindApp {
         cancel.Click.Add(() => { dialog.Hide(); });
         Action<int> commit = (int destination) => {
             if (!dialog.IsOpen() || !AiTargetCurrent(sheet, parentId, documentAtStart, editAtStart)) {
-                status.Text.Set(MindI18n.T("ai.stale")); return;
+                status.Text.Set(MindI18n.T("ai.stale")); app.RequestRedraw(); return;
             }
             string edited = preview.GetText().Trim();
             if (edited.Length == 0 || edited.Length > MindAiDraft.OutputLimit) {
-                status.Text.Set(MindI18n.T("ai.invalid")); preview.Focus(); return;
+                status.Text.Set(MindI18n.T("ai.invalid")); app.RequestRedraw(); preview.Focus(); return;
             }
             MindSheet? draft = null;
             if (destination != 2) {
@@ -445,7 +449,7 @@ partial class ZanMindApp {
             if (destination == 2) { applied = canvas.AppendTopicNote(parentId, edited); }
             else if (destination == 1 && draft != null) { applied = canvas.InsertSheet(draft, MindI18n.T("dlg.ai_new_sheet")); }
             else if (draft != null) { applied = canvas.InsertBranch(parentId, draft.rootTopic); }
-            if (!applied) { status.Text.Set(MindI18n.T("ai.stale")); return; }
+            if (!applied) { status.Text.Set(MindI18n.T("ai.stale")); app.RequestRedraw(); return; }
             dialog.Hide();
         };
         Button note = new Button(MindI18n.T("ai.note"));
