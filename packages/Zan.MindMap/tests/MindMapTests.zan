@@ -1818,6 +1818,19 @@ public class MindMapTests {
             "CSV neutralizes non-numeric leading - formula injection");
         MindMapTests.Assert(csv.IndexOf(",-42.5,", 0) >= 0 && csv.IndexOf("'-42.5", 0) < 0,
             "CSV preserves pure negative numeric values without prefix");
+
+        string craftedMm = "<map version=\"1.0.1\"><node ID=\"dup\" TEXT=\"Root\" BACKGROUND_COLOR=\"#2563EB\" COLOR=\"red;expression(1)\">"
+            + "<node ID=\"dup\" TEXT=\"Child A\"/><node ID=\"dup\" TEXT=\"Child B\"/></node></map>";
+        MindSheet mmSheet = MindFreeMindCodec.Import(craftedMm, "Crafted");
+        MindMapTests.Assert(mmSheet.rootTopic.id == "dup"
+            && mmSheet.rootTopic.children.Count == 2
+            && mmSheet.rootTopic.children[0].id != "dup"
+            && mmSheet.rootTopic.children[1].id != "dup"
+            && mmSheet.rootTopic.children[0].id != mmSheet.rootTopic.children[1].id,
+            "FreeMind import deduplicates colliding node IDs");
+        MindMapTests.Assert(mmSheet.rootTopic.style.fillColor == "#2563EB"
+            && mmSheet.rootTopic.style.textColor == "",
+            "FreeMind import accepts valid hex color and rejects injected color");
     }
 
     private static int RunTests() {

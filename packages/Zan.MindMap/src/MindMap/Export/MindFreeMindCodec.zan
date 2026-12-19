@@ -123,7 +123,8 @@ public class MindFreeMindCodec {
 
         XmlNode rootNodeEl = root.MatchesName("node") ? root : root.Element("node");
         if (rootNodeEl != null) {
-            sheet.rootTopic = MindFreeMindCodec.ParseNode(rootNodeEl, 0);
+            HashSet<string> usedIds = new HashSet<string>();
+            sheet.rootTopic = MindFreeMindCodec.ParseNode(rootNodeEl, 0, usedIds);
             if (sheet.rootTopic.title != null && sheet.rootTopic.title.Length > 0) {
                 sheet.title = sheet.rootTopic.title;
             }
@@ -131,9 +132,12 @@ public class MindFreeMindCodec {
         return sheet;
     }
 
-    private static MindTopic ParseNode(XmlNode el, int depth) {
-        string id = el.AttrOr("ID", "");
-        if (id.Length == 0) { id = MindIdGen.Next(); }
+    private static MindTopic ParseNode(XmlNode el, int depth, HashSet<string> usedIds) {
+        string id = el.AttrOr("ID", "").Trim();
+        if (id.Length == 0 || !usedIds.Add(id)) {
+            id = MindIdGen.Next();
+            usedIds.Add(id);
+        }
         string text = el.AttrOr("TEXT", "");
         MindTopic topic = new MindTopic(id, text);
 
@@ -146,10 +150,10 @@ public class MindFreeMindCodec {
         }
         topic.href = el.AttrOr("LINK", "");
 
-        string bg = el.AttrOr("BACKGROUND_COLOR", "");
-        string fg = el.AttrOr("COLOR", "");
-        if (bg.Length > 0) { topic.style.fillColor = bg; }
-        if (fg.Length > 0) { topic.style.textColor = fg; }
+        string bg = el.AttrOr("BACKGROUND_COLOR", "").Trim();
+        string fg = el.AttrOr("COLOR", "").Trim();
+        if (MindFreeMindCodec.IsValidHexColor(bg)) { topic.style.fillColor = bg; }
+        if (MindFreeMindCodec.IsValidHexColor(fg)) { topic.style.textColor = fg; }
 
         XmlNode fontEl = el.Element("font");
         if (fontEl != null) {
@@ -185,10 +189,22 @@ public class MindFreeMindCodec {
         if (depth < MindFreeMindCodec.MaxDepth) {
             List<XmlNode> kids = el.Elements("node");
             for (int i = 0; i < kids.Count; i = i + 1) {
-                topic.children.Add(MindFreeMindCodec.ParseNode(kids[i], depth + 1));
+                topic.children.Add(MindFreeMindCodec.ParseNode(kids[i], depth + 1, usedIds));
             }
         }
         return topic;
+    }
+
+    private static bool IsValidHexColor(string s) {
+        if (s == null) { return false; }
+        if (s.Length != 4 && s.Length != 7 && s.Length != 9) { return false; }
+        if (s[0] != '#') { return false; }
+        for (int i = 1; i < s.Length; i = i + 1) {
+            char c = s[i];
+            bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+            if (!ok) { return false; }
+        }
+        return true;
     }
 
     private static string MapMarkerToFreeMindIcon(string marker) {
@@ -226,12 +242,18 @@ public class MindFreeMindCodec {
 
     private static string EscapeAttr(string s) {
         if (s == null || s.Length == 0) { return ""; }
-        return s.Replace("&", "&amp;").Replace("\"", "&quot;").Replace("<", "&lt;").Replace(">", "&gt;")
-            .Replace("\r\n", "&#10;").Replace("\n", "&#10;");
+        string escaped = Encoding.XmlEscape(s, true, true);
+        if (escaped.IndexOf("\r", 0) >= 0) {
+            escaped = escaped.Replace("\r\n", "\n").Replace("\r", "&#13;");
+        }
+        if (escaped.IndexOf("\n", 0) >= 0) {
+            escaped = escaped.Replace("\n", "&#10;");
+        }
+        return escaped;
     }
 
     private static string EscapeText(string s) {
         if (s == null || s.Length == 0) { return ""; }
-        return s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
+        return Encoding.XmlEscape(s, false, true);
     }
 }
