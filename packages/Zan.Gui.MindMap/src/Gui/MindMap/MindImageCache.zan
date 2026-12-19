@@ -12,21 +12,91 @@ internal class MindCachedImage {
     public int width;
     public int height;
     public int byteLen;
+    public long decodedBytes;
+    public long lastUsedTick;
 
-    public MindCachedImage(uint[] pixels, int width, int height, int byteLen) {
+    public MindCachedImage(uint[] pixels, int width, int height, int byteLen, long decodedBytes, long tick) {
         this.pixels = pixels;
         this.width = width;
         this.height = height;
         this.byteLen = byteLen;
+        this.decodedBytes = decodedBytes;
+        this.lastUsedTick = tick;
     }
 }
 
-// 节点内嵌图片解码缓存与抗锯齿圆角渲染器（基于 Zan.Drawing 纯 Zan 解码器 + Paint2D.Image）
+// 节点内嵌图片解码缓存与抗锯齿圆角渲染器（内容指纹寻址 + 字节预算 LRU 淘汰）
 public class MindImageCache {
+    public const int MaxEntries = 128;
+    public const long MaxDecodedBytes = 128L * 1024L * 1024L;
+
     private static Dict<string, MindCachedImage> s_cache = new Dict<string, MindCachedImage>();
+    private static List<string> s_keys = new List<string>();
+    private static long s_totalBytes = 0L;
+    private static long s_tick = 0L;
 
     public static void Clear() {
         MindImageCache.s_cache = new Dict<string, MindCachedImage>();
+        MindImageCache.s_keys = new List<string>();
+        MindImageCache.s_totalBytes = 0L;
+    }
+
+    public static int CachedCount() {
+        return MindImageCache.s_cache.Count;
+    }
+
+    public static long CachedBytes() {
+        return MindImageCache.s_totalBytes;
+    }
+
+    // 计算无溢出 2×47-bit 内容指纹（≤4KB 全量扫描，大文件头/中/尾+均匀步进采样，兼顾防碰撞与每帧 O(1) 延迟）
+    public static string ContentCacheKey(string key, byte[] raw) {
+        int len = raw != null ? raw.Length : 0;
+        long h1 = 14695981039346L;
+        long h2 = 2166136261001L;
+        long mask = 0x00007FFFFFFFFFFFL;
+
+        if (raw != null && len > 0) {
+            if (len <= 4096) {
+                for (int i = 0; i < len; i = i + 1) {
+                    long b = (long)(raw[i] & 255);
+                    h1 = ((h1 * 131L) + b + 1L) & mask;
+                    h2 = ((h2 * 257L) ^ (b + 17L)) & mask;
+                }
+            } else {
+                // 头 1024B
+                for (int i = 0; i < 1024; i = i + 1) {
+                    long b = (long)(raw[i] & 255);
+                    h1 = ((h1 * 131L) + b + 1L) & mask;
+                    h2 = ((h2 * 257L) ^ (b + 17L)) & mask;
+                }
+                // 中 1024B
+                int midStart = (len / 2) - 512;
+                for (int i = 0; i < 1024; i = i + 1) {
+                    long b = (long)(raw[midStart + i] & 255);
+                    h1 = ((h1 * 131L) + b + 1L) & mask;
+                    h2 = ((h2 * 257L) ^ (b + 17L)) & mask;
+                }
+                // 尾 1024B
+                int tailStart = len - 1024;
+                for (int i = 0; i < 1024; i = i + 1) {
+                    long b = (long)(raw[tailStart + i] & 255);
+                    h1 = ((h1 * 131L) + b + 1L) & mask;
+                    h2 = ((h2 * 257L) ^ (b + 17L)) & mask;
+                }
+                // 全文 1024 点均匀采样
+                int stride = len / 1024;
+                if (stride < 1) { stride = 1; }
+                for (int i = 0; i < 1024; i = i + 1) {
+                    int idx = i * stride;
+                    if (idx >= len) { break; }
+                    long b = (long)(raw[idx] & 255);
+                    h1 = ((h1 * 131L) + b + 1L) & mask;
+                    h2 = ((h2 * 257L) ^ (b + 17L)) & mask;
+                }
+            }
+        }
+        return key + "#" + Convert.ToString(len) + ":" + Convert.ToString(h1) + ":" + Convert.ToString(h2);
     }
 
     public static bool ProbeImageSize(byte[] data, out int outW, out int outH) {
@@ -44,6 +114,41 @@ public class MindImageCache {
         return false;
     }
 
+    public static bool Warmup(MindWorkbook? wb, string src) {
+        MindCachedImage? img = MindImageCache.Resolve(wb, src);
+        return img != null && img.pixels != null && img.width > 0 && img.height > 0;
+    }
+
+    private static void EvictForBudget(long incomingBytes) {
+        while ((MindImageCache.s_cache.Count >= MindImageCache.MaxEntries
+                || (MindImageCache.s_totalBytes + incomingBytes) > MindImageCache.MaxDecodedBytes)
+            && MindImageCache.s_keys.Count > 0) {
+            int victimIdx = -1;
+            long oldestTick = 9223372036854775807L;
+            for (int i = 0; i < MindImageCache.s_keys.Count; i = i + 1) {
+                string k = MindImageCache.s_keys[i];
+                MindCachedImage item;
+                if (!MindImageCache.s_cache.TryGetValue(k, out item) || item == null) {
+                    victimIdx = i;
+                    break;
+                }
+                if (item.lastUsedTick < oldestTick) {
+                    oldestTick = item.lastUsedTick;
+                    victimIdx = i;
+                }
+            }
+            if (victimIdx < 0) { break; }
+            string victimKey = MindImageCache.s_keys[victimIdx];
+            MindImageCache.s_keys.RemoveAt(victimIdx);
+            MindCachedImage removed;
+            if (MindImageCache.s_cache.TryGetValue(victimKey, out removed) && removed != null) {
+                MindImageCache.s_totalBytes = MindImageCache.s_totalBytes - removed.decodedBytes;
+                if (MindImageCache.s_totalBytes < 0L) { MindImageCache.s_totalBytes = 0L; }
+            }
+            MindImageCache.s_cache.Remove(victimKey);
+        }
+    }
+
     private static MindCachedImage? Resolve(MindWorkbook? wb, string src) {
         if (wb == null || src == null || src.Length == 0) { return null; }
         string key = src;
@@ -51,8 +156,11 @@ public class MindImageCache {
         byte[]? raw = wb.GetResource(key);
         if (raw == null || raw.Length == 0) { return null; }
 
+        string cacheKey = MindImageCache.ContentCacheKey(key, raw);
         MindCachedImage cached;
-        if (MindImageCache.s_cache.TryGetValue(key, out cached) && cached != null && cached.byteLen == raw.Length) {
+        if (MindImageCache.s_cache.TryGetValue(cacheKey, out cached) && cached != null && cached.byteLen == raw.Length) {
+            MindImageCache.s_tick = MindImageCache.s_tick + 1L;
+            cached.lastUsedTick = MindImageCache.s_tick;
             return cached;
         }
 
@@ -61,12 +169,17 @@ public class MindImageCache {
             if (decoded == null || !decoded.IsValid()) { return null; }
             uint[] argb = decoded.ToArgb32();
             if (argb == null || argb.Length == 0) { return null; }
-            MindCachedImage entry = new MindCachedImage(argb, decoded.Width, decoded.Height, raw.Length);
-            // 简单容量保护：超过 64 张图片时重置缓存避免内存无限增长
-            if (MindImageCache.s_cache.Count >= 64) {
-                MindImageCache.s_cache = new Dict<string, MindCachedImage>();
+            long decodedBytes = (long)decoded.Width * (long)decoded.Height * 4L;
+            MindImageCache.s_tick = MindImageCache.s_tick + 1L;
+            MindCachedImage entry = new MindCachedImage(argb, decoded.Width, decoded.Height, raw.Length, decodedBytes, MindImageCache.s_tick);
+
+            // 单张超预算大图直接渲染不入缓存，避免清空其余热图
+            if (decodedBytes <= MindImageCache.MaxDecodedBytes) {
+                MindImageCache.EvictForBudget(decodedBytes);
+                MindImageCache.s_cache[cacheKey] = entry;
+                MindImageCache.s_keys.Add(cacheKey);
+                MindImageCache.s_totalBytes = MindImageCache.s_totalBytes + decodedBytes;
             }
-            MindImageCache.s_cache[key] = entry;
             return entry;
         } catch (Exception) {
             return null;
