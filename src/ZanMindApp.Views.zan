@@ -63,11 +63,14 @@ partial class ZanMindApp {
         labels.ControlId = "FilterLabel";
         labels.InlineStyle("width:100%;min-width:0");
         labels.AddOption(MindI18n.T("flt.any_label"));
-        if (draft.label != "" && !allLabels.Contains(draft.label)) { allLabels.Add(draft.label); }
+        string curLabel = draft.label != null ? draft.label : "";
+        draft.label = curLabel;
+        if (curLabel != "" && !allLabels.Contains(curLabel)) { allLabels.Add(curLabel); }
         int selected = 0;
         for (int i = 0; i < allLabels.Count; i = i + 1) {
-            labels.AddOption(allLabels[i].Replace("\n", " ").Replace("\r", " "));
-            if (allLabels[i] == draft.label) { selected = i + 1; }
+            string lblText = allLabels[i] != null ? allLabels[i] : "";
+            labels.AddOption(lblText.Replace("\n", " ").Replace("\r", " "));
+            if (lblText == curLabel) { selected = i + 1; }
         }
         labels.SetIndex(selected);
         labels.Filterable(true);
@@ -441,12 +444,15 @@ partial class ZanMindApp {
 
         string sourceId = sel.id;
         int docAtStart = docGen;
-        List<MindInternalLinkTarget> allTargets = MindAnalytics.ListAllLinkTargets(canvas.Workbook());
+        MindWorkbook wb = canvas.Workbook();
+        if (wb == null) { return; }
+        List<MindInternalLinkTarget> allTargets = MindAnalytics.ListAllLinkTargets(wb);
         List<string> lowerSheets = new List<string>();
         List<string> lowerTopics = new List<string>();
         for (int i = 0; i < allTargets.Count; i = i + 1) {
-            string st = allTargets[i].sheetTitle != null ? allTargets[i].sheetTitle : "";
-            string tt = allTargets[i].topicTitle != null ? allTargets[i].topicTitle : "";
+            MindInternalLinkTarget target = allTargets[i];
+            string st = target != null && target.sheetTitle != null ? target.sheetTitle : "";
+            string tt = target != null && target.topicTitle != null ? target.topicTitle : "";
             lowerSheets.Add(st.ToLower());
             lowerTopics.Add(tt.ToLower());
         }

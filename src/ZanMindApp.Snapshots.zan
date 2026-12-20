@@ -20,7 +20,7 @@ partial class ZanMindApp {
     static string untitledSnapshotKey = "";
 
     static string SnapshotDocumentKey() {
-        if (currentFilePath != "") {
+        if (currentFilePath != null && currentFilePath != "") {
             string path = Path.GetFullPath(currentFilePath);
 #if WINDOWS
             path = path.ToLower();
@@ -29,7 +29,8 @@ partial class ZanMindApp {
         }
         // An untitled book can change its root title and active sheet.
         if (snapshotGeneration != docGen) {
-            untitledSnapshotKey = "draft-" + Guid.New();
+            string gid = Guid.New();
+            untitledSnapshotKey = "draft-" + (gid != null && gid.Length > 0 ? gid : Convert.ToString(DateTime.GetCurrentUnixMilliseconds()));
             snapshotGeneration = docGen;
         }
         return untitledSnapshotKey;
@@ -78,7 +79,7 @@ partial class ZanMindApp {
     }
 
     static bool IsSnapshotDigest(string value) {
-        if (value.Length != 64) { return false; }
+        if (value == null || value.Length != 64) { return false; }
         for (int i = 0; i < value.Length; i = i + 1) {
             int c = value[i];
             if ((c < 48 || c > 57) && (c < 97 || c > 102)) { return false; }
@@ -163,6 +164,7 @@ partial class ZanMindApp {
     // Pre-digest history can only be checked against the file shown in the dialog.
     // Never use this fallback for automatic expiration.
     static string SnapshotDigestForDisplay(JsonValue item, string path) {
+        if (item == null || path == null || path == "") { return ""; }
         if (item.Has("archiveSha256")) { return item.Str("archiveSha256", ""); }
         if (File.IsReparsePoint(path)) { return ""; }
         try { return Convert.ToHexString(Sha256.HashFile(path)); }
@@ -230,7 +232,9 @@ partial class ZanMindApp {
             if (index == null) { return false; }
             string dir = SnapshotsDirectory();
             string documentKey = SnapshotDocumentKey();
-            MindWorkbook wb = CloneWorkbookForSave(canvas.Workbook());
+            MindWorkbook srcWb = canvas.Workbook();
+            if (srcWb == null) { return false; }
+            MindWorkbook wb = CloneWorkbookForSave(srcWb);
             byte[] archive = XMindArchiveCodec.SaveToBytes(wb);
             string gid = Guid.New();
             if (gid == "") { return false; }

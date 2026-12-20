@@ -143,6 +143,7 @@ partial class ZanMindApp {
 
     static List<PaletteActionItem> BuildCommandCatalog() {
         List<PaletteActionItem> list = new List<PaletteActionItem>();
+        if (canvas == null) { return list; }
         string view = ViewCategory();
         string edit = EditCategory();
         string structure = MindI18n.T("insp.structure");
