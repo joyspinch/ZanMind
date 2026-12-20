@@ -172,9 +172,11 @@ partial class ZanMindApp {
     }
 
     static bool RemoveIndexedSnapshot(SnapshotIndex index, int position, string digest) {
+        if (index == null || index.records == null || position < 0 || position >= index.records.Count) { return false; }
         JsonValue rec = index.records[position];
+        if (rec == null || digest == null || digest.Length != 64) { return false; }
         string path = Path.Combine(SnapshotsDirectory(), rec.Str("id", "") + ".xmind");
-        if (digest.Length != 64 || IsCurrentDocument(path) || File.IsReparsePoint(path)
+        if (IsCurrentDocument(path) || File.IsReparsePoint(path)
             || !File.Exists(path) || HasDocumentLock(path)) { return false; }
 
         // Commit intent while the original record and file are still intact.
@@ -205,6 +207,7 @@ partial class ZanMindApp {
     }
 
     static bool DeleteLocalSnapshot(JsonValue displayed, string digest) {
+        if (displayed == null || digest == null || digest.Length != 64) { return false; }
         long handle = 0;
         try {
             handle = LockSnapshotIndex();

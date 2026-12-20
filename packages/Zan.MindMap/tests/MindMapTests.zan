@@ -2229,6 +2229,21 @@ public class MindMapTests {
             && MindI18n.TFmt(null, null) == ""
             && MindI18n.TFmt2(null, null, null) == "",
             "MindI18n guards null keys and format arguments");
+
+        // Round 59: MindTopic traversal methods with null collections
+        MindTopic r59NullTopic = new MindTopic("r59", "R59");
+        r59NullTopic.children = null;
+        r59NullTopic.detachedChildren = null;
+        r59NullTopic.summaryTopics = null;
+        r59NullTopic.additionalCallouts = null;
+        int r59Visited = 0;
+        r59NullTopic.VisitTopics((MindTopic t) => { r59Visited = r59Visited + 1; });
+        MindMapTests.Assert(r59NullTopic.FindById("missing") == null
+            && r59NullTopic.FindParentOf("missing") == null
+            && r59NullTopic.IndexOfChild("missing") == -1
+            && r59NullTopic.CountSubtree() == 1
+            && r59Visited == 1,
+            "MindTopic traversal methods handle null collections safely");
     }
 
     private static int RunTests() {
