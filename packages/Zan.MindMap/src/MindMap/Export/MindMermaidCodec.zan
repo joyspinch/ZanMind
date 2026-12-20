@@ -87,6 +87,7 @@ public class MindMermaidCodec {
 
         for (int i = 0; i < lines.Count; i = i + 1) {
             string raw = lines[i];
+            if (raw == null) { continue; }
             string trimmed = raw.Trim();
             if (trimmed.Length == 0) { continue; }
             if (trimmed.StartsWith("%%") || trimmed.StartsWith("```")) { continue; }
@@ -107,6 +108,7 @@ public class MindMermaidCodec {
             if (!rootSet) {
                 sheet.rootTopic.title = nodeTitle;
                 if (parsedShape != MindNodeShape.Auto) {
+                    if (sheet.rootTopic.style == null) { sheet.rootTopic.style = new MindStyle(); }
                     sheet.rootTopic.style.shape = parsedShape;
                 }
                 stackIndents.Add(indent);
@@ -115,14 +117,16 @@ public class MindMermaidCodec {
                 continue;
             }
 
-            while (stackIndents.Count > 1 && indent <= stackIndents[stackIndents.Count - 1]) {
+            while (stackIndents.Count > 1 && stackTopics.Count > 1 && indent <= stackIndents[stackIndents.Count - 1]) {
                 stackIndents.RemoveAt(stackIndents.Count - 1);
                 stackTopics.RemoveAt(stackTopics.Count - 1);
             }
 
+            if (stackTopics.Count == 0) { continue; }
             MindTopic parent = stackTopics[stackTopics.Count - 1];
             MindTopic child = parent.AddChild(nodeTitle);
             if (parsedShape != MindNodeShape.Auto) {
+                if (child.style == null) { child.style = new MindStyle(); }
                 child.style.shape = parsedShape;
             }
             if (stackTopics.Count < MindMermaidCodec.MaxDepth) {
@@ -203,7 +207,7 @@ public class MindMermaidCodec {
         int pct = MindAnalytics.TopicTaskPercent(topic);
         if (pct >= 0) {
             taskStr = Convert.ToString(pct) + "%";
-        } else {
+        } else if (topic.id != null) {
             MindTaskRollup tr;
             if (taskRollups.TryGetValue(topic.id, out tr) && tr != null) {
                 taskStr = tr.BadgeText() + " (" + Convert.ToString(tr.AveragePercent()) + "%)";
@@ -227,8 +231,10 @@ public class MindMermaidCodec {
 
         string metricStr = "";
         MindMetricRollup mr;
-        if (metricRollups.TryGetValue(topic.id, out mr) && mr != null) {
-            metricStr = mr.BadgeText();
+        if (topic.id != null) {
+            if (metricRollups.TryGetValue(topic.id, out mr) && mr != null) {
+                metricStr = mr.BadgeText();
+            }
         }
 
         sb.Append(MindMermaidCodec.CsvCell(path));

@@ -97,7 +97,7 @@ public class MindMarkdownExporter {
         if (topic == null || noteBuf.Length == 0) { return; }
         string chunk = noteBuf.ToString();
         noteBuf.Clear();
-        topic.note = topic.note.Length > 0 ? (topic.note + "\n" + chunk) : chunk;
+        topic.note = (topic.note != null && topic.note.Length > 0) ? (topic.note + "\n" + chunk) : chunk;
     }
 
     public static MindSheet ImportMarkdown(string mdText, string sheetTitle) {
@@ -124,6 +124,7 @@ public class MindMarkdownExporter {
 
         for (int i = 0; i < lines.Count; i = i + 1) {
             string raw = lines[i];
+            if (raw == null) { continue; }
             string trimmed = raw.Trim();
 
             if (trimmed.StartsWith("```")) {
@@ -161,7 +162,7 @@ public class MindMarkdownExporter {
                 listIndents.Clear();
                 listTopics.Clear();
 
-                if (hLevel == 1 && !rootAssignedFromH1 && sheet.rootTopic.children.Count == 0) {
+                if (hLevel == 1 && !rootAssignedFromH1 && (sheet.rootTopic.children == null || sheet.rootTopic.children.Count == 0)) {
                     sheet.rootTopic.title = hTitle;
                     rootAssignedFromH1 = true;
                     headingLevels.Clear();
@@ -174,7 +175,7 @@ public class MindMarkdownExporter {
                 }
 
                 // 找到最近的浅层标题作为父节点
-                while (headingLevels.Count > 0 && headingLevels[headingLevels.Count - 1] >= hLevel) {
+                while (headingLevels.Count > 0 && headingTopics.Count > 0 && headingLevels[headingLevels.Count - 1] >= hLevel) {
                     headingLevels.RemoveAt(headingLevels.Count - 1);
                     headingTopics.RemoveAt(headingTopics.Count - 1);
                 }
@@ -195,7 +196,7 @@ public class MindMarkdownExporter {
                 MindMarkdownExporter.FlushPendingNote(lastTopic, noteBuf);
                 string titleText = itemTitle.Length == 0 ? MindI18n.T("outline.unnamed") : itemTitle;
 
-                while (listIndents.Count > 0 && listIndents[listIndents.Count - 1] >= indent) {
+                while (listIndents.Count > 0 && listTopics.Count > 0 && listIndents[listIndents.Count - 1] >= indent) {
                     listIndents.RemoveAt(listIndents.Count - 1);
                     listTopics.RemoveAt(listTopics.Count - 1);
                 }

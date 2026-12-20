@@ -35,7 +35,7 @@ public class MindFreeMindCodec {
             if (topic.branchSide == MindBranchSide.Left) { sb.Append(" POSITION=\"left\""); }
             else if (topic.branchSide == MindBranchSide.Right) { sb.Append(" POSITION=\"right\""); }
         }
-        if (topic.folded && topic.children.Count > 0) {
+        if (topic.folded && topic.children != null && topic.children.Count > 0) {
             sb.Append(" FOLDED=\"true\"");
         }
         if (topic.href != null && topic.href.Length > 0) {
@@ -135,6 +135,7 @@ public class MindFreeMindCodec {
     }
 
     private static MindTopic ParseNode(XmlNode el, int depth, HashSet<string> usedIds) {
+        if (el == null) { return new MindTopic(MindIdGen.Next(), ""); }
         string id = el.AttrOr("ID", "").Trim();
         if (id.Length == 0 || !usedIds.Add(id)) {
             id = MindIdGen.Next();
@@ -169,29 +170,38 @@ public class MindFreeMindCodec {
         }
 
         List<XmlNode> icons = el.Elements("icon");
-        for (int i = 0; i < icons.Count; i = i + 1) {
-            string mapped = MindFreeMindCodec.MapFreeMindIconToMarker(icons[i].AttrOr("BUILTIN", ""));
-            if (mapped.Length > 0 && !topic.markers.Contains(mapped)) {
-                topic.markers.Add(mapped);
+        if (icons != null) {
+            for (int i = 0; i < icons.Count; i = i + 1) {
+                if (icons[i] == null) { continue; }
+                string mapped = MindFreeMindCodec.MapFreeMindIconToMarker(icons[i].AttrOr("BUILTIN", ""));
+                if (mapped.Length > 0 && !topic.markers.Contains(mapped)) {
+                    topic.markers.Add(mapped);
+                }
             }
         }
 
         List<XmlNode> richList = el.Elements("richcontent");
-        for (int i = 0; i < richList.Count; i = i + 1) {
-            string rtype = richList[i].AttrOr("TYPE", "").ToUpper();
-            string rtext = richList[i].InnerText().Trim();
-            if (rtext.Length == 0) { continue; }
-            if (rtype == "NOTE") {
-                topic.note = topic.note.Length > 0 ? (topic.note + "\n" + rtext) : rtext;
-            } else if (rtype == "NODE" && topic.title.Length == 0) {
-                topic.title = rtext;
+        if (richList != null) {
+            for (int i = 0; i < richList.Count; i = i + 1) {
+                if (richList[i] == null) { continue; }
+                string rtype = richList[i].AttrOr("TYPE", "").ToUpper();
+                string rtext = richList[i].InnerText().Trim();
+                if (rtext.Length == 0) { continue; }
+                if (rtype == "NOTE") {
+                    topic.note = (topic.note != null && topic.note.Length > 0) ? (topic.note + "\n" + rtext) : rtext;
+                } else if (rtype == "NODE" && (topic.title == null || topic.title.Length == 0)) {
+                    topic.title = rtext;
+                }
             }
         }
 
         if (depth < MindFreeMindCodec.MaxDepth) {
             List<XmlNode> kids = el.Elements("node");
-            for (int i = 0; i < kids.Count; i = i + 1) {
-                topic.children.Add(MindFreeMindCodec.ParseNode(kids[i], depth + 1, usedIds));
+            if (kids != null) {
+                for (int i = 0; i < kids.Count; i = i + 1) {
+                    if (kids[i] == null) { continue; }
+                    topic.children.Add(MindFreeMindCodec.ParseNode(kids[i], depth + 1, usedIds));
+                }
             }
         }
         return topic;
