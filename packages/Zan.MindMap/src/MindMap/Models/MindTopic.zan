@@ -255,31 +255,53 @@ public class MindTopic {
         c.hasCustomPos = this.hasCustomPos;
         c.posX = this.posX;
         c.posY = this.posY;
-        for (int i = 0; i < this.labels.Count; i = i + 1) { c.labels.Add(this.labels[i]); }
-        for (int i = 0; i < this.markers.Count; i = i + 1) { c.markers.Add(this.markers[i]); }
+        if (this.labels != null) {
+            for (int i = 0; i < this.labels.Count; i = i + 1) { c.labels.Add(this.labels[i]); }
+        }
+        if (this.markers != null) {
+            for (int i = 0; i < this.markers.Count; i = i + 1) { c.markers.Add(this.markers[i]); }
+        }
         MindImageRef? picture = this.image;
         if (picture != null) { c.image = picture.Clone(); }
         if (this.style != null) { c.style = this.style.Clone(); }
-        for (int i = 0; i < this.boundaries.Count; i = i + 1) {
-            MindBoundary b = this.boundaries[i].Clone();
-            c.boundaries.Add(b);
+        if (this.boundaries != null) {
+            for (int i = 0; i < this.boundaries.Count; i = i + 1) {
+                if (this.boundaries[i] != null) {
+                    c.boundaries.Add(this.boundaries[i].Clone());
+                }
+            }
         }
-        for (int i = 0; i < this.summaries.Count; i = i + 1) {
-            MindSummary sm = this.summaries[i].Clone();
-            c.summaries.Add(sm);
+        if (this.summaries != null) {
+            for (int i = 0; i < this.summaries.Count; i = i + 1) {
+                if (this.summaries[i] != null) {
+                    c.summaries.Add(this.summaries[i].Clone());
+                }
+            }
         }
         JsonValue? extras = this.rawExtra;
         if (extras != null) { c.rawExtra = extras.Clone(); }
         if (depth >= MindTopic.MaxTreeDepth) { return c; }
         int nextDepth = depth + 1;
-        for (int i = 0; i < this.children.Count; i = i + 1) {
-            c.children.Add(this.children[i].CloneDeepAt(nextDepth));
+        if (this.children != null) {
+            for (int i = 0; i < this.children.Count; i = i + 1) {
+                if (this.children[i] != null) {
+                    c.children.Add(this.children[i].CloneDeepAt(nextDepth));
+                }
+            }
         }
-        for (int i = 0; i < this.detachedChildren.Count; i = i + 1) {
-            c.detachedChildren.Add(this.detachedChildren[i].CloneDeepAt(nextDepth));
+        if (this.detachedChildren != null) {
+            for (int i = 0; i < this.detachedChildren.Count; i = i + 1) {
+                if (this.detachedChildren[i] != null) {
+                    c.detachedChildren.Add(this.detachedChildren[i].CloneDeepAt(nextDepth));
+                }
+            }
         }
-        for (int i = 0; i < this.summaryTopics.Count; i = i + 1) {
-            c.summaryTopics.Add(this.summaryTopics[i].CloneDeepAt(nextDepth));
+        if (this.summaryTopics != null) {
+            for (int i = 0; i < this.summaryTopics.Count; i = i + 1) {
+                if (this.summaryTopics[i] != null) {
+                    c.summaryTopics.Add(this.summaryTopics[i].CloneDeepAt(nextDepth));
+                }
+            }
         }
         MindTopic? bubble = this.callout;
         if (bubble != null) { c.callout = bubble.CloneDeepAt(nextDepth); }

@@ -2149,9 +2149,92 @@ public class MindMapTests {
             "DeleteTopic deletes additionalCallout and cleans dangling relationship");
     }
 
+    private static void TestNullSafetyRounds51to57() {
+        // Round 51: XMindZenCodec null safety (rejects empty/null content.json with IOException)
+        bool r51Rejected = false;
+        try { XMindZenCodec.ParseContentJson(null); } catch (IOException) { r51Rejected = true; }
+        MindMapTests.Assert(r51Rejected,
+            "XMindZenCodec.ParseContentJson rejects null content.json");
+
+        // Round 52: MindAnalytics & MindAiDraft null collection safety
+        MindSheet r52Sheet = new MindSheet("r52", "R52", "Root");
+        r52Sheet.rootTopic.detachedChildren = null;
+        r52Sheet.rootTopic.summaryTopics = null;
+        r52Sheet.rootTopic.children = null;
+        r52Sheet.rootTopic.labels = null;
+        MindFilterCriteria r52Flt = new MindFilterCriteria();
+        r52Flt.query = "root";
+        MindMapTests.Assert(MindAnalytics.ComputeTaskRollups(r52Sheet) != null
+            && MindAnalytics.ComputeMetricRollups(r52Sheet) != null
+            && MindAnalytics.ComputeSpotlight(r52Sheet, r52Flt) != null,
+            "MindAnalytics handles null topic collections safely");
+        MindAiBranchSelection r52Sel = new MindAiBranchSelection();
+        MindMapTests.Assert(r52Sel.ParseSelected(null, 0) == null,
+            "MindAiBranchSelection.ParseSelected handles null input safely");
+
+        // Round 54: MindSvgExporter NaN / null bounds safety
+        MindSheet r54Sheet = new MindSheet("r54", "R54", "SVG");
+        MindLayoutResult r54Lay = MindLayoutEngine.Compute(r54Sheet, new ApproxTextMeasurer());
+        r54Lay.minX = 0.0 / 0.0;
+        r54Lay.maxX = 0.0 / 0.0;
+        r54Lay.minY = 0.0 / 0.0;
+        r54Lay.maxY = 0.0 / 0.0;
+        r54Lay.boundaries = null;
+        r54Lay.edges = null;
+        r54Lay.summaries = null;
+        r54Lay.relationships = null;
+        string r54Svg = MindSvgExporter.ExportSheet(r54Sheet, r54Lay, 20.0);
+        MindMapTests.Assert(r54Svg.IndexOf("<svg", 0) >= 0 && r54Svg.IndexOf("NaN", 0) < 0,
+            "MindSvgExporter guards NaN bounds and null layout lists");
+
+        // Round 55: Mermaid / Markdown / FreeMind / OPML null safety
+        bool opmlRejected = false;
+        try { MindOpmlImporter.Import(null, "opml"); } catch (Exception) { opmlRejected = true; }
+        MindMapTests.Assert(MindMermaidCodec.ImportMermaid(null, "m") != null
+            && MindMarkdownExporter.ImportMarkdown(null, "md") != null
+            && MindFreeMindCodec.Import(null, "mm") != null
+            && opmlRejected,
+            "Text/XML importers handle null input safely");
+
+        // Round 56: MindStyle / MindTopic / MindSheet null safety
+        MindStyle r56Style = new MindStyle();
+        r56Style.fillColor = null;
+        r56Style.textColor = null;
+        r56Style.borderColor = null;
+        r56Style.lineColor = null;
+        r56Style.fontFamily = null;
+        MindMapTests.Assert(r56Style.IsEmpty(),
+            "MindStyle.IsEmpty guards null string fields");
+
+        MindSheet r56Sheet = new MindSheet("r56", "R56", "Root");
+        r56Sheet.rootTopic.boundaries = null;
+        r56Sheet.rootTopic.summaries = null;
+        MindRelationship r56BadRel = new MindRelationship();
+        r56BadRel.id = "bad-rel";
+        r56BadRel.end1Id = null;
+        r56BadRel.end2Id = null;
+        r56Sheet.relationships.Add(null);
+        r56Sheet.relationships.Add(r56BadRel);
+        MindSheet r56Copy = r56Sheet.CloneAsNew();
+        MindMapTests.Assert(r56Copy != null && r56Copy.relationships.Count == 0,
+            "MindSheet.CloneAsNew/CloneDeep and RegenerateIds skip null relationships and collections");
+        List<MindTopic> r56Found = r56Sheet.FindTopics(new List<string> { r56Sheet.rootTopic.id }, false);
+        MindMapTests.Assert(r56Found.Count == 1 && r56Found[0] == r56Sheet.rootTopic,
+            "MindSheet.FindTopics returns matching topic cleanly");
+
+        // Round 57: MindI18n null safety
+        MindMapTests.Assert(MindI18n.T(null) == ""
+            && MindI18n.T("") == ""
+            && MindI18n.NormalizeLanguage(null) == MindI18n.LangZh
+            && MindI18n.TFmt(null, null) == ""
+            && MindI18n.TFmt2(null, null, null) == "",
+            "MindI18n guards null keys and format arguments");
+    }
+
     private static int RunTests() {
         MindMapTests.TestConcurrentIds();
         MindMapTests.TestExportSecurityHardening();
+        MindMapTests.TestNullSafetyRounds51to57();
         MindMapTests.TestLongContentLayout();
         MindMapTests.TestAiDraft();
         MindMapTests.TestI18nAndTemplates();
