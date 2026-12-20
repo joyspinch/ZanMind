@@ -34,8 +34,8 @@ public class MindSvgExporter {
 
         double contentW = layout.maxX - layout.minX;
         double contentH = layout.maxY - layout.minY;
-        if (contentW < 1.0) { contentW = 1.0; }
-        if (contentH < 1.0) { contentH = 1.0; }
+        if (contentW != contentW || contentW < 1.0) { contentW = 1.0; }
+        if (contentH != contentH || contentH < 1.0) { contentH = 1.0; }
         double svgW = contentW + pad * 2.0;
         double svgH = contentH + pad * 2.0 + 18.0;
         double tx = pad - layout.minX;
@@ -82,31 +82,40 @@ public class MindSvgExporter {
         sb.Append(")\">\n");
 
         // 1. 外框分组 (Boundaries)
-        for (int i = 0; i < layout.boundaries.Count; i = i + 1) {
-            MindSvgExporter.RenderBoundary(sb, layout.boundaries[i], theme);
+        if (layout.boundaries != null) {
+            for (int i = 0; i < layout.boundaries.Count; i = i + 1) {
+                MindSvgExporter.RenderBoundary(sb, layout.boundaries[i], theme);
+            }
         }
 
         // 2. 分支连线 (Edges)
-        for (int i = 0; i < layout.edges.Count; i = i + 1) {
-            MindSvgExporter.RenderEdge(sb, layout.edges[i], theme);
+        if (layout.edges != null) {
+            for (int i = 0; i < layout.edges.Count; i = i + 1) {
+                MindSvgExporter.RenderEdge(sb, layout.edges[i], theme);
+            }
         }
 
         // 3. 分支概要 (Summaries: 花括号 + 概要节点)
-        for (int i = 0; i < layout.summaries.Count; i = i + 1) {
-            MindSvgExporter.RenderSummary(sb, layout.summaries[i], theme);
+        if (layout.summaries != null) {
+            for (int i = 0; i < layout.summaries.Count; i = i + 1) {
+                MindSvgExporter.RenderSummary(sb, layout.summaries[i], theme);
+            }
         }
 
         // 4. 主题节点 (Nodes + 图片 + 文字 + 折叠徽标 + 图标/标签) — O(1) topicMap 查询
         for (int i = 0; i < layout.nodes.Count; i = i + 1) {
             MindLayoutNode node = layout.nodes[i];
+            if (node == null) { continue; }
             MindTopic? topic = layout.FindTopic(node.topicId);
             if (topic == null) { topic = sheet.FindTopic(node.topicId); }
             MindSvgExporter.RenderNode(sb, node, topic, theme, wb);
         }
 
         // 5. 跨主题联系线 (Relationships)
-        for (int i = 0; i < layout.relationships.Count; i = i + 1) {
-            MindSvgExporter.RenderRelationship(sb, layout.relationships[i], theme);
+        if (layout.relationships != null) {
+            for (int i = 0; i < layout.relationships.Count; i = i + 1) {
+                MindSvgExporter.RenderRelationship(sb, layout.relationships[i], theme);
+            }
         }
 
         sb.Append("  </g>\n");
@@ -479,6 +488,7 @@ public class MindSvgExporter {
             if (node.labelBoxes != null) {
                 for (int i = 0; i < node.labelBoxes.Count; i = i + 1) {
                     MindLayoutLabel box = node.labelBoxes[i];
+                    if (box == null) { continue; }
                     string lbl = box.text;
                     double lx = node.x + box.x;
                     double ly = node.textY + node.textH + box.y;
@@ -557,7 +567,7 @@ public class MindSvgExporter {
         sb.Append(MindSvgExporter.Fmt(rel.x0));
         sb.Append(" ");
         sb.Append(MindSvgExporter.Fmt(rel.y0));
-        if (rel.rerouted && rel.sampleX != null && rel.sampleY != null && rel.sampleX.Count == rel.sampleY.Count) {
+        if (rel.rerouted && rel.sampleX != null && rel.sampleY != null && rel.sampleX.Count >= 2 && rel.sampleX.Count == rel.sampleY.Count) {
             for (int i = 1; i < rel.sampleX.Count; i = i + 1) {
                 sb.Append(" L ");
                 sb.Append(MindSvgExporter.Fmt(rel.sampleX[i]));

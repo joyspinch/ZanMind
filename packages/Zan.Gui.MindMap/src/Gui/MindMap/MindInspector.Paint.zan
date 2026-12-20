@@ -152,19 +152,21 @@ public partial class MindInspector : Control {
             int themeColW = (innerW - gap8) / 2;
             int themeCardH = this.Sc(app, 44);
 
-            for (int ti = 0; ti < themes.Count; ti = ti + 1) {
+            int themeCount = themes != null ? themes.Count : 0;
+            for (int ti = 0; ti < themeCount; ti = ti + 1) {
                 MindTheme th = themes[ti];
                 if (th == null) { continue; }
+                string thId = th.id != null ? th.id : "";
                 int col = ti % 2;
                 int row = ti / 2;
                 int rx = innerX + col * (themeColW + gap8);
                 int ry = curY + row * (themeCardH + gap4);
 
                 int hitIdx = this.hits.Count;
-                this.hits.Add(new InspectorHit(rx, ry, themeColW, themeCardH, MindInspector.HIT_THEME, 0, th.id));
+                this.hits.Add(new InspectorHit(rx, ry, themeColW, themeCardH, MindInspector.HIT_THEME, 0, thId));
 
                 if (paint && c != null && c.IsRectInClip(rx, ry, themeColW, themeCardH)) {
-                    bool active = th.id.ToLower() == activeThemeId;
+                    bool active = thId.ToLower() == activeThemeId;
                     bool hovered = hitIdx == this.hoverHitIndex;
                     int fill = active ? activeFill : (hovered ? hoverFill : cardBg);
                     int bdr = active ? accentArgb : cardBorder;
@@ -194,7 +196,7 @@ public partial class MindInspector : Control {
                     c.DrawText(tx, ty, fit, active ? accentArgb : textPrimary, smallFs);
                 }
             }
-            int themeRows = (themes.Count + 1) / 2;
+            int themeRows = (themeCount + 1) / 2;
             curY = curY + themeRows * themeCardH + Math.Max(0, themeRows - 1) * gap4 + gap12;
 
             if (paint && c != null) {
