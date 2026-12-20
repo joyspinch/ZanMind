@@ -240,8 +240,9 @@ public partial class MindCanvas {
 
     public bool RenameActiveSheet(string newTitle) {
         MindWorkbook wb = this.Workbook();
-        if (wb == null) { return false; }
-        if (newTitle == null || newTitle.Length == 0 || wb.ActiveSheet().title == newTitle) { return false; }
+        if (wb == null || newTitle == null || newTitle.Length == 0) { return false; }
+        MindSheet active = wb.ActiveSheet();
+        if (active == null || active.title == newTitle) { return false; }
         this.history.PushUndo(wb, this.selectedTopicId, MindI18n.T("undo.rename_sheet"));
         MindEditorOps.RenameSheet(wb, wb.activeSheetIndex, newTitle);
         this.dirty = true;
@@ -284,7 +285,7 @@ public partial class MindCanvas {
                 return;
             }
             this.NavigateToTopic(target.sheetIndex, target.topicId);
-            this.SetStatus(MindI18n.TFmt("link.jumped", target.topicTitle));
+            this.SetStatus(MindI18n.TFmt("link.jumped", target.topicTitle != null ? target.topicTitle : ""));
             return;
         }
         string low = url.ToLower();
@@ -501,7 +502,7 @@ public partial class MindCanvas {
             || sy < this.renderState.quickBarY || sy > this.renderState.quickBarY + this.renderState.quickBarH) {
             return 0;
         }
-        for (int i = 0; i < this.renderState.quickBarBtnAct.Count; i = i + 1) {
+        for (int i = 0; i < this.renderState.quickBarBtnAct.Count && i < this.renderState.quickBarBtnX.Count && i < this.renderState.quickBarBtnW.Count; i = i + 1) {
             int bx = this.renderState.quickBarBtnX[i];
             int bw = this.renderState.quickBarBtnW[i];
             if (sx >= bx && sx <= bx + bw) {
@@ -596,7 +597,7 @@ public partial class MindCanvas {
         int kind = this.renderState.selectedAnnotationKind;
         string id = this.renderState.selectedAnnotationId;
         string ownerId = this.renderState.selectedAnnotationOwnerId;
-        if (kind == 0 || id.Length == 0) { return false; }
+        if (kind == 0 || id == null || id.Length == 0) { return false; }
         this.ClearAnnotationSelection();
         if (kind == 1) {
             return this.EditRelationship(id, null);

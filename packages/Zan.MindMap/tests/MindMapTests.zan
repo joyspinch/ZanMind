@@ -2110,6 +2110,18 @@ public class MindMapTests {
         MindMapTests.Assert(cMin != null && cMin.StartsWith("#") && cNeg != null && cNeg.StartsWith("#")
             && r37NullTheme.DisplayName() == "",
             "MindTheme.BranchColorAt handles int.MinValue/negative indices and DisplayName guards null name");
+
+        // Round 40: MindEnumCodec.FormatLineStyle <-> ParseLineStyle round-trip & MindTemplateInfo null safety
+        MindMapTests.Assert(
+            MindEnumCodec.ParseLineStyle(MindEnumCodec.FormatLineStyle(MindLineStyle.Bezier)) == MindLineStyle.Bezier
+            && MindEnumCodec.ParseLineStyle(MindEnumCodec.FormatLineStyle(MindLineStyle.CurvedTapered)) == MindLineStyle.CurvedTapered
+            && MindEnumCodec.ParseLineStyle(MindEnumCodec.FormatLineStyle(MindLineStyle.Orthogonal)) == MindLineStyle.Orthogonal
+            && MindEnumCodec.ParseLineStyle(MindEnumCodec.FormatLineStyle(MindLineStyle.Straight)) == MindLineStyle.Straight
+            && MindEnumCodec.ParseLineStyle(MindEnumCodec.FormatLineStyle(MindLineStyle.RoundedElbow)) == MindLineStyle.RoundedElbow,
+            "MindEnumCodec line style round-trips all 5 non-Auto styles without loss or mutation");
+        MindTemplateInfo r40Tpl = new MindTemplateInfo(null, null, null, MindStructure.MindMapBalanced, null);
+        MindMapTests.Assert(r40Tpl.id == "" && r40Tpl.title == "" && r40Tpl.subtitle == "" && r40Tpl.themeId == "",
+            "MindTemplateInfo constructor guards null metadata fields");
     }
 
     private static int RunTests() {
