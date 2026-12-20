@@ -55,7 +55,7 @@ partial class ZanMindApp {
 
     static void LoadUserPreferences(App app) {
         prefs = new ZanMindPrefs();
-        bool loaded = prefs.Load(SettingsFilePath(), MindAiRequest.Env("ZANMIND_AI_PROTOCOL").ToLower() == "anthropic");
+        bool loaded = prefs.Load(SettingsFilePath());
         if (prefs.hasLegacyKey) {
             prefs.aiKeyEndpoint = MindAiRequest.Endpoint(prefs.aiBaseUrl);
             if (prefs.aiKeyEndpoint == "") { prefs.aiApiKey = ""; }
@@ -252,16 +252,13 @@ partial class ZanMindApp {
         Label presetLbl = new Label(MindI18n.T("ai.presets"));
         presetLbl.ClassName = "text-secondary";
         Button btnOpenAi = new Button("OpenAI");
-        Button btnAnthropic = new Button("Anthropic");
         Button btnDeepSeek = new Button("DeepSeek");
         Button btnOllama = new Button("Ollama");
         btnOpenAi.ClassName = "secondary tiny";
-        btnAnthropic.ClassName = "secondary tiny";
         btnDeepSeek.ClassName = "secondary tiny";
         btnOllama.ClassName = "secondary tiny";
         presetRow.Add(presetLbl);
         presetRow.Add(btnOpenAi);
-        presetRow.Add(btnAnthropic);
         presetRow.Add(btnDeepSeek);
         presetRow.Add(btnOllama);
         root.Add(presetRow);
@@ -269,9 +266,9 @@ partial class ZanMindApp {
         FormGroup provider = new FormGroup();
         provider.LabelPlacement("left");
         provider.LabelWidth(0);
-        SelectBox protocol = SelectBox.FromOptions(new List<string> { "OpenAI Compatible", "Anthropic Messages" }, "");
+        SelectBox protocol = SelectBox.FromOptions(new List<string> { "OpenAI Compatible" }, "");
         protocol.ControlId = "AiProtocol";
-        protocol.SetIndex(prefs.aiAnthropic ? 1 : 0);
+        protocol.SetIndex(0);
         provider.Add(MindI18n.T("ai.protocol"), protocol);
         Input urlIn = new Input(MindI18n.T("dlg.ai_url"));
         urlIn.SetText(prefs.aiBaseUrl != null ? prefs.aiBaseUrl : "");
@@ -300,7 +297,6 @@ partial class ZanMindApp {
 
         scope.OnClick(btnSettingsAccount, () => { dialog.Hide(); OpenAccountDialog(); });
         scope.OnClick(btnOpenAi, () => { protocol.SetIndex(0); urlIn.SetText("https://api.openai.com/v1"); modelIn.SetText("gpt-4o-mini"); app.RequestRedraw(); });
-        scope.OnClick(btnAnthropic, () => { protocol.SetIndex(1); urlIn.SetText("https://api.anthropic.com"); modelIn.SetText("claude-sonnet-4-20250514"); app.RequestRedraw(); });
         scope.OnClick(btnDeepSeek, () => { protocol.SetIndex(0); urlIn.SetText("https://api.deepseek.com/v1"); modelIn.SetText("deepseek-chat"); app.RequestRedraw(); });
         scope.OnClick(btnOllama, () => { protocol.SetIndex(0); urlIn.SetText("http://127.0.0.1:11434/v1"); modelIn.SetText("qwen2.5:7b"); app.RequestRedraw(); });
 
@@ -332,13 +328,12 @@ partial class ZanMindApp {
             string url = rawUrl != null ? rawUrl.Trim() : "";
             string key = rawKey != null ? rawKey.Trim() : "";
             string model = rawModel != null ? rawModel.Trim() : "";
-            if (key == "" && !forget.IsChecked() && prefs.aiKeyEndpoint == MindAiRequest.Endpoint(url)
-                && prefs.aiAnthropic == (protocol.Selected() == 1)) { key = prefs.aiApiKey; }
+            if (key == "" && !forget.IsChecked() && prefs.aiKeyEndpoint == MindAiRequest.Endpoint(url)) { key = prefs.aiApiKey; }
             AiConfig? cfg = MindAiRequest.Config(url, model, key);
             if (cfg == null) { outcome.Text.Set(MindI18n.T("ai.config")); app.RequestRedraw(); return; }
             outcome.Text.Set(MindI18n.T("ai.busy"));
             app.RequestRedraw();
-            probe.Send(app, cfg, protocol.Selected() == 1, "Reply with OK only.", "ping", (string reply, string error) => {
+            probe.Send(app, cfg, "Reply with OK only.", "ping", (string reply, string error) => {
                 if (dialog.IsOpen()) { outcome.Text.Set(MindI18n.T(error == "" ? "ai.ok" : error)); app.RequestRedraw(); }
             });
         });
@@ -359,11 +354,10 @@ partial class ZanMindApp {
                 app.RequestRedraw();
                 return;
             }
-            bool anthropic = protocol.Selected() == 1;
-            if (key == "" && !forget.IsChecked() && prefs.aiKeyEndpoint == endpoint && prefs.aiAnthropic == anthropic) {
+            if (key == "" && !forget.IsChecked() && prefs.aiKeyEndpoint == endpoint) {
                 key = prefs.aiApiKey;
             }
-            if (!prefs.SaveProvider(url, model, anthropic, key, endpoint)) {
+            if (!prefs.SaveProvider(url, model, key, endpoint)) {
                 outcome.Text.Set(MindI18n.T(prefs.conflict ? "settings.conflict" : "ai.save_failed"));
                 app.RequestRedraw();
                 return;

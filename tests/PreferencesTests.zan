@@ -11,7 +11,7 @@ class PreferencesTests {
     static void Invalid(string file, string original) {
         File.WriteAllText(file, original);
         ZanMindPrefs prefs = new ZanMindPrefs();
-        Check(!prefs.Load(file, false) && !prefs.ChangeRecent("added") && !prefs.SetLanguage("en")
+        Check(!prefs.Load(file) && !prefs.ChangeRecent("added") && !prefs.SetLanguage("en")
             && File.ReadAllText(file) == original, "invalid settings preserved");
     }
 
@@ -24,26 +24,26 @@ class PreferencesTests {
             File.WriteAllText(file, "{\"aiBaseUrl\":\"https://old.invalid\",\"aiApiKey\":\"legacy\",\"future\":{\"ok\":true},\"recentFiles\":[\"hidden\"]}");
             ZanMindPrefs a = new ZanMindPrefs();
             ZanMindPrefs b = new ZanMindPrefs();
-            Check(a.Load(file, false) && b.Load(file, false) && a.hasLegacyKey && a.aiApiKey == "legacy", "legacy session");
+            Check(a.Load(file) && b.Load(file) && a.hasLegacyKey && a.aiApiKey == "legacy", "legacy session");
             Check(a.Migrate() && !File.ReadAllText(file).Contains("legacy"), "migration removes key");
-            Check(a.SaveProvider(updated, "alpha", true, "session-key", updated), "change provider");
+            Check(a.SaveProvider(updated, "alpha", "session-key", updated), "change provider");
             Check(b.Migrate() && b.SetLanguage("zh-TW") && a.SetSkin(1), "stale migration and disjoint writes");
-            Check(!b.SaveProvider(old, "beta", false, "rejected-key", old) && b.conflict
-                && b.aiApiKey == "legacy" && !b.aiAnthropic && b.aiModel == "" && b.aiBaseUrl == old, "provider conflict leaves session unchanged");
+            Check(!b.SaveProvider(old, "beta", "rejected-key", old) && b.conflict
+                && b.aiApiKey == "legacy" && b.aiModel == "" && b.aiBaseUrl == old, "provider conflict leaves session unchanged");
             Check(a.ChangeRecent("") && b.ChangeRecent("new") && a.ChangeRecent("other") && b.ChangeRecent("new")
                 && b.recentFiles.Count == 2 && b.recentFiles[0] == "new" && b.recentFiles[1] == "other", "clear and merge recent files");
             string text = File.ReadAllText(file);
             JsonValue root = JsonValue.Parse(text);
             Check(root.Get("future").Has("ok") && !text.Contains("hidden") && !text.Contains("legacy") && !text.Contains("key")
-                && !root.Has("aiApiKey") && root.Str("aiBaseUrl", "") == updated && root.Str("aiProtocol", "") == "anthropic"
+                && !root.Has("aiApiKey") && root.Str("aiBaseUrl", "") == updated
                 && root.Str("aiModel", "") == "alpha" && root.Str("language", "") == "zh-TW" && root.Get("skinIndex").AsLong(-1) == 1, "no lost fields or secrets");
             long handle = File.TryLock(file + ".lock");
             try {
-                Check(handle != 0 && !a.SaveProvider(old, "beta", false, "rejected-key", old) && !a.conflict
+                Check(handle != 0 && !a.SaveProvider(old, "beta", "rejected-key", old) && !a.conflict
                     && a.aiApiKey == "session-key" && a.aiKeyEndpoint == updated && !a.ChangeRecent("")
                     && a.recentFiles.Count == 2 && !a.SetSkin(0) && a.skinIndex == 1 && File.ReadAllText(file) == text, "busy writer rolls back");
             } finally { if (handle != 0) { File.Unlock(handle); } }
-            Check(a.SaveProvider(old, "beta", false, "", old) && a.aiApiKey == "", "retry and forget");
+            Check(a.SaveProvider(old, "beta", "", old) && a.aiApiKey == "", "retry and forget");
             for (int i = 0; i < 12; i = i + 1) { if (!a.ChangeRecent(Convert.ToString(i))) { return 3; } }
             Check(a.recentFiles.Count == 10 && a.recentFiles[9] == "2", "history bound");
             Invalid(file, "{");
@@ -54,7 +54,7 @@ class PreferencesTests {
             Invalid(file, "");
             File.Delete(file);
             ZanMindPrefs c = new ZanMindPrefs();
-            Check(c.Load(file, true) && c.SaveProvider(old, "gamma", true, "secret", old) && !File.ReadAllText(file).Contains("secret"), "fresh profile and default protocol");
+            Check(c.Load(file) && c.SaveProvider(old, "gamma", "secret", old) && !File.ReadAllText(file).Contains("secret"), "fresh profile and default protocol");
             File.Delete(file);
             File.Delete(file + ".lock");
             return 0;

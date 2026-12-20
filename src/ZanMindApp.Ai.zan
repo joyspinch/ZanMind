@@ -38,7 +38,7 @@ internal class MindAiRequest {
         if (url.Length > 512 || MindAiRequest.HasControlChars(url)) { return ""; }
         while (url.EndsWith("/")) { url = url.Substring(0, url.Length - 1); }
         AiEndpoint ep = AiEndpoint.Parse(url);
-        if (ep == null || (!ep.Tls() && !ep.Local()) || url.EndsWith("/chat/completions") || url.EndsWith("/messages")) { return ""; }
+        if (ep == null || (!ep.Tls() && !ep.Local()) || url.EndsWith("/chat/completions")) { return ""; }
         // The SDK may default an invalid explicit port. Never send to a fallback host/port.
         int start = ep.Tls() ? 8 : 7;
         int end = url.IndexOf("/", start);
@@ -93,26 +93,19 @@ internal class MindAiRequest {
         this.active = 0;
     }
 
-    public void Send(App app, AiConfig cfg, bool anthropic, string system, string prompt, Action<string, string> done) {
+    public void Send(App app, AiConfig cfg, string system, string prompt, Action<string, string> done) {
         if (this.pending || this.closed || cfg == null) { return; }
         this.pending = true;
-        this.active = Task.Spawn(this.Complete(app, cfg, anthropic, system, prompt, done));
+        this.active = Task.Spawn(this.Complete(app, cfg, system, prompt, done));
     }
 
-    private async void Complete(App app, AiConfig cfg, bool anthropic, string system, string prompt, Action<string, string> done) {
+    private async void Complete(App app, AiConfig cfg, string system, string prompt, Action<string, string> done) {
         string raw = "";
         string error = "";
         try {
-            if (anthropic) {
-                using (AnthropicClient client = new AnthropicClient(cfg)) {
-                    raw = await client.Complete(system, prompt);
-                    if (raw == null) { error = MindAiRequest.ErrorKey(client.LastError()); }
-                }
-            } else {
-                using (AiClient client = new AiClient(cfg)) {
-                    raw = await client.Complete(system, prompt);
-                    if (raw == null) { error = MindAiRequest.ErrorKey(client.LastError()); }
-                }
+            using (AiClient client = new AiClient(cfg)) {
+                raw = await client.Complete(system, prompt);
+                if (raw == null) { error = MindAiRequest.ErrorKey(client.LastError()); }
             }
             if (error == "" && (raw == null || raw.Trim() == "" || raw.Length > MindAiDraft.OutputLimit)) { error = "ai.empty"; }
         } catch (Exception) { error = "ai.failed"; }
@@ -147,7 +140,6 @@ partial class ZanMindApp {
             OnOpenSettings();
             return;
         }
-        bool anthropic = prefs.aiAnthropic;
         string parentId = parent.id;
         List<string> ids = canvas.SelectedTopicIds();
         int editAtStart = docEditSeq;
@@ -288,7 +280,7 @@ partial class ZanMindApp {
             status.Text.Set(MindI18n.T("ai.wait"));
             send.SetText(MindI18n.T("ai.busy"));
             app.RequestRedraw();
-            request.Send(app, cfg, anthropic, system, prompt, (string raw, string error) => {
+            request.Send(app, cfg, system, prompt, (string raw, string error) => {
                 if (!dialog.IsOpen()) { return; }
                 body.Disabled.Set(false);
                 settings.Disabled.Set(false);

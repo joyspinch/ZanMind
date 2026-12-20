@@ -12,14 +12,12 @@ internal class ZanMindPrefs {
     public int skinIndex;
     public string aiBaseUrl = "";
     public string aiModel = "";
-    public bool aiAnthropic;
     public string aiApiKey = "";
     public string aiKeyEndpoint = "";
     public List<string> recentFiles = new List<string>();
     public bool hasLegacyKey;
     public bool conflict;
     private string path = "";
-    private string defaultProtocol = "openai";
 
     private JsonValue? Read() {
         if (this.path == "" || Directory.Exists(this.path)) { return null; }
@@ -44,7 +42,7 @@ internal class ZanMindPrefs {
                 }
             } else if (name == "skinIndex") {
                 if (v == null || !v.IsInt() || v.AsLong(-1) < 0 || v.AsLong(-1) > 2147483647) { return null; }
-            } else if (name == "language" || name == "aiModel" || name == "aiBaseUrl" || name == "aiProtocol") {
+            } else if (name == "language" || name == "aiModel" || name == "aiBaseUrl") {
                 if (v == null || !v.IsString()) { return null; }
             }
         }
@@ -67,10 +65,8 @@ internal class ZanMindPrefs {
         return files;
     }
 
-    public bool Load(string filePath, bool anthropic) {
+    public bool Load(string filePath) {
         this.path = filePath != null ? filePath : "";
-        this.defaultProtocol = anthropic ? "anthropic" : "openai";
-        this.aiAnthropic = anthropic;
         try {
             JsonValue? root = this.Read();
             if (root == null) { return false; }
@@ -81,7 +77,6 @@ internal class ZanMindPrefs {
             }
             this.aiBaseUrl = root.Str("aiBaseUrl", "");
             this.aiModel = root.Str("aiModel", "");
-            this.aiAnthropic = root.Str("aiProtocol", this.defaultProtocol) == "anthropic";
             this.hasLegacyKey = root.Has("aiApiKey");
             this.aiApiKey = this.aiBaseUrl.Trim() != "" ? root.Str("aiApiKey", "") : "";
             this.recentFiles = ZanMindPrefs.Recent(root, "");
@@ -128,27 +123,23 @@ internal class ZanMindPrefs {
         return true;
     }
 
-    public bool SaveProvider(string url, string model, bool anthropic, string key, string endpoint) {
+    public bool SaveProvider(string url, string model, string key, string endpoint) {
         string safeUrl = url != null ? url : "";
         string safeModel = model != null ? model : "";
         string safeKey = key != null ? key : "";
         string safeEndpoint = endpoint != null ? endpoint : "";
         bool saved = this.Update((JsonValue root) => {
-            string protocol = root.Str("aiProtocol", this.defaultProtocol);
-            if (root.Str("aiBaseUrl", "") != this.aiBaseUrl || root.Str("aiModel", "") != this.aiModel
-                || protocol != (this.aiAnthropic ? "anthropic" : "openai")) {
+            if (root.Str("aiBaseUrl", "") != this.aiBaseUrl || root.Str("aiModel", "") != this.aiModel) {
                 this.conflict = true;
                 return false;
             }
             root.Set("aiBaseUrl", JsonValue.NewStr(safeUrl));
             root.Set("aiModel", JsonValue.NewStr(safeModel));
-            root.Set("aiProtocol", JsonValue.NewStr(anthropic ? "anthropic" : "openai"));
             return true;
         });
         if (!saved) { return false; }
         this.aiBaseUrl = safeUrl;
         this.aiModel = safeModel;
-        this.aiAnthropic = anthropic;
         this.aiApiKey = safeKey;
         this.aiKeyEndpoint = safeEndpoint;
         return true;

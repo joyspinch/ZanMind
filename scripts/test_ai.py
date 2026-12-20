@@ -291,8 +291,6 @@ def tests(server):
     branch_selection(server, open_studio, send)
     snapshot_failure(server, open_studio, send, damaged_index=False)
     snapshot_failure(server, open_studio, send, damaged_index=True)
-    run(server, 'anthropic', open_studio + send + ['clickid AiDiscard'], 'anthropic')
-    assert len(server.requests) == 1 and server.requests[0][0] == '/v1/messages'
     assert server.requests[0][1]['system'] and server.requests[0][1]['messages'][0]['role'] == 'user'
     run(server, 'invalid', open_studio + send + ['clickid AiInsert', 'redraw full', 'clickid AiDiscard'])
     folder = run(server, 'limited', open_studio + send + ['clickid AiCancel'])

@@ -630,7 +630,7 @@ TXN3 已由 TXN4 替代，保留为升级起点。独立测试驱动仍单独跟
 
 | 项目 | 已有证据 | 未覆盖的验收条件 |
 | --- | --- | --- |
-| AI | 本机模拟 OpenAI 兼容与 Anthropic，分支选择、撤销、快照失败保护、取消和错误路径，见 `scripts/test_ai.py` | 分支级变更对比、模型能力差异、真实服务的合成数据验证和费用策略 |
+| AI | 本机模拟 OpenAI 兼容接口，分支选择、撤销、快照失败保护、取消和错误路径，见 `scripts/test_ai.py` | 分支级变更对比、模型能力差异、真实服务的合成数据验证和费用策略 |
 | 交互与无障碍 | Windows 150% 缩放下四种语言、窄窗口、长文本和分页，见 `scripts/test_layout.py`、`scripts/test_dialogs.py` | 其他真实 DPI、跨显示器、键盘全流程、屏幕阅读器 |
 | 性能与文件兼容 | 一万节点桌面缩放与快照、核心归档往返、附件及未知字段保留，见 `tests/test_delivery.py`、`packages/Zan.MindMap/tests/` | 已修复标记扩展、控制点字段及多标注丢失，离线归档样本 10 项含 64 MiB 边界通过，见 `docs/ARCHIVE_COMPATIBILITY.md`。待测长时间编辑、第三方客户端往返、混合 XML 与 ZEN 文档的兼容边界 |
 | 诊断与反馈 | 本机手动脱敏导出，7 组白名单和失败路径测试，见 `tests/test_diagnostics.py` | 应用内预览、用户主动反馈流程及保留策略 |
