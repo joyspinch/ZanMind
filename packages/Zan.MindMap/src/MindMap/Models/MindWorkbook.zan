@@ -86,6 +86,7 @@ public class MindSheet {
             else if (requireAll) { return result; }
         }
         this.rootTopic.VisitTopics((MindTopic topic) => {
+            if (topic == null || topic.id == null) { return; }
             MindTopic? hit = null;
             if (wanted.TryGetValue(topic.id, out hit) && hit == null) { wanted[topic.id] = topic; }
         });
@@ -119,10 +120,14 @@ public class MindSheet {
     public MindSheet CloneAsNew() {
         MindSheet copy = this.CloneDeep();
         copy.id = MindIdGen.Next();
-        if (copy.rootTopic != null) {
+        if (copy.rootTopic != null && copy.relationships != null) {
             Dict<string, string> ids = copy.rootTopic.RegenerateIds();
             for (int i = copy.relationships.Count - 1; i >= 0; i = i - 1) {
                 MindRelationship rel = copy.relationships[i];
+                if (rel == null || rel.end1Id == null || rel.end2Id == null) {
+                    copy.relationships.RemoveAt(i);
+                    continue;
+                }
                 string fromId = "";
                 string toId = "";
                 if (!ids.TryGetValue(rel.end1Id, out fromId) || !ids.TryGetValue(rel.end2Id, out toId)) {
@@ -142,8 +147,12 @@ public class MindSheet {
         if (this.rootTopic != null) {
             s.rootTopic = this.rootTopic.CloneDeep(false);
         }
-        for (int i = 0; i < this.relationships.Count; i = i + 1) {
-            s.relationships.Add(this.relationships[i].Clone());
+        if (this.relationships != null) {
+            for (int i = 0; i < this.relationships.Count; i = i + 1) {
+                if (this.relationships[i] != null) {
+                    s.relationships.Add(this.relationships[i].Clone());
+                }
+            }
         }
         s.themeId = this.themeId;
         JsonValue? savedTheme = this.rawTheme;

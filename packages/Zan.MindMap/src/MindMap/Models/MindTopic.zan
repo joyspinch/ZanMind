@@ -212,14 +212,21 @@ public class MindTopic {
             string oldId = topic.id;
             topic.id = MindIdGen.Next();
             if (oldId != null && oldId.Length > 0) { ids[oldId] = topic.id; }
-            for (int i = 0; i < topic.boundaries.Count; i = i + 1) { topic.boundaries[i].id = MindIdGen.Next(); }
+            if (topic.boundaries != null) {
+                for (int i = 0; i < topic.boundaries.Count; i = i + 1) {
+                    if (topic.boundaries[i] != null) { topic.boundaries[i].id = MindIdGen.Next(); }
+                }
+            }
         });
         this.VisitTopics((MindTopic topic) => {
             string mapped = "";
-            for (int i = 0; i < topic.summaries.Count; i = i + 1) {
-                MindSummary sm = topic.summaries[i];
-                sm.id = MindIdGen.Next();
-                if (sm.topicId != null && ids.TryGetValue(sm.topicId, out mapped)) { sm.topicId = mapped; }
+            if (topic.summaries != null) {
+                for (int i = 0; i < topic.summaries.Count; i = i + 1) {
+                    MindSummary sm = topic.summaries[i];
+                    if (sm == null) { continue; }
+                    sm.id = MindIdGen.Next();
+                    if (sm.topicId != null && ids.TryGetValue(sm.topicId, out mapped)) { sm.topicId = mapped; }
+                }
             }
             if (topic.href != null && topic.href.Length > 0) {
                 string target = MindAnalytics.ExtractInternalTopicId(topic.href);
