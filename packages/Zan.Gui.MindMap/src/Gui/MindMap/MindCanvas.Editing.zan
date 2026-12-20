@@ -200,9 +200,10 @@ public partial class MindCanvas : Control {
     }
 
     public bool InsertSheet(MindSheet sheet, string label) {
-        if (this.IsEditing() || !MindEditorOps.InsertSheet(this.Workbook(), this.history, this.selectedTopicId, sheet, label)) { return false; }
+        MindWorkbook wb = this.Workbook();
+        if (wb == null || this.IsEditing() || !MindEditorOps.InsertSheet(wb, this.history, this.selectedTopicId, sheet, label)) { return false; }
         this.dirty = true;
-        this.SwitchSheet(this.Workbook().activeSheetIndex);
+        this.SwitchSheet(wb.activeSheetIndex);
         return true;
     }
 
@@ -430,7 +431,8 @@ public partial class MindCanvas : Control {
             }
             int pasted = MindEditorOps.InsertTopicsFromOutlineText(this.Workbook(), this.history, parent.id, sysText);
             if (pasted > 0) {
-                string lastChildId = parent.children.Count > 0 ? parent.children[parent.children.Count - 1].id : parent.id;
+                string lastChildId = (parent.children != null && parent.children.Count > 0 && parent.children[parent.children.Count - 1] != null)
+                    ? parent.children[parent.children.Count - 1].id : parent.id;
                 this.AfterDocumentMutation(lastChildId, true, MindI18n.TFmt("status.pasted_outline", Convert.ToString(pasted)));
             }
             return;
@@ -441,6 +443,7 @@ public partial class MindCanvas : Control {
         toInsert.posX = 0.0;
         toInsert.posY = 0.0;
         parent.folded = false;
+        if (parent.children == null) { parent.children = new List<MindTopic>(); }
         parent.children.Add(toInsert);
         this.AfterDocumentMutation(toInsert.id, true, MindI18n.T("status.pasted_topic"));
     }
@@ -711,14 +714,16 @@ public partial class MindCanvas : Control {
         this.CommitEditIfActive();
         this.CancelLinkMode();
         MindWorkbook wb = this.Workbook();
-        if (wb.sheets.Count <= 1) {
+        if (wb == null || wb.sheets == null || wb.sheets.Count <= 1) {
             this.SetStatus(MindI18n.T("file.keep_one"));
             return;
         }
         int cur = wb.activeSheetIndex;
-        string removedId = wb.sheets[cur].id;
+        if (cur < 0 || cur >= wb.sheets.Count) { cur = 0; }
+        MindSheet? curSheet = wb.sheets[cur];
+        string removedId = curSheet != null ? curSheet.id : "";
         if (MindEditorOps.RemoveSheet(wb, cur)) {
-            this.history.ForgetSheet(removedId);
+            if (removedId != null && removedId.Length > 0) { this.history.ForgetSheet(removedId); }
             this.dirty = true;
             this.SwitchSheet(wb.activeSheetIndex);
         }
@@ -748,10 +753,11 @@ public partial class MindCanvas : Control {
         if (app == null || this.contextMenu == null) { return; }
         if (this.IsEditing()) { this.CommitInlineEdit(); }
 
-        string targetId = hit != null ? hit.topicId : "";
-        bool hasTopic = targetId.Length > 0 && this.Workbook() != null
-            && this.Workbook().ActiveSheet() != null
-            && this.Workbook().ActiveSheet().FindTopic(targetId) != null;
+        string targetId = (hit != null && hit.topicId != null) ? hit.topicId : "";
+        MindWorkbook wb = this.Workbook();
+        MindSheet? activeSheet = wb != null ? wb.ActiveSheet() : null;
+        MindTopic? hitTopic = (activeSheet != null && targetId.Length > 0) ? activeSheet.FindTopic(targetId) : null;
+        bool hasTopic = hitTopic != null;
         if (hasTopic) {
             // 若右键命中节点不在当前多选集合中，才切换单选（保留多选右键批量操作能力）
             bool inCurrentSel = targetId == this.selectedTopicId || this.renderState.additionalSelection.Contains(targetId);
@@ -764,9 +770,9 @@ public partial class MindCanvas : Control {
         string selId = this.selectedTopicId;
         bool hasSel = selId.Length > 0;
 
-        if (hasTopic) {
-            MindTopic? t = this.Workbook().ActiveSheet().FindTopic(targetId);
-            bool isRoot = this.Workbook().ActiveSheet().rootTopic != null && targetId == this.Workbook().ActiveSheet().rootTopic.id;
+        if (hasTopic && activeSheet != null) {
+            MindTopic? t = hitTopic;
+            bool isRoot = activeSheet.rootTopic != null && targetId == activeSheet.rootTopic.id;
             items.Add(MenuItem.Shortcut(MindI18n.T("ctx.edit"), "", "F2", MindCanvas.CtxEdit));
             items.Add(MenuItem.Shortcut(MindI18n.T("ctx.add_child"), "list-tree", "Tab", MindCanvas.CtxAddChild));
             items.Add(MenuItem.Shortcut(MindI18n.T("ctx.add_sibling"), "plus", "Enter", MindCanvas.CtxAddSibling));

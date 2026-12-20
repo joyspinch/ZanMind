@@ -112,7 +112,7 @@ public partial class MindCanvas : Control {
             if (this.linkMode) {
                 string srcId = this.linkSourceId;
                 this.CancelLinkMode();
-                if (srcId.Length > 0 && hit.topicId != srcId) {
+                if (srcId.Length > 0 && hit.topicId != null && hit.topicId.Length > 0 && hit.topicId != srcId) {
                     string relId = MindEditorOps.AddRelationship(this.Workbook(), this.history, srcId, hit.topicId, MindI18n.T("topic.relationship_default"));
                     if (relId.Length > 0) {
                         this.AfterDocumentMutation(hit.topicId, false, MindI18n.T("status.relationship_added"));
@@ -193,7 +193,7 @@ public partial class MindCanvas : Control {
         // 3c. 注释对象直接点选与双击编辑（联系线 / 外框 / 概要）
         if (this.layout != null && this.TrySelectAnnotationAt(wx, wy)) {
             long nowMs = Environment.TickCount64;
-            string annKey = "ann:" + this.renderState.selectedAnnotationId;
+            string annKey = "ann:" + (this.renderState.selectedAnnotationId ?? "");
             bool isDbl = e.isDoubleClick || (this.lastClickTopicId == annKey && (nowMs - this.lastClickMs) <= 350);
             this.lastClickTopicId = annKey;
             this.lastClickMs = nowMs;
