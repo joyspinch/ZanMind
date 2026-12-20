@@ -49,7 +49,9 @@ public class XMindArchiveCodec {
 
     public static bool IsSupportedMindFile(string path) {
         if (path == null || path.Length == 0) { return false; }
-        string ext = Path.GetExtension(path).ToLower();
+        string rawExt = Path.GetExtension(path);
+        if (rawExt == null || rawExt.Length == 0) { return false; }
+        string ext = rawExt.ToLower();
         return ext == ".xmind" || ext == ".xmin";
     }
 
@@ -147,8 +149,8 @@ public class XMindArchiveCodec {
         if (metadataBytes != null) {
             string metaText = File.StripBom(Encoding.GetString(metadataBytes)).Trim();
             if (metaText.Length > 0) {
-                JsonValue metadata = JsonValue.Parse(metaText);
-                if (!metadata.IsObject()) { throw new IOException("Invalid metadata.json: " + label); }
+                JsonValue? metadata = JsonValue.Parse(metaText);
+                if (metadata == null || !metadata.IsObject()) { throw new IOException("Invalid metadata.json: " + label); }
                 wb.metadataJson = metadata;
                 string activeId = metadata.Str("activeSheetId", "");
                 for (int i = 0; i < wb.sheets.Count; i = i + 1) {
@@ -281,7 +283,7 @@ public class XMindArchiveCodec {
     }
 
     public static bool MatchesDiskVersion(string path, long size, string digest) {
-        return size >= 0 && digest != null && digest.Length == 64 && File.Exists(path)
+        return path != null && path.Length > 0 && size >= 0 && digest != null && digest.Length == 64 && File.Exists(path)
             && File.GetSize64(path) == size && Convert.ToHexString(Sha256.HashFile(path)) == digest;
     }
 

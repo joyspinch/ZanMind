@@ -125,7 +125,7 @@ public class MindFile {
         if (bytes == null) { throw new ArgumentNullException("bytes"); }
         string destination = Path.GetFullPath(path);
         string dir = Path.GetDirectoryName(destination);
-        if (!Directory.Exists(dir)) {
+        if (dir != null && dir.Length > 0 && !Directory.Exists(dir)) {
             Directory.CreateDirectoryRecursive(dir);
         }
 
@@ -191,6 +191,7 @@ public class MindFile {
     // before writing. Never retry an ambiguous publication here.
     internal static void WriteNamedBytesChecked(string path, byte[] bytes, Func<string, bool> unchanged, bool overwrite) {
         if (path == null || path.Length == 0) { throw new IOException("Empty file path"); }
+        if (bytes == null) { throw new ArgumentNullException("bytes"); }
         string destination = Path.GetFullPath(path);
         string dir = Path.GetDirectoryName(destination);
         MindFile.CheckDestination(destination);
