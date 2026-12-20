@@ -64,68 +64,86 @@ partial class ZanMindApp : Form {
     }
 
     static void BeginExportPng() {
-        if (pickerMode != PickerNone || documentPrompt != null) { return; }
+        if (pickerMode != PickerNone || documentPrompt != null || picker == null || ui == null || canvas == null) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
         pickerMode = PickerExportPng;
-        picker.ApplySkin(ui.GetApp().ThemeMenuIndex());
+        picker.ApplySkin(app.ThemeMenuIndex());
         picker.BeginSaveFile(InitialDirectory(), ".png", DefaultFileStem(), MindI18n.T("dlg.export_png"));
     }
 
     static void BeginExportSvg() {
-        if (pickerMode != PickerNone || documentPrompt != null) { return; }
+        if (pickerMode != PickerNone || documentPrompt != null || picker == null || ui == null || canvas == null) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
         pickerMode = PickerExportSvg;
-        picker.ApplySkin(ui.GetApp().ThemeMenuIndex());
+        picker.ApplySkin(app.ThemeMenuIndex());
         picker.BeginSaveFile(InitialDirectory(), ".svg", DefaultFileStem(), MindI18n.T("dlg.export_svg"));
     }
 
     static void BeginExportMd() {
-        if (pickerMode != PickerNone || documentPrompt != null) { return; }
+        if (pickerMode != PickerNone || documentPrompt != null || picker == null || ui == null || canvas == null) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
         pickerMode = PickerExportMd;
-        picker.ApplySkin(ui.GetApp().ThemeMenuIndex());
+        picker.ApplySkin(app.ThemeMenuIndex());
         picker.BeginSaveFile(InitialDirectory(), ".md", DefaultFileStem(), MindI18n.T("dlg.export_md"));
     }
 
     static void BeginExportOpml() {
-        if (pickerMode != PickerNone || documentPrompt != null) { return; }
+        if (pickerMode != PickerNone || documentPrompt != null || picker == null || ui == null || canvas == null) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
         pickerMode = PickerExportOpml;
-        picker.ApplySkin(ui.GetApp().ThemeMenuIndex());
+        picker.ApplySkin(app.ThemeMenuIndex());
         picker.BeginSaveFile(InitialDirectory(), ".opml", DefaultFileStem(), MindI18n.T("dlg.export_opml"));
     }
 
     static void BeginExportHtml() {
-        if (pickerMode != PickerNone || documentPrompt != null) { return; }
+        if (pickerMode != PickerNone || documentPrompt != null || picker == null || ui == null || canvas == null) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
         pickerMode = PickerExportHtml;
-        picker.ApplySkin(ui.GetApp().ThemeMenuIndex());
+        picker.ApplySkin(app.ThemeMenuIndex());
         picker.BeginSaveFile(InitialDirectory(), ".html", DefaultFileStem(), MindI18n.T("dlg.export_html"));
     }
 
     static void BeginExportFreeMind() {
-        if (pickerMode != PickerNone || documentPrompt != null) { return; }
+        if (pickerMode != PickerNone || documentPrompt != null || picker == null || ui == null || canvas == null) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
         pickerMode = PickerExportFreeMind;
-        picker.ApplySkin(ui.GetApp().ThemeMenuIndex());
+        picker.ApplySkin(app.ThemeMenuIndex());
         picker.BeginSaveFile(InitialDirectory(), ".mm", DefaultFileStem(), MindI18n.T("dlg.export_mm"));
     }
 
     static void BeginExportMermaid() {
-        if (pickerMode != PickerNone || documentPrompt != null) { return; }
+        if (pickerMode != PickerNone || documentPrompt != null || picker == null || ui == null || canvas == null) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
         pickerMode = PickerExportMermaid;
-        picker.ApplySkin(ui.GetApp().ThemeMenuIndex());
+        picker.ApplySkin(app.ThemeMenuIndex());
         picker.BeginSaveFile(InitialDirectory(), ".mmd", DefaultFileStem(), MindI18n.T("dlg.export_mermaid"));
     }
 
     static void BeginExportCsv() {
-        if (pickerMode != PickerNone || documentPrompt != null) { return; }
+        if (pickerMode != PickerNone || documentPrompt != null || picker == null || ui == null || canvas == null) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
         pickerMode = PickerExportCsv;
-        picker.ApplySkin(ui.GetApp().ThemeMenuIndex());
+        picker.ApplySkin(app.ThemeMenuIndex());
         picker.BeginSaveFile(InitialDirectory(), ".csv", DefaultFileStem(), MindI18n.T("dlg.export_csv"));
     }
 
     static void BeginInsertImage() {
-        if (pickerMode != PickerNone || documentPrompt != null || canvas == null || canvas.IsEditing()) { return; }
+        if (pickerMode != PickerNone || documentPrompt != null || picker == null || ui == null || canvas == null || canvas.IsEditing()) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
         pickerMode = PickerInsertImage;
         List<FileFilter> filters = new List<FileFilter>();
         filters.Add(new FileFilter("Images (*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp)", "*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp"));
         filters.Add(new FileFilter("All Files (*.*)", "*.*"));
-        picker.ApplySkin(ui.GetApp().ThemeMenuIndex());
+        picker.ApplySkin(app.ThemeMenuIndex());
         picker.BeginOpenFileFilters(InitialDirectory(), filters, MindI18n.T("insp.insert_image"));
     }
 
@@ -138,6 +156,7 @@ partial class ZanMindApp : Form {
         int mode = pickerMode;
         Action continuation = afterSaveAs;
         OnPickerCancelled();
+        if (picker == null) { return; }
         string path = picker.SelectedPath();
         if (path == null || path.Trim() == "") { return; }
         path = path.Trim();
@@ -179,11 +198,13 @@ partial class ZanMindApp : Form {
     }
 
     static void LoadFileAsync(string path) {
+        if (ui == null || canvas == null || path == null || path.Length == 0) { return; }
+        App hostApp = ui.GetApp();
+        if (hostApp == null) { return; }
         ioLoadSeq = ioLoadSeq + 1;
         int mySeq = ioLoadSeq;
         int expectedDocGen = docGen;
         int expectedEditSeq = docEditSeq;
-        App hostApp = ui.GetApp();
         SetStatusMessage(MindI18n.T("file.opening") + ": " + Path.GetFileName(path) + " ...");
 
         TrackFileTask(Task.Run(() => {
@@ -222,7 +243,7 @@ partial class ZanMindApp : Form {
             }
 
             hostApp.Post(() => {
-                if (mySeq != ioLoadSeq) { return; }
+                if (mySeq != ioLoadSeq || canvas == null) { return; }
                 if (docGen != expectedDocGen || docEditSeq != expectedEditSeq || canvas.IsEditing()) {
                     SetStatusMessage(MindI18n.T("file.cancelled"));
                     RefreshStatusBar();
@@ -253,7 +274,9 @@ partial class ZanMindApp : Form {
     }
 
     static void SaveWorkbookAsync(string targetPath, Action continuation) {
-        if (saveInProgress) { return; }
+        if (saveInProgress || canvas == null || ui == null || targetPath == null || targetPath.Length == 0) { return; }
+        App hostApp = ui.GetApp();
+        if (hostApp == null) { return; }
         canvas.CommitInlineEdit();
         MindWorkbook wb = canvas.Workbook();
         if (wb == null) { return; }
@@ -261,7 +284,6 @@ partial class ZanMindApp : Form {
         saveInProgress = true;
         int expectedDocGen = docGen;
         int expectedEditSeq = docEditSeq;
-        App hostApp = ui.GetApp();
         SetStatusMessage(MindI18n.T("file.saving") + ": " + Path.GetFileName(targetPath) + " ...");
 
         TrackFileTask(Task.Run(() => {
@@ -291,12 +313,12 @@ partial class ZanMindApp : Form {
                 }
                 // 落盘的是保存开始那一刻的快照：只要期间文档被换过或被编辑过，
                 // 磁盘内容就落后于内存，不能清 dirty，也不能退出程序。
-                bool docUnchanged = (docGen == expectedDocGen) && (docEditSeq == expectedEditSeq) && !canvas.IsEditing();
+                bool docUnchanged = canvas != null && (docGen == expectedDocGen) && (docEditSeq == expectedEditSeq) && !canvas.IsEditing();
                 // An edit during save must not make our own write look like an external change.
-                if (docGen == expectedDocGen && (docUnchanged || currentFilePath == targetPath)) {
+                if (canvas != null && docGen == expectedDocGen && (docUnchanged || currentFilePath == targetPath)) {
                     CopyDiskState(snapshot, canvas.Workbook());
                 }
-                if (docUnchanged) {
+                if (docUnchanged && canvas != null) {
                     currentFilePath = targetPath;
                     MindWorkbook cur = canvas.Workbook();
                     if (cur != null) { cur.filePath = targetPath; }
@@ -319,6 +341,7 @@ partial class ZanMindApp : Form {
     }
 
     static void ExportPngDirect(string targetPath) {
+        if (canvas == null || targetPath == null || targetPath.Length == 0) { return; }
         bool ok = canvas.ExportPng(targetPath, 2.0);
         transientStatus = ok
             ? MindI18n.T("file.exported") + ": " + targetPath
@@ -327,16 +350,20 @@ partial class ZanMindApp : Form {
         RefreshStatusBar();
     }
 
-    static MindLayoutResult SnapshotExportLayout(MindWorkbook snapshot) {
+    static MindLayoutResult? SnapshotExportLayout(MindWorkbook snapshot) {
+        if (canvas == null || snapshot == null) { return null; }
         MindLayoutResult layout = canvas.Layout();
         return layout != null ? layout.WithSnapshotTopics(snapshot.ActiveSheet()) : null;
     }
 
     static void ExportSvgAsync(string targetPath) {
-        MindWorkbook copy = canvas.Workbook().SnapshotActiveSheet();
+        if (canvas == null || ui == null || targetPath == null || targetPath.Length == 0) { return; }
+        App hostApp = ui.GetApp();
+        MindWorkbook wb = canvas.Workbook();
+        if (hostApp == null || wb == null) { return; }
+        MindWorkbook copy = wb.SnapshotActiveSheet();
         MindTransfer<MindLayoutResult> geometry = new MindTransfer<MindLayoutResult>(SnapshotExportLayout(copy));
         MindTransfer<MindWorkbook> exportCopy = new MindTransfer<MindWorkbook>(copy);
-        App hostApp = ui.GetApp();
         SetStatusMessage("SVG ...");
 
         TrackFileTask(Task.Run(() => {
@@ -365,10 +392,11 @@ partial class ZanMindApp : Form {
     }
 
     static void ExportMarkdownAsync(string targetPath) {
+        if (canvas == null || ui == null || targetPath == null || targetPath.Length == 0) { return; }
         MindSheet active = canvas.ActiveSheet();
-        if (active == null) { return; }
-        MindTransfer<MindSheet> exportCopy = new MindTransfer<MindSheet>(active.CloneDeep());
         App hostApp = ui.GetApp();
+        if (active == null || hostApp == null) { return; }
+        MindTransfer<MindSheet> exportCopy = new MindTransfer<MindSheet>(active.CloneDeep());
         SetStatusMessage(MindI18n.T("tb.export") + ": " + Path.GetFileName(targetPath) + " ...");
 
         TrackFileTask(Task.Run(() => {
@@ -391,10 +419,11 @@ partial class ZanMindApp : Form {
     }
 
     static void ExportOpmlAsync(string targetPath) {
+        if (canvas == null || ui == null || targetPath == null || targetPath.Length == 0) { return; }
         MindSheet active = canvas.ActiveSheet();
-        if (active == null) { return; }
-        MindTransfer<MindSheet> exportCopy = new MindTransfer<MindSheet>(active.CloneDeep());
         App hostApp = ui.GetApp();
+        if (active == null || hostApp == null) { return; }
+        MindTransfer<MindSheet> exportCopy = new MindTransfer<MindSheet>(active.CloneDeep());
         SetStatusMessage("OPML ...");
 
         TrackFileTask(Task.Run(() => {
@@ -417,10 +446,13 @@ partial class ZanMindApp : Form {
     }
 
     static void ExportHtmlAsync(string targetPath) {
-        MindWorkbook copy = canvas.Workbook().SnapshotActiveSheet();
+        if (canvas == null || ui == null || targetPath == null || targetPath.Length == 0) { return; }
+        App hostApp = ui.GetApp();
+        MindWorkbook wb = canvas.Workbook();
+        if (hostApp == null || wb == null) { return; }
+        MindWorkbook copy = wb.SnapshotActiveSheet();
         MindTransfer<MindLayoutResult> geometry = new MindTransfer<MindLayoutResult>(SnapshotExportLayout(copy));
         MindTransfer<MindWorkbook> exportCopy = new MindTransfer<MindWorkbook>(copy);
-        App hostApp = ui.GetApp();
         SetStatusMessage("HTML ...");
 
         TrackFileTask(Task.Run(() => {
@@ -449,10 +481,11 @@ partial class ZanMindApp : Form {
     }
 
     static void ExportFreeMindAsync(string targetPath) {
+        if (canvas == null || ui == null || targetPath == null || targetPath.Length == 0) { return; }
         MindSheet active = canvas.ActiveSheet();
-        if (active == null) { return; }
-        MindTransfer<MindSheet> exportCopy = new MindTransfer<MindSheet>(active.CloneDeep());
         App hostApp = ui.GetApp();
+        if (active == null || hostApp == null) { return; }
+        MindTransfer<MindSheet> exportCopy = new MindTransfer<MindSheet>(active.CloneDeep());
         SetStatusMessage("FreeMind ...");
 
         TrackFileTask(Task.Run(() => {
@@ -475,10 +508,11 @@ partial class ZanMindApp : Form {
     }
 
     static void ExportMermaidAsync(string targetPath) {
+        if (canvas == null || ui == null || targetPath == null || targetPath.Length == 0) { return; }
         MindSheet active = canvas.ActiveSheet();
-        if (active == null) { return; }
-        MindTransfer<MindSheet> exportCopy = new MindTransfer<MindSheet>(active.CloneDeep());
         App hostApp = ui.GetApp();
+        if (active == null || hostApp == null) { return; }
+        MindTransfer<MindSheet> exportCopy = new MindTransfer<MindSheet>(active.CloneDeep());
         SetStatusMessage("Mermaid ...");
 
         TrackFileTask(Task.Run(() => {
@@ -501,10 +535,11 @@ partial class ZanMindApp : Form {
     }
 
     static void ExportCsvAsync(string targetPath) {
+        if (canvas == null || ui == null || targetPath == null || targetPath.Length == 0) { return; }
         MindSheet active = canvas.ActiveSheet();
-        if (active == null) { return; }
-        MindTransfer<MindSheet> exportCopy = new MindTransfer<MindSheet>(active.CloneDeep());
         App hostApp = ui.GetApp();
+        if (active == null || hostApp == null) { return; }
+        MindTransfer<MindSheet> exportCopy = new MindTransfer<MindSheet>(active.CloneDeep());
         SetStatusMessage("CSV ...");
 
         TrackFileTask(Task.Run(() => {
@@ -527,11 +562,12 @@ partial class ZanMindApp : Form {
     }
 
     static void InsertImageFromFileAsync(string imagePath) {
-        if (canvas == null || ui == null) { return; }
+        if (canvas == null || ui == null || imagePath == null || imagePath.Length == 0) { return; }
+        App hostApp = ui.GetApp();
+        if (hostApp == null) { return; }
         int expectedDocGen = docGen;
         MindSheet activeSheet = canvas.ActiveSheet();
         string expectedSheetId = activeSheet != null ? activeSheet.id : "";
-        App hostApp = ui.GetApp();
         TrackFileTask(Task.Run(() => {
             byte[]? data = null;
             int iw = 0;
@@ -549,11 +585,14 @@ partial class ZanMindApp : Form {
             } catch (Exception) {
                 ok = false;
             }
-            string ext = Path.GetExtension(imagePath).ToLower();
+            string rawExt = Path.GetExtension(imagePath);
+            string ext = rawExt != null ? rawExt.ToLower() : "";
             if (ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".gif" && ext != ".webp" && ext != ".bmp") {
                 ext = ".png";
             }
-            string resKey = "resources/" + Guid.New() + ext;
+            string resId = Guid.New();
+            if (resId == null || resId.Length == 0) { resId = MindIdGen.Next(); }
+            string resKey = "resources/" + resId + ext;
 
             hostApp.Post(() => {
                 if (docGen != expectedDocGen || canvas == null || canvas.IsEditing()) { return; }
