@@ -236,7 +236,7 @@ public class MindAnalytics {
             rollup.doneCount = childDone;
             rollup.totalCount = childTotal;
             rollup.percentSum = childPctSum;
-            map[topic.id] = rollup;
+            if (topic.id != null) { map[topic.id] = rollup; }
             doneCount = childDone;
             totalCount = childTotal;
             percentSum = childPctSum;
@@ -405,7 +405,7 @@ public class MindAnalytics {
             rollup.primaryKey = childKey;
             rollup.sumValue = childSum;
             rollup.count = childCount;
-            map[topic.id] = rollup;
+            if (topic.id != null) { map[topic.id] = rollup; }
             primaryKey = childKey;
             sumValue = childSum;
             count = childCount;
@@ -531,11 +531,15 @@ public class MindAnalytics {
                     }
                 }
             }
-            for (int i = 0; i < topic.detachedChildren.Count; i = i + 1) {
-                if (MindAnalytics.WalkSpotlight(topic.detachedChildren[i], taskMode, wantLbl, wantMk, q, res, depth + 1)) { anyChildVisible = true; }
+            if (topic.detachedChildren != null) {
+                for (int i = 0; i < topic.detachedChildren.Count; i = i + 1) {
+                    if (MindAnalytics.WalkSpotlight(topic.detachedChildren[i], taskMode, wantLbl, wantMk, q, res, depth + 1)) { anyChildVisible = true; }
+                }
             }
-            for (int i = 0; i < topic.summaryTopics.Count; i = i + 1) {
-                if (MindAnalytics.WalkSpotlight(topic.summaryTopics[i], taskMode, wantLbl, wantMk, q, res, depth + 1)) { anyChildVisible = true; }
+            if (topic.summaryTopics != null) {
+                for (int i = 0; i < topic.summaryTopics.Count; i = i + 1) {
+                    if (MindAnalytics.WalkSpotlight(topic.summaryTopics[i], taskMode, wantLbl, wantMk, q, res, depth + 1)) { anyChildVisible = true; }
+                }
             }
             MindTopic? bubble = topic.callout;
             if (bubble != null && MindAnalytics.WalkSpotlight(bubble, taskMode, wantLbl, wantMk, q, res, depth + 1)) {
@@ -543,7 +547,7 @@ public class MindAnalytics {
             }
         }
         if (selfMatch || anyChildVisible) {
-            res.visibleIds[topic.id] = true;
+            if (topic.id != null) { res.visibleIds[topic.id] = true; }
             return true;
         }
         return false;
@@ -556,6 +560,7 @@ public class MindAnalytics {
         Dict<string, bool> seen = new Dict<string, bool>();
         if (sheet == null || sheet.rootTopic == null) { return labels; }
         sheet.rootTopic.VisitTopics((MindTopic topic) => {
+            if (topic == null || topic.labels == null) { return; }
             for (int i = 0; i < topic.labels.Count; i = i + 1) {
                 string lbl = topic.labels[i] != null ? topic.labels[i].Trim() : "";
                 string key = lbl.ToLower();
@@ -596,14 +601,20 @@ public class MindAnalytics {
             items.Add(item);
         }
         string pTitle = topic.title != null ? topic.title : "";
-        for (int i = 0; i < topic.children.Count; i = i + 1) {
-            MindAnalytics.WalkBoardItems(topic.children[i], pTitle, depth + 1, tasksOnly, items);
+        if (topic.children != null) {
+            for (int i = 0; i < topic.children.Count; i = i + 1) {
+                MindAnalytics.WalkBoardItems(topic.children[i], pTitle, depth + 1, tasksOnly, items);
+            }
         }
-        for (int i = 0; i < topic.detachedChildren.Count; i = i + 1) {
-            MindAnalytics.WalkBoardItems(topic.detachedChildren[i], "", depth + 1, tasksOnly, items);
+        if (topic.detachedChildren != null) {
+            for (int i = 0; i < topic.detachedChildren.Count; i = i + 1) {
+                MindAnalytics.WalkBoardItems(topic.detachedChildren[i], "", depth + 1, tasksOnly, items);
+            }
         }
-        for (int i = 0; i < topic.summaryTopics.Count; i = i + 1) {
-            MindAnalytics.WalkBoardItems(topic.summaryTopics[i], pTitle, depth + 1, tasksOnly, items);
+        if (topic.summaryTopics != null) {
+            for (int i = 0; i < topic.summaryTopics.Count; i = i + 1) {
+                MindAnalytics.WalkBoardItems(topic.summaryTopics[i], pTitle, depth + 1, tasksOnly, items);
+            }
         }
         MindTopic? bubble = topic.callout;
         if (bubble != null) {
