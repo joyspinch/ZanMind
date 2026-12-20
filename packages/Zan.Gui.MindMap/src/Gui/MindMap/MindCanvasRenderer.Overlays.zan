@@ -199,7 +199,7 @@ public partial class MindCanvasRenderer {
         if (sn == null || sn.isSummary || sn.isCallout) { return; }
 
         bool isRoot = sheet != null && sheet.rootTopic != null && sn.topicId == sheet.rootTopic.id;
-        int multiCount = 1 + st.additionalSelection.Count;
+        int multiCount = 1 + (st.additionalSelection != null ? st.additionalSelection.Count : 0);
 
         List<string> labels = MindCanvasRenderer.s_quickLabels;
         List<int> acts = MindCanvasRenderer.s_quickActs;
@@ -352,7 +352,7 @@ public partial class MindCanvasRenderer {
             if (MindAnalytics.IsInternalTopicLink(href)) {
                 header = MindI18n.T("badge.internal_link");
                 MindInternalLinkTarget? target = MindAnalytics.ResolveInternalLink(st.workbook, href);
-                body = (target != null && target.sheetIndex >= 0) ? ("→ " + target.topicTitle) : href;
+                body = (target != null && target.sheetIndex >= 0) ? ("→ " + (target.topicTitle != null ? target.topicTitle : "")) : href;
             } else {
                 header = MindI18n.T("badge.hyperlink_open");
                 body = href;
@@ -469,10 +469,12 @@ public partial class MindCanvasRenderer {
         c.FillRoundRect(mx, my, mw, mh, 8, panelBg);
         c.DrawRoundRect(mx, my, mw, mh, 8, panelBorder, 1);
 
-        double bw = layout.maxX - layout.minX;
-        double bh = layout.maxY - layout.minY;
-        if (bw < 1.0) { bw = 1.0; }
-        if (bh < 1.0) { bh = 1.0; }
+        double minX = layout.minX == layout.minX ? layout.minX : 0.0;
+        double minY = layout.minY == layout.minY ? layout.minY : 0.0;
+        double bw = layout.maxX - minX;
+        double bh = layout.maxY - minY;
+        if (bw != bw || bw < 1.0) { bw = 1.0; }
+        if (bh != bh || bh < 1.0) { bh = 1.0; }
 
         int pad = 10;
         double innerW = (double)(mw - pad * 2);
@@ -481,8 +483,8 @@ public partial class MindCanvasRenderer {
         double sy = innerH / bh;
         double mScale = sx < sy ? sx : sy;
 
-        double ox = (double)mx + (double)pad + (innerW - bw * mScale) * 0.5 - layout.minX * mScale;
-        double oy = (double)my + (double)pad + (innerH - bh * mScale) * 0.5 - layout.minY * mScale;
+        double ox = (double)mx + (double)pad + (innerW - bw * mScale) * 0.5 - minX * mScale;
+        double oy = (double)my + (double)pad + (innerH - bh * mScale) * 0.5 - minY * mScale;
 
         c.PushClip(mx + 2, my + 2, mw - 4, mh - 4);
         try {

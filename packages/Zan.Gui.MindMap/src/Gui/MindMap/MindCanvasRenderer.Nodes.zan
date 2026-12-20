@@ -138,7 +138,7 @@ public partial class MindCanvasRenderer {
         int borderArgb = node.borderArgb != 0 ? node.borderArgb : MindTheme.ParseHexArgb(node.borderColor, MindTheme.ParseHexArgb(theme.subBorder, 0xFFE2E8F0));
         int branchArgb = node.branchArgb != 0 ? node.branchArgb : MindTheme.ParseHexArgb(node.branchColor, borderArgb);
         int bw = node.borderWidth > 0 ? MindCanvasRenderer.MaxI(1, MindCanvasRenderer.RoundInt((double)node.borderWidth * zoom)) : 0;
-        int rad = MindCanvasRenderer.ClampI(MindCanvasRenderer.RoundInt((double)node.cornerRadius * zoom), 2, sh / 2);
+        int rad = MindCanvasRenderer.ClampI(MindCanvasRenderer.RoundInt((double)node.cornerRadius * zoom), 1, MindCanvasRenderer.MaxI(1, sh / 2));
 
         bool isSelected = st.selectedTopicId == node.topicId || (additionalSelSet != null && additionalSelSet.ContainsKey(node.topicId));
         bool isHovered = st.hoverTopicId == node.topicId;
@@ -307,11 +307,13 @@ public partial class MindCanvasRenderer {
                     if (ly < lyTop - 2) { ly = lyTop; }
                     if (ly >= vy + vh) { break; }
                     if (ly + fh < vy) { continue; }
-                    if (Canvas.MeasureTextStyled(line, fs, node.fontFamily, node.bold, node.italic) > right - lx) {
-                        line = Ellipsis.Fit(line, (right - lx) * 9 / 10, fs);
+                    string fam = node.fontFamily != null ? node.fontFamily : "";
+                    int maxLineW = right - lx;
+                    if (maxLineW > 0 && Canvas.MeasureTextStyled(line, fs, fam, node.bold, node.italic) > maxLineW) {
+                        line = Ellipsis.Fit(line, maxLineW * 9 / 10, fs);
                     }
-                    if (node.italic || (node.fontFamily != null && node.fontFamily.Length > 0)) {
-                        c.DrawTextStyled(lx, ly, line, textArgb, fs, node.fontFamily != null ? node.fontFamily : "", node.bold, node.italic);
+                    if (node.italic || fam.Length > 0) {
+                        c.DrawTextStyled(lx, ly, line, textArgb, fs, fam, node.bold, node.italic);
                     } else if (node.bold) {
                         c.DrawTextBold(lx, ly, line, textArgb, fs);
                     } else {
@@ -342,7 +344,9 @@ public partial class MindCanvasRenderer {
                 int chipX = MindCanvasRenderer.WorldToScreenX(node.x + box.x, vx, st.panX, zoom);
                 int chipY = MindCanvasRenderer.WorldToScreenY(node.textY + node.textH + box.y, vy, st.panY, zoom);
                 int chipW = MindCanvasRenderer.RoundInt(box.w * zoom);
-                string lbl = Ellipsis.Fit(box.text, chipW - MindCanvasRenderer.RoundInt(6.0 * zoom), lblFs);
+                if (chipW <= 2 || chipH <= 2) { continue; }
+                string boxText = box.text != null ? box.text : "";
+                string lbl = Ellipsis.Fit(boxText, MindCanvasRenderer.MaxI(1, chipW - MindCanvasRenderer.RoundInt(6.0 * zoom)), lblFs);
                 c.FillRoundRect(chipX, chipY, chipW, chipH, chipRad, chipBg);
                 c.DrawTextCentered(chipX, chipY, chipW, chipH, lbl, chipFg, lblFs);
             }

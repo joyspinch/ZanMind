@@ -186,6 +186,7 @@ public partial class MindCanvasRenderer {
     private static List<double> s_relPtsY = new List<double>();
     private static List<int> s_relFxs = new List<int>();
     private static List<int> s_relFys = new List<int>();
+    private static Dict<string, bool> s_additionalSelSet = new Dict<string, bool>();
 
     public static int WorldToScreenX(double wx, int vx, double panX, double zoom) {
         return vx + MindCanvasRenderer.RoundInt((wx + panX) * zoom);
@@ -224,7 +225,8 @@ public partial class MindCanvasRenderer {
         MindRenderState st = state != null ? state : new MindRenderState();
         double zoom = st.zoom > 0.05 ? st.zoom : 1.0;
 
-        MindTheme theme = sheet != null ? sheet.ResolveTheme() : MindTheme.ById("");
+        MindTheme? resolvedTheme = sheet != null ? sheet.ResolveTheme() : null;
+        MindTheme theme = resolvedTheme != null ? resolvedTheme : MindTheme.ById("");
         int canvasBgArgb = MindTheme.ParseHexArgb(theme.canvasBg, 0xFFF8FAFC);
         int selectionArgb = MindTheme.ParseHexArgb(theme.selectionColor, 0xFF2563EB);
         int hoverArgb = MindTheme.ParseHexArgb(theme.hoverColor, 0xFF60A5FA);
@@ -269,10 +271,14 @@ public partial class MindCanvasRenderer {
         // 6. 主题节点 (Nodes: O(1) topicMap + O(1) 多选哈希查找)
         Dict<string, bool>? additionalSelSet = null;
         if (st.additionalSelection != null && st.additionalSelection.Count > 0) {
-            additionalSelSet = new Dict<string, bool>();
+            MindCanvasRenderer.s_additionalSelSet.Clear();
             for (int i = 0; i < st.additionalSelection.Count; i = i + 1) {
-                additionalSelSet[st.additionalSelection[i]] = true;
+                string addId = st.additionalSelection[i];
+                if (addId != null && addId.Length > 0) {
+                    MindCanvasRenderer.s_additionalSelSet[addId] = true;
+                }
             }
+            additionalSelSet = MindCanvasRenderer.s_additionalSelSet;
         }
         for (int i = 0; i < layout.nodes.Count; i = i + 1) {
             MindLayoutNode node = layout.nodes[i];
@@ -880,6 +886,9 @@ public partial class MindCanvasRenderer {
     }
 
     private static int RoundInt(double v) {
+        if (v != v) { return 0; }
+        if (v >= 2147483000.0) { return 2147483000; }
+        if (v <= -2147483000.0) { return -2147483000; }
         return v >= 0.0 ? (int)(v + 0.5) : (int)(v - 0.5);
     }
 
@@ -912,12 +921,15 @@ public partial class MindCanvasRenderer {
     }
 
     private static double FloorD(double v) {
+        if (v != v) { return 0.0; }
+        if (v >= 2147483000.0) { return 2147483000.0; }
+        if (v <= -2147483000.0) { return -2147483000.0; }
         int iv = (int)v;
         return (double)iv > v ? (double)(iv - 1) : (double)iv;
     }
 
     private static double SqrtD(double v) {
-        if (v <= 0.0) { return 0.0; }
+        if (v != v || v <= 0.0) { return 0.0; }
         double x = v;
         for (int i = 0; i < 16; i = i + 1) {
             x = 0.5 * (x + v / x);

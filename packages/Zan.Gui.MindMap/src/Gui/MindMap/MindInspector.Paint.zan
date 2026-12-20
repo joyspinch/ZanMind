@@ -627,8 +627,12 @@ public partial class MindInspector : Control {
                 curY = curY + noteInH + gap8;
 
                 // 超链接输入框 + 内部双链 / 打开按钮
-                int openHrefIdx = this.hits.Count;
-                this.hits.Add(new InspectorHit(innerX + innerW - linkBtnW, curY - 2, linkBtnW, linkBtnH, MindInspector.HIT_OPEN_HREF, 0, ""));
+                bool hasHref = topic.href != null && topic.href.Length > 0;
+                int openHrefIdx = -1;
+                if (hasHref) {
+                    openHrefIdx = this.hits.Count;
+                    this.hits.Add(new InspectorHit(innerX + innerW - linkBtnW, curY - 2, linkBtnW, linkBtnH, MindInspector.HIT_OPEN_HREF, 0, ""));
+                }
                 int linkTopicIdx = this.hits.Count;
                 int topicLinkX = innerX + innerW - linkBtnW * 2 - gap4;
                 this.hits.Add(new InspectorHit(topicLinkX, curY - 2, linkBtnW, linkBtnH, MindInspector.HIT_LINK_TOPIC, 0, ""));
@@ -637,7 +641,6 @@ public partial class MindInspector : Control {
                     bool hoveredLink = linkTopicIdx == this.hoverHitIndex;
                     c.DrawTextCentered(topicLinkX, curY - 2, linkBtnW, linkBtnH,
                         Ellipsis.Fit(MindI18n.T("insp.link_topic"), linkBtnW, smallFs), hoveredLink ? textPrimary : accentArgb, smallFs);
-                    bool hasHref = topic.href != null && topic.href.Length > 0;
                     if (hasHref) {
                         bool hovered = openHrefIdx == this.hoverHitIndex;
                         c.DrawTextCentered(innerX + innerW - linkBtnW, curY - 2, linkBtnW, linkBtnH,
@@ -734,12 +737,12 @@ public partial class MindInspector : Control {
             if (paint && c != null && this.contentHeight > bodyH && bodyH > 16) {
                 int barW = Math.Max(3, this.Sc(app, 4));
                 int barX = this.bx + this.bw - barW - this.Sc(app, 3);
-                int thumbH = bodyH * bodyH / this.contentHeight;
+                int thumbH = (int)((long)bodyH * (long)bodyH / (long)this.contentHeight);
                 if (thumbH < this.Sc(app, 24)) { thumbH = this.Sc(app, 24); }
                 if (thumbH > bodyH) { thumbH = bodyH; }
                 int maxScroll = this.contentHeight - bodyH;
                 int travel = bodyH - thumbH;
-                int thumbY = bodyY + (maxScroll > 0 ? (this.scrollY * travel / maxScroll) : 0);
+                int thumbY = bodyY + (maxScroll > 0 ? (int)((long)this.scrollY * (long)travel / (long)maxScroll) : 0);
                 c.FillRoundRect(barX, thumbY, barW, thumbH, barW / 2,
                     MindCanvasRenderer.WithAlpha(textSecondary, 90));
             }
