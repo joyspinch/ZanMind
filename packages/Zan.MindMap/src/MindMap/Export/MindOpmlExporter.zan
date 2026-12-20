@@ -6,6 +6,8 @@ namespace MindMap.Export;
 
 // OPML 2.0 标准大纲导出器
 public class MindOpmlExporter {
+    private const int MaxDepth = 256;
+
     public static string ExportSheet(MindSheet sheet) {
         if (sheet == null || sheet.rootTopic == null) { return ""; }
         StringBuilder sb = new StringBuilder();
@@ -18,7 +20,7 @@ public class MindOpmlExporter {
         sb.Append("</title>\n");
         sb.Append("  </head>\n");
         sb.Append("  <body>\n");
-        MindOpmlExporter.WriteOutline(sb, sheet.rootTopic, 2);
+        MindOpmlExporter.WriteOutline(sb, sheet.rootTopic, 2, 0);
         sb.Append("  </body>\n");
         sb.Append("</opml>\n");
         return sb.ToString();
@@ -42,8 +44,8 @@ public class MindOpmlExporter {
         }
     }
 
-    private static void WriteOutline(StringBuilder sb, MindTopic topic, int indentLevel) {
-        if (topic == null) { return; }
+    private static void WriteOutline(StringBuilder sb, MindTopic topic, int indentLevel, int depth) {
+        if (topic == null || depth > MindOpmlExporter.MaxDepth) { return; }
         MindOpmlExporter.AppendIndent(sb, indentLevel);
         sb.Append("<outline text=\"");
         sb.Append(MindOpmlExporter.EscapeAttr(topic.title != null ? topic.title : ""));
@@ -61,7 +63,7 @@ public class MindOpmlExporter {
             sb.Append("\"");
         }
 
-        bool hasChildren = topic.children != null && topic.children.Count > 0;
+        bool hasChildren = topic.children != null && topic.children.Count > 0 && depth < MindOpmlExporter.MaxDepth;
         if (!hasChildren) {
             sb.Append("/>\n");
             return;
@@ -69,7 +71,7 @@ public class MindOpmlExporter {
 
         sb.Append(">\n");
         for (int i = 0; i < topic.children.Count; i = i + 1) {
-            MindOpmlExporter.WriteOutline(sb, topic.children[i], indentLevel + 1);
+            MindOpmlExporter.WriteOutline(sb, topic.children[i], indentLevel + 1, depth + 1);
         }
         MindOpmlExporter.AppendIndent(sb, indentLevel);
         sb.Append("</outline>\n");

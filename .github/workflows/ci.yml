@@ -1,0 +1,121 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core-and-release-check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-arm64
+            os: macos-14
+            shell: bash
+            zanc_ext: ""
+            exe_ext: ""
+          - name: linux-x64
+            os: ubuntu-latest
+            shell: bash
+            zanc_ext: ""
+            exe_ext: ""
+          - name: windows-x64
+            os: windows-latest
+            shell: pwsh
+            zanc_ext: ".exe"
+            exe_ext: ".exe"
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Locate Zan toolchain
+        id: toolchain
+        shell: ${{ matrix.shell }}
+        run: |
+          if [ -n "${ZANC_BIN:-}" ] && [ -f "${ZANC_BIN}" ]; then
+            echo "zanc=${ZANC_BIN}" >> "$GITHUB_OUTPUT"
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          elif command -v zanc >/dev/null 2>&1; then
+            echo "zanc=$(command -v zanc)" >> "$GITHUB_OUTPUT"
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+        if: matrix.shell == 'bash'
+
+      - name: Locate Zan toolchain (Windows)
+        id: toolchain_win
+        shell: pwsh
+        if: matrix.shell == 'pwsh'
+        run: |
+          $zanc = $env:ZANC_BIN
+          if ($zanc -and (Test-Path $zanc)) {
+            "zanc=$zanc" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            "available=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          } elseif (Get-Command zanc -ErrorAction SilentlyContinue) {
+            "zanc=$((Get-Command zanc).Source)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+            "available=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          } else {
+            "available=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          }
+
+      - name: Validate project manifest and scripts
+        shell: python
+        run: |
+          import pathlib, sys
+          required = [
+              "VERSION",
+              "zan.proj",
+              "PRIVACY.md",
+              "src/ZanMindApp.html",
+              "packages/Zan.MindMap/tests/MindMapTests.zan",
+              "tests/MindCollabAccountTests.zan",
+          ]
+          missing = [p for p in required if not pathlib.Path(p).is_file()]
+          if missing:
+              print("Missing required files:", missing)
+              sys.exit(1)
+          print("Project structure validated:", len(required), "files checked.")
+
+      - name: Build & run core tests (checked + strict-runtime)
+        if: matrix.shell == 'bash' && steps.toolchain.outputs.available == 'true'
+        shell: bash
+        run: |
+          mkdir -p build
+          CORE_SRCS=$(find packages/Zan.MindMap/src -name '*.zan' | sort)
+          PKG_FLAG=""
+          if [ -n "${ZAN_PKG_DIR:-}" ] && [ -d "${ZAN_PKG_DIR}" ]; then
+            PKG_FLAG="--pkg-dir ${ZAN_PKG_DIR}"
+          fi
+          "${{ steps.toolchain.outputs.zanc }}" $CORE_SRCS packages/Zan.MindMap/tests/MindMapTests.zan \
+            --auto-stdlib $PKG_FLAG -g --checked --strict-runtime -o build/mindmap_tests
+          ./build/mindmap_tests
+          "${{ steps.toolchain.outputs.zanc }}" $CORE_SRCS tests/MindCollabAccountTests.zan \
+            --auto-stdlib $PKG_FLAG -g --checked --strict-runtime -o build/mind_collab_tests
+          ./build/mind_collab_tests
+
+      - name: Build desktop release binary (--publish)
+        if: matrix.shell == 'bash' && steps.toolchain.outputs.available == 'true'
+        shell: bash
+        run: |
+          ALL_SRCS=$(find packages/Zan.MindMap/src packages/Zan.Gui.MindMap/src src -name '*.zan' | sort)
+          PKG_FLAG=""
+          ICON_PATH=""
+          if [ -n "${ZAN_PKG_DIR:-}" ] && [ -d "${ZAN_PKG_DIR}" ]; then
+            PKG_FLAG="--pkg-dir ${ZAN_PKG_DIR}"
+            if [ -f "${ZAN_PKG_DIR}/zan-gui/src/Zan/Gui/icons/tabler.json" ]; then
+              ICON_PATH="${ZAN_PKG_DIR}/zan-gui/src/Zan/Gui/icons/tabler.json"
+            fi
+          fi
+          EMBED_ICON=""
+          if [ -n "$ICON_PATH" ]; then
+            EMBED_ICON="--embed ${ICON_PATH}=icons/tabler.json"
+          fi
+          "${{ steps.toolchain.outputs.zanc }}" $ALL_SRCS --auto-stdlib $PKG_FLAG \
+            --embed src/ZanMindApp.html=ZanMindApp.html $EMBED_ICON --publish -o build/ZanMind

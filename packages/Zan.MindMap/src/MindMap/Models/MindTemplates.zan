@@ -13,11 +13,11 @@ public class MindTemplateInfo {
     public string themeId;
 
     public MindTemplateInfo(string id, string title, string subtitle, MindStructure structure, string themeId) {
-        this.id = id;
-        this.title = title;
-        this.subtitle = subtitle;
+        this.id = id != null ? id : "";
+        this.title = title != null ? title : "";
+        this.subtitle = subtitle != null ? subtitle : "";
         this.structure = structure;
-        this.themeId = themeId;
+        this.themeId = themeId != null ? themeId : "";
     }
 }
 

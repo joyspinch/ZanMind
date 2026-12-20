@@ -6,6 +6,7 @@ namespace MindMap.Models;
 
 // 思维导图主题节点（严格单向父->子持有，禁止保存 parent 强引用以杜绝 ARC 循环泄漏）
 public class MindTopic {
+    public const int MaxTreeDepth = 256;
     public string id;
     public string title;
     public string note;
@@ -36,8 +37,8 @@ public class MindTopic {
     public JsonValue? rawExtra;
 
     public MindTopic(string id, string title) {
-        this.id = id;
-        this.title = title;
+        this.id = id != null ? id : "";
+        this.title = title != null ? title : "";
         this.note = "";
         this.noteHtml = "";
         this.href = "";
@@ -57,6 +58,7 @@ public class MindTopic {
         this.boundaries = new List<MindBoundary>();
         this.summaries = new List<MindSummary>();
         this.callout = null;
+        this.additionalCallouts = new List<MindTopic>();
         this.rawExtra = null;
     }
 
@@ -77,27 +79,46 @@ public class MindTopic {
 
     public MindTopic? FindById(string targetId) {
         if (targetId == null || targetId.Length == 0) { return null; }
+        return this.FindByIdAt(targetId, 0);
+    }
+
+    private MindTopic? FindByIdAt(string targetId, int depth) {
         if (this.id == targetId) { return this; }
-        for (int i = 0; i < this.children.Count; i = i + 1) {
-            MindTopic? hit = this.children[i].FindById(targetId);
-            if (hit != null) { return hit; }
+        if (depth >= MindTopic.MaxTreeDepth) { return null; }
+        int nextDepth = depth + 1;
+        if (this.children != null) {
+            for (int i = 0; i < this.children.Count; i = i + 1) {
+                MindTopic? ch = this.children[i];
+                if (ch == null) { continue; }
+                MindTopic? hit = ch.FindByIdAt(targetId, nextDepth);
+                if (hit != null) { return hit; }
+            }
         }
-        for (int i = 0; i < this.detachedChildren.Count; i = i + 1) {
-            MindTopic? hit = this.detachedChildren[i].FindById(targetId);
-            if (hit != null) { return hit; }
+        if (this.detachedChildren != null) {
+            for (int i = 0; i < this.detachedChildren.Count; i = i + 1) {
+                MindTopic? dc = this.detachedChildren[i];
+                if (dc == null) { continue; }
+                MindTopic? hit = dc.FindByIdAt(targetId, nextDepth);
+                if (hit != null) { return hit; }
+            }
         }
-        for (int i = 0; i < this.summaryTopics.Count; i = i + 1) {
-            MindTopic? hit = this.summaryTopics[i].FindById(targetId);
-            if (hit != null) { return hit; }
+        if (this.summaryTopics != null) {
+            for (int i = 0; i < this.summaryTopics.Count; i = i + 1) {
+                MindTopic? st = this.summaryTopics[i];
+                if (st == null) { continue; }
+                MindTopic? hit = st.FindByIdAt(targetId, nextDepth);
+                if (hit != null) { return hit; }
+            }
         }
         MindTopic? bubble = this.callout;
         if (bubble != null) {
-            MindTopic? hit = bubble.FindById(targetId);
+            MindTopic? hit = bubble.FindByIdAt(targetId, nextDepth);
             if (hit != null) { return hit; }
         }
         if (this.additionalCallouts != null) {
             foreach (MindTopic item in this.additionalCallouts) {
-                MindTopic? hit = item.FindById(targetId);
+                if (item == null) { continue; }
+                MindTopic? hit = item.FindByIdAt(targetId, nextDepth);
                 if (hit != null) { return hit; }
             }
         }
@@ -106,31 +127,50 @@ public class MindTopic {
 
     public MindTopic? FindParentOf(string childId) {
         if (childId == null || childId.Length == 0) { return null; }
-        for (int i = 0; i < this.children.Count; i = i + 1) {
-            if (this.children[i].id == childId) { return this; }
-            MindTopic? hit = this.children[i].FindParentOf(childId);
-            if (hit != null) { return hit; }
+        return this.FindParentOfAt(childId, 0);
+    }
+
+    private MindTopic? FindParentOfAt(string childId, int depth) {
+        if (depth >= MindTopic.MaxTreeDepth) { return null; }
+        int nextDepth = depth + 1;
+        if (this.children != null) {
+            for (int i = 0; i < this.children.Count; i = i + 1) {
+                MindTopic? ch = this.children[i];
+                if (ch == null) { continue; }
+                if (ch.id == childId) { return this; }
+                MindTopic? hit = ch.FindParentOfAt(childId, nextDepth);
+                if (hit != null) { return hit; }
+            }
         }
-        for (int i = 0; i < this.detachedChildren.Count; i = i + 1) {
-            if (this.detachedChildren[i].id == childId) { return this; }
-            MindTopic? hit = this.detachedChildren[i].FindParentOf(childId);
-            if (hit != null) { return hit; }
+        if (this.detachedChildren != null) {
+            for (int i = 0; i < this.detachedChildren.Count; i = i + 1) {
+                MindTopic? dc = this.detachedChildren[i];
+                if (dc == null) { continue; }
+                if (dc.id == childId) { return this; }
+                MindTopic? hit = dc.FindParentOfAt(childId, nextDepth);
+                if (hit != null) { return hit; }
+            }
         }
-        for (int i = 0; i < this.summaryTopics.Count; i = i + 1) {
-            if (this.summaryTopics[i].id == childId) { return this; }
-            MindTopic? hit = this.summaryTopics[i].FindParentOf(childId);
-            if (hit != null) { return hit; }
+        if (this.summaryTopics != null) {
+            for (int i = 0; i < this.summaryTopics.Count; i = i + 1) {
+                MindTopic? st = this.summaryTopics[i];
+                if (st == null) { continue; }
+                if (st.id == childId) { return this; }
+                MindTopic? hit = st.FindParentOfAt(childId, nextDepth);
+                if (hit != null) { return hit; }
+            }
         }
         MindTopic? bubble = this.callout;
         if (bubble != null) {
             if (bubble.id == childId) { return this; }
-            MindTopic? hit = bubble.FindParentOf(childId);
+            MindTopic? hit = bubble.FindParentOfAt(childId, nextDepth);
             if (hit != null) { return hit; }
         }
         if (this.additionalCallouts != null) {
             foreach (MindTopic item in this.additionalCallouts) {
+                if (item == null) { continue; }
                 if (item.id == childId) { return this; }
-                MindTopic? hit = item.FindParentOf(childId);
+                MindTopic? hit = item.FindParentOfAt(childId, nextDepth);
                 if (hit != null) { return hit; }
             }
         }
@@ -138,8 +178,9 @@ public class MindTopic {
     }
 
     public int IndexOfChild(string childId) {
+        if (childId == null || childId.Length == 0 || this.children == null) { return -1; }
         for (int i = 0; i < this.children.Count; i = i + 1) {
-            if (this.children[i].id == childId) { return i; }
+            if (this.children[i] != null && this.children[i].id == childId) { return i; }
         }
         return -1;
     }
@@ -154,26 +195,57 @@ public class MindTopic {
     }
 
     public int CountSubtree() {
+        return this.CountSubtreeAt(0);
+    }
+
+    private int CountSubtreeAt(int depth) {
         int total = 1;
-        for (int i = 0; i < this.children.Count; i = i + 1) {
-            total = total + this.children[i].CountSubtree();
+        if (depth >= MindTopic.MaxTreeDepth) { return total; }
+        int nextDepth = depth + 1;
+        if (this.children != null) {
+            for (int i = 0; i < this.children.Count; i = i + 1) {
+                if (this.children[i] != null) { total = total + this.children[i].CountSubtreeAt(nextDepth); }
+            }
         }
-        for (int i = 0; i < this.detachedChildren.Count; i = i + 1) {
-            total = total + this.detachedChildren[i].CountSubtree();
+        if (this.detachedChildren != null) {
+            for (int i = 0; i < this.detachedChildren.Count; i = i + 1) {
+                if (this.detachedChildren[i] != null) { total = total + this.detachedChildren[i].CountSubtreeAt(nextDepth); }
+            }
         }
         return total;
     }
 
     // 遍历与 FindById 顺序一致，包括自由主题、概要和标注。
     public void VisitTopics(Action<MindTopic> visit) {
+        if (visit == null) { return; }
+        this.VisitTopicsAt(visit, 0);
+    }
+
+    private void VisitTopicsAt(Action<MindTopic> visit, int depth) {
         visit(this);
-        for (int i = 0; i < this.children.Count; i = i + 1) { this.children[i].VisitTopics(visit); }
-        for (int i = 0; i < this.detachedChildren.Count; i = i + 1) { this.detachedChildren[i].VisitTopics(visit); }
-        for (int i = 0; i < this.summaryTopics.Count; i = i + 1) { this.summaryTopics[i].VisitTopics(visit); }
+        if (depth >= MindTopic.MaxTreeDepth) { return; }
+        int nextDepth = depth + 1;
+        if (this.children != null) {
+            for (int i = 0; i < this.children.Count; i = i + 1) {
+                if (this.children[i] != null) { this.children[i].VisitTopicsAt(visit, nextDepth); }
+            }
+        }
+        if (this.detachedChildren != null) {
+            for (int i = 0; i < this.detachedChildren.Count; i = i + 1) {
+                if (this.detachedChildren[i] != null) { this.detachedChildren[i].VisitTopicsAt(visit, nextDepth); }
+            }
+        }
+        if (this.summaryTopics != null) {
+            for (int i = 0; i < this.summaryTopics.Count; i = i + 1) {
+                if (this.summaryTopics[i] != null) { this.summaryTopics[i].VisitTopicsAt(visit, nextDepth); }
+            }
+        }
         MindTopic? bubble = this.callout;
-        if (bubble != null) { bubble.VisitTopics(visit); }
+        if (bubble != null) { bubble.VisitTopicsAt(visit, nextDepth); }
         if (this.additionalCallouts != null) {
-            foreach (MindTopic item in this.additionalCallouts) { item.VisitTopics(visit); }
+            foreach (MindTopic item in this.additionalCallouts) {
+                if (item != null) { item.VisitTopicsAt(visit, nextDepth); }
+            }
         }
     }
 
@@ -184,14 +256,21 @@ public class MindTopic {
             string oldId = topic.id;
             topic.id = MindIdGen.Next();
             if (oldId != null && oldId.Length > 0) { ids[oldId] = topic.id; }
-            for (int i = 0; i < topic.boundaries.Count; i = i + 1) { topic.boundaries[i].id = MindIdGen.Next(); }
+            if (topic.boundaries != null) {
+                for (int i = 0; i < topic.boundaries.Count; i = i + 1) {
+                    if (topic.boundaries[i] != null) { topic.boundaries[i].id = MindIdGen.Next(); }
+                }
+            }
         });
         this.VisitTopics((MindTopic topic) => {
             string mapped = "";
-            for (int i = 0; i < topic.summaries.Count; i = i + 1) {
-                MindSummary sm = topic.summaries[i];
-                sm.id = MindIdGen.Next();
-                if (sm.topicId != null && ids.TryGetValue(sm.topicId, out mapped)) { sm.topicId = mapped; }
+            if (topic.summaries != null) {
+                for (int i = 0; i < topic.summaries.Count; i = i + 1) {
+                    MindSummary sm = topic.summaries[i];
+                    if (sm == null) { continue; }
+                    sm.id = MindIdGen.Next();
+                    if (sm.topicId != null && ids.TryGetValue(sm.topicId, out mapped)) { sm.topicId = mapped; }
+                }
             }
             if (topic.href != null && topic.href.Length > 0) {
                 string target = MindAnalytics.ExtractInternalTopicId(topic.href);
@@ -204,6 +283,12 @@ public class MindTopic {
     }
 
     public MindTopic CloneDeep(bool regenerateIds) {
+        MindTopic c = this.CloneDeepAt(0);
+        if (regenerateIds) { c.RegenerateIds(); }
+        return c;
+    }
+
+    private MindTopic CloneDeepAt(int depth) {
         MindTopic c = new MindTopic(this.id, this.title);
         c.note = this.note;
         c.noteHtml = this.noteHtml;
@@ -214,39 +299,62 @@ public class MindTopic {
         c.hasCustomPos = this.hasCustomPos;
         c.posX = this.posX;
         c.posY = this.posY;
-        for (int i = 0; i < this.labels.Count; i = i + 1) { c.labels.Add(this.labels[i]); }
-        for (int i = 0; i < this.markers.Count; i = i + 1) { c.markers.Add(this.markers[i]); }
+        if (this.labels != null) {
+            for (int i = 0; i < this.labels.Count; i = i + 1) { c.labels.Add(this.labels[i]); }
+        }
+        if (this.markers != null) {
+            for (int i = 0; i < this.markers.Count; i = i + 1) { c.markers.Add(this.markers[i]); }
+        }
         MindImageRef? picture = this.image;
         if (picture != null) { c.image = picture.Clone(); }
         if (this.style != null) { c.style = this.style.Clone(); }
-        for (int i = 0; i < this.children.Count; i = i + 1) {
-            c.children.Add(this.children[i].CloneDeep(false));
+        if (this.boundaries != null) {
+            for (int i = 0; i < this.boundaries.Count; i = i + 1) {
+                if (this.boundaries[i] != null) {
+                    c.boundaries.Add(this.boundaries[i].Clone());
+                }
+            }
         }
-        for (int i = 0; i < this.detachedChildren.Count; i = i + 1) {
-            c.detachedChildren.Add(this.detachedChildren[i].CloneDeep(false));
-        }
-        for (int i = 0; i < this.summaryTopics.Count; i = i + 1) {
-            c.summaryTopics.Add(this.summaryTopics[i].CloneDeep(false));
-        }
-        for (int i = 0; i < this.boundaries.Count; i = i + 1) {
-            MindBoundary b = this.boundaries[i].Clone();
-            c.boundaries.Add(b);
-        }
-        for (int i = 0; i < this.summaries.Count; i = i + 1) {
-            MindSummary sm = this.summaries[i].Clone();
-            c.summaries.Add(sm);
-        }
-        MindTopic? bubble = this.callout;
-        if (bubble != null) { c.callout = bubble.CloneDeep(false); }
-        if (this.additionalCallouts != null) {
-            c.additionalCallouts = new List<MindTopic>();
-            foreach (MindTopic item in this.additionalCallouts) {
-                c.additionalCallouts.Add(item.CloneDeep(false));
+        if (this.summaries != null) {
+            for (int i = 0; i < this.summaries.Count; i = i + 1) {
+                if (this.summaries[i] != null) {
+                    c.summaries.Add(this.summaries[i].Clone());
+                }
             }
         }
         JsonValue? extras = this.rawExtra;
         if (extras != null) { c.rawExtra = extras.Clone(); }
-        if (regenerateIds) { c.RegenerateIds(); }
+        if (depth >= MindTopic.MaxTreeDepth) { return c; }
+        int nextDepth = depth + 1;
+        if (this.children != null) {
+            for (int i = 0; i < this.children.Count; i = i + 1) {
+                if (this.children[i] != null) {
+                    c.children.Add(this.children[i].CloneDeepAt(nextDepth));
+                }
+            }
+        }
+        if (this.detachedChildren != null) {
+            for (int i = 0; i < this.detachedChildren.Count; i = i + 1) {
+                if (this.detachedChildren[i] != null) {
+                    c.detachedChildren.Add(this.detachedChildren[i].CloneDeepAt(nextDepth));
+                }
+            }
+        }
+        if (this.summaryTopics != null) {
+            for (int i = 0; i < this.summaryTopics.Count; i = i + 1) {
+                if (this.summaryTopics[i] != null) {
+                    c.summaryTopics.Add(this.summaryTopics[i].CloneDeepAt(nextDepth));
+                }
+            }
+        }
+        MindTopic? bubble = this.callout;
+        if (bubble != null) { c.callout = bubble.CloneDeepAt(nextDepth); }
+        if (this.additionalCallouts != null) {
+            c.additionalCallouts = new List<MindTopic>();
+            foreach (MindTopic item in this.additionalCallouts) {
+                c.additionalCallouts.Add(item.CloneDeepAt(nextDepth));
+            }
+        }
         return c;
     }
 }

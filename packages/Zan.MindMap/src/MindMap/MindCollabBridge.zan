@@ -1,0 +1,351 @@
+using System;
+using System.Collections.Generic;
+using Zan.Collab;
+using Zan.Json;
+using MindMap.Models;
+
+namespace MindMap;
+
+// ZanMind 实时协同领域桥接器（headless，零 Gui 依赖）：
+//   - 将思维导图领域操作编码为 Zan.Collab 通用操作载荷（productId = "zan_mind"）；
+//   - 将远端定序后的 CollabOp 直接应用到 MindSheet 树结构，实现多人同步编辑。
+public static class MindCollabBridge {
+    public const string ProductId = "zan_mind";
+    public const string OpRenameTopic = "mind.rename_topic";
+    public const string OpAddChild = "mind.add_child";
+    public const string OpDeleteTopic = "mind.delete_topic";
+    public const string OpMoveTopic = "mind.move_topic";
+    public const string OpToggleFold = "mind.toggle_fold";
+    public const string OpSetNote = "mind.set_note";
+    public const string OpSetHref = "mind.set_href";
+    public const string OpSetStyle = "mind.set_style";
+    public const string OpToggleMarker = "mind.toggle_marker";
+    public const string OpSetLabel = "mind.set_label";
+    public const string OpAddRelationship = "mind.add_relationship";
+    public const string OpDeleteRelationship = "mind.delete_relationship";
+
+    public static string EncodeRenamePayload(string topicId, string newTitle) {
+        JsonValue obj = JsonValue.NewObject();
+        obj.PutStr("topicId", topicId == null ? "" : topicId.Trim());
+        obj.PutStr("title", newTitle == null ? "" : newTitle);
+        return obj.ToJson();
+    }
+
+    public static string EncodeAddChildPayload(string parentId, string childId, string title) {
+        JsonValue obj = JsonValue.NewObject();
+        obj.PutStr("parentId", parentId == null ? "" : parentId.Trim());
+        obj.PutStr("childId", childId == null ? "" : childId.Trim());
+        obj.PutStr("title", title == null ? "" : title);
+        return obj.ToJson();
+    }
+
+    public static string EncodeDeletePayload(string topicId) {
+        JsonValue obj = JsonValue.NewObject();
+        obj.PutStr("topicId", topicId == null ? "" : topicId.Trim());
+        return obj.ToJson();
+    }
+
+    public static string EncodeMovePayload(string topicId, string targetParentId, int insertIndex) {
+        JsonValue obj = JsonValue.NewObject();
+        obj.PutStr("topicId", topicId == null ? "" : topicId.Trim());
+        obj.PutStr("targetParentId", targetParentId == null ? "" : targetParentId.Trim());
+        obj.Set("index", JsonValue.NewInt(insertIndex));
+        return obj.ToJson();
+    }
+
+    public static string EncodeToggleFoldPayload(string topicId, bool folded) {
+        JsonValue obj = JsonValue.NewObject();
+        obj.PutStr("topicId", topicId == null ? "" : topicId.Trim());
+        obj.Set("folded", JsonValue.NewInt(folded ? 1 : 0));
+        return obj.ToJson();
+    }
+
+    public static string EncodeSetNotePayload(string topicId, string note) {
+        JsonValue obj = JsonValue.NewObject();
+        obj.PutStr("topicId", topicId == null ? "" : topicId.Trim());
+        obj.PutStr("note", note == null ? "" : note);
+        return obj.ToJson();
+    }
+
+    public static string EncodeSetHrefPayload(string topicId, string href) {
+        JsonValue obj = JsonValue.NewObject();
+        obj.PutStr("topicId", topicId == null ? "" : topicId.Trim());
+        obj.PutStr("href", href == null ? "" : href);
+        return obj.ToJson();
+    }
+
+    public static string EncodeSetStylePayload(
+        string topicId,
+        string? fillColor,
+        string? textColor,
+        string? borderColor,
+        int boldMode,
+        int italicMode,
+        int strikeMode,
+        int fontSize,
+        int shapeVal
+    ) {
+        JsonValue obj = JsonValue.NewObject();
+        obj.PutStr("topicId", topicId == null ? "" : topicId.Trim());
+        if (fillColor != null) { obj.PutStr("fillColor", fillColor); }
+        if (textColor != null) { obj.PutStr("textColor", textColor); }
+        if (borderColor != null) { obj.PutStr("borderColor", borderColor); }
+        if (boldMode != 0) { obj.Set("bold", JsonValue.NewInt(boldMode > 0 ? 1 : 0)); }
+        if (italicMode != 0) { obj.Set("italic", JsonValue.NewInt(italicMode > 0 ? 1 : 0)); }
+        if (strikeMode != 0) { obj.Set("strike", JsonValue.NewInt(strikeMode > 0 ? 1 : 0)); }
+        if (fontSize > 0) { obj.Set("fontSize", JsonValue.NewInt(fontSize)); }
+        if (shapeVal >= 0) { obj.Set("shape", JsonValue.NewInt(shapeVal)); }
+        return obj.ToJson();
+    }
+
+    public static string EncodeToggleMarkerPayload(string topicId, string markerId) {
+        JsonValue obj = JsonValue.NewObject();
+        obj.PutStr("topicId", topicId == null ? "" : topicId.Trim());
+        obj.PutStr("markerId", markerId == null ? "" : markerId.Trim());
+        return obj.ToJson();
+    }
+
+    public static string EncodeSetLabelPayload(string topicId, string label, bool remove) {
+        JsonValue obj = JsonValue.NewObject();
+        obj.PutStr("topicId", topicId == null ? "" : topicId.Trim());
+        obj.PutStr("label", label == null ? "" : label.Trim());
+        obj.Set("remove", JsonValue.NewInt(remove ? 1 : 0));
+        return obj.ToJson();
+    }
+
+    public static string EncodeAddRelationshipPayload(string relId, string end1Id, string end2Id, string title) {
+        JsonValue obj = JsonValue.NewObject();
+        obj.PutStr("relId", relId == null ? "" : relId.Trim());
+        obj.PutStr("end1Id", end1Id == null ? "" : end1Id.Trim());
+        obj.PutStr("end2Id", end2Id == null ? "" : end2Id.Trim());
+        obj.PutStr("title", title == null ? "" : title);
+        return obj.ToJson();
+    }
+
+    public static string EncodeDeleteRelationshipPayload(string relId) {
+        JsonValue obj = JsonValue.NewObject();
+        obj.PutStr("relId", relId == null ? "" : relId.Trim());
+        return obj.ToJson();
+    }
+
+    static bool RemoveTopicRecursive(MindTopic parent, string targetId, List<string> removedIds) {
+        if (parent == null || parent.children == null) { return false; }
+        for (int i = 0; i < parent.children.Count; i = i + 1) {
+            MindTopic child = parent.children[i];
+            if (child != null && child.id == targetId) {
+                child.VisitTopics((MindTopic t) => {
+                    if (t != null && t.id != null && t.id != "") { removedIds.Add(t.id); }
+                });
+                parent.children.RemoveAt(i);
+                return true;
+            }
+            if (MindCollabBridge.RemoveTopicRecursive(child, targetId, removedIds)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static void CleanDanglingRelationships(MindSheet sheet, List<string> removedIds) {
+        if (sheet == null || sheet.relationships == null || removedIds.Count == 0) { return; }
+        Dict<string, bool> dead = new Dict<string, bool>();
+        for (int i = 0; i < removedIds.Count; i = i + 1) { dead[removedIds[i]] = true; }
+        for (int i = sheet.relationships.Count - 1; i >= 0; i = i - 1) {
+            MindRelationship rel = sheet.relationships[i];
+            if (rel == null || dead.ContainsKey(rel.end1Id) || dead.ContainsKey(rel.end2Id)) {
+                sheet.relationships.RemoveAt(i);
+            }
+        }
+    }
+
+    public static bool ApplyRemoteOp(MindSheet sheet, CollabOp op) {
+        if (sheet == null || op == null || op.opType == null || op.opType == "") { return false; }
+        JsonValue? p = null;
+        try {
+            p = JsonValue.Parse(op.payloadJson == null ? "{}" : op.payloadJson);
+        } catch (Exception) {
+            return false;
+        }
+        if (p == null || !p.IsObject()) { return false; }
+
+        if (op.opType == MindCollabBridge.OpRenameTopic) {
+            string tid = p.Str("topicId", "").Trim();
+            string title = p.Str("title", "");
+            if (tid == "") { return false; }
+            MindTopic? target = sheet.FindTopic(tid);
+            if (target == null) { return false; }
+            target.title = title;
+            return true;
+        }
+
+        if (op.opType == MindCollabBridge.OpAddChild) {
+            string pid = p.Str("parentId", "").Trim();
+            string cid = p.Str("childId", "").Trim();
+            string title = p.Str("title", "");
+            if (pid == "") { return false; }
+            MindTopic? parent = sheet.FindTopic(pid);
+            if (parent == null) { return false; }
+            if (cid != "" && sheet.FindTopic(cid) != null) { return true; }
+            string finalId = cid != "" ? cid : MindIdGen.Next();
+            MindTopic child = new MindTopic(finalId, title);
+            parent.children.Add(child);
+            return true;
+        }
+
+        if (op.opType == MindCollabBridge.OpDeleteTopic) {
+            string tid = p.Str("topicId", "").Trim();
+            if (tid == "" || sheet.rootTopic == null || sheet.rootTopic.id == tid) { return false; }
+            List<string> removedIds = new List<string>();
+            if (!MindCollabBridge.RemoveTopicRecursive(sheet.rootTopic, tid, removedIds)) { return false; }
+            MindCollabBridge.CleanDanglingRelationships(sheet, removedIds);
+            return true;
+        }
+
+        if (op.opType == MindCollabBridge.OpMoveTopic) {
+            string tid = p.Str("topicId", "").Trim();
+            string dstId = p.Str("targetParentId", "").Trim();
+            int idx = p.Int("index", -1);
+            if (tid == "" || dstId == "" || tid == dstId || sheet.rootTopic == null || sheet.rootTopic.id == tid) {
+                return false;
+            }
+            MindTopic? topic = sheet.FindTopic(tid);
+            MindTopic? oldParent = sheet.FindParent(tid);
+            MindTopic? newParent = sheet.FindTopic(dstId);
+            if (topic == null || oldParent == null || newParent == null) { return false; }
+            if (topic.FindById(dstId) != null) { return false; } // cycle guard
+            int oldIdx = oldParent.IndexOfChild(tid);
+            if (oldIdx < 0) { return false; }
+            oldParent.children.RemoveAt(oldIdx);
+            if (idx < 0 || idx > newParent.children.Count) { idx = newParent.children.Count; }
+            newParent.children.Insert(idx, topic);
+            return true;
+        }
+
+        if (op.opType == MindCollabBridge.OpToggleFold) {
+            string tid = p.Str("topicId", "").Trim();
+            if (tid == "") { return false; }
+            MindTopic? target = sheet.FindTopic(tid);
+            if (target == null) { return false; }
+            target.folded = p.Int("folded", 0) != 0;
+            return true;
+        }
+
+        if (op.opType == MindCollabBridge.OpSetNote) {
+            string tid = p.Str("topicId", "").Trim();
+            if (tid == "") { return false; }
+            MindTopic? target = sheet.FindTopic(tid);
+            if (target == null) { return false; }
+            target.note = p.Str("note", "");
+            return true;
+        }
+
+        if (op.opType == MindCollabBridge.OpSetHref) {
+            string tid = p.Str("topicId", "").Trim();
+            if (tid == "") { return false; }
+            MindTopic? target = sheet.FindTopic(tid);
+            if (target == null) { return false; }
+            target.href = p.Str("href", "");
+            return true;
+        }
+
+        if (op.opType == MindCollabBridge.OpSetStyle) {
+            string tid = p.Str("topicId", "").Trim();
+            if (tid == "") { return false; }
+            MindTopic? target = sheet.FindTopic(tid);
+            if (target == null) { return false; }
+            if (target.style == null) { target.style = new MindStyle(); }
+            if (p.Has("fillColor")) { target.style.fillColor = p.Str("fillColor", ""); }
+            if (p.Has("textColor")) { target.style.textColor = p.Str("textColor", ""); }
+            if (p.Has("borderColor")) { target.style.borderColor = p.Str("borderColor", ""); }
+            if (p.Has("bold")) { target.style.fontBold = p.Int("bold", 0) != 0; }
+            if (p.Has("italic")) { target.style.fontItalic = p.Int("italic", 0) != 0; }
+            if (p.Has("strike")) { target.style.strikeThrough = p.Int("strike", 0) != 0; }
+            if (p.Has("fontSize")) {
+                int fs = p.Int("fontSize", 0);
+                if (fs >= 8 && fs <= 72) { target.style.fontSize = fs; }
+            }
+            if (p.Has("shape")) {
+                int sh = p.Int("shape", -1);
+                if (sh == 0) { target.style.shape = MindNodeShape.Auto; }
+                else if (sh == 1) { target.style.shape = MindNodeShape.RoundedRect; }
+                else if (sh == 2) { target.style.shape = MindNodeShape.Rect; }
+                else if (sh == 3) { target.style.shape = MindNodeShape.Capsule; }
+                else if (sh == 4) { target.style.shape = MindNodeShape.Underline; }
+                else if (sh == 5) { target.style.shape = MindNodeShape.Diamond; }
+            }
+            return true;
+        }
+
+        if (op.opType == MindCollabBridge.OpToggleMarker) {
+            string tid = p.Str("topicId", "").Trim();
+            string mid = p.Str("markerId", "").Trim();
+            if (tid == "" || mid == "") { return false; }
+            MindTopic? target = sheet.FindTopic(tid);
+            if (target == null) { return false; }
+            if (target.markers == null) { target.markers = new List<string>(); }
+            int idx = -1;
+            for (int i = 0; i < target.markers.Count; i = i + 1) {
+                if (target.markers[i] == mid) { idx = i; break; }
+            }
+            if (idx >= 0) { target.markers.RemoveAt(idx); }
+            else { target.markers.Add(mid); }
+            return true;
+        }
+
+        if (op.opType == MindCollabBridge.OpSetLabel) {
+            string tid = p.Str("topicId", "").Trim();
+            string lbl = p.Str("label", "").Trim();
+            bool remove = p.Int("remove", 0) != 0;
+            if (tid == "" || lbl == "") { return false; }
+            MindTopic? target = sheet.FindTopic(tid);
+            if (target == null) { return false; }
+            if (target.labels == null) { target.labels = new List<string>(); }
+            int idx = -1;
+            for (int i = 0; i < target.labels.Count; i = i + 1) {
+                if (target.labels[i] == lbl) { idx = i; break; }
+            }
+            if (remove) {
+                if (idx >= 0) { target.labels.RemoveAt(idx); }
+            } else if (idx < 0) {
+                target.labels.Add(lbl);
+            }
+            return true;
+        }
+
+        if (op.opType == MindCollabBridge.OpAddRelationship) {
+            string rid = p.Str("relId", "").Trim();
+            string e1 = p.Str("end1Id", "").Trim();
+            string e2 = p.Str("end2Id", "").Trim();
+            string title = p.Str("title", "");
+            if (e1 == "" || e2 == "" || e1 == e2) { return false; }
+            if (sheet.FindTopic(e1) == null || sheet.FindTopic(e2) == null) { return false; }
+            if (sheet.relationships == null) { sheet.relationships = new List<MindRelationship>(); }
+            if (rid != "") {
+                for (int i = 0; i < sheet.relationships.Count; i = i + 1) {
+                    if (sheet.relationships[i] != null && sheet.relationships[i].id == rid) { return true; }
+                }
+            }
+            MindRelationship rel = new MindRelationship();
+            rel.id = rid != "" ? rid : MindIdGen.Next();
+            rel.end1Id = e1;
+            rel.end2Id = e2;
+            rel.title = title;
+            sheet.relationships.Add(rel);
+            return true;
+        }
+
+        if (op.opType == MindCollabBridge.OpDeleteRelationship) {
+            string rid = p.Str("relId", "").Trim();
+            if (rid == "" || sheet.relationships == null) { return false; }
+            for (int i = 0; i < sheet.relationships.Count; i = i + 1) {
+                if (sheet.relationships[i] != null && sheet.relationships[i].id == rid) {
+                    sheet.relationships.RemoveAt(i);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        return false;
+    }
+}

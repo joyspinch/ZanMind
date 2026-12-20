@@ -1,0 +1,927 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using Zan.Gui;
+using Zan.Gui.Backend;
+using Zan.Gui.Widget;
+using MindMap;
+using MindMap.Models;
+using MindMap.Layout;
+using MindMap.Commands;
+
+namespace Gui.MindMap;
+
+// 原位编辑、连线模式、编辑命令与右键上下文菜单
+public partial class MindCanvas : Control {
+    // ==================== Inline Editing & Link Mode ====================
+
+    public override int PointerCursor() {
+        if (this.IsDisabled()) { return -1; }
+        if (this.dragMode == 1 || this.dragMode == 3 || this.dragMode == 5) { return 6; } // SizeAll 拖拽/平移
+        if (this.linkMode || this.dragMode == 4) { return 2; } // Cross 连线/框选
+        if (this.renderState.hoverQuickBarAct > 0 || this.renderState.hoverQuickAdd
+            || this.hoverFocusBanner || this.hoverMinimap
+            || this.hoverFoldTopicId.Length > 0 || this.renderState.hoverBadgeKind > 0
+            || this.hoverTopicId.Length > 0) {
+            return 0; // Hand 可点击/可操作
+        }
+        return -1;
+    }
+
+    internal void EmitFeedback(string kind, string message) {
+        this.lastFeedbackKind = kind != null ? kind : "";
+        this.lastFeedbackMessage = message != null ? message : "";
+        if (this.lastFeedbackMessage.Length > 0) {
+            this.ActionFeedback.Raise(this);
+        }
+    }
+
+    public void BeginInlineEdit(string topicId) {
+        this.BeginInlineEditInternal(topicId, null);
+    }
+
+    public void BeginInlineEditWithText(string topicId, string initialText) {
+        this.BeginInlineEditInternal(topicId, initialText);
+    }
+
+    private void BeginInlineEditInternal(string topicId, string? replaceText) {
+        this.CancelLinkMode();
+        MindSheet sheet = this.ActiveSheet();
+        if (sheet == null || topicId == null || topicId.Length == 0) { return; }
+
+        MindTopic? topic = sheet.FindTopic(topicId);
+        if (topic == null) { return; }
+
+        if (this.editingTopicId == topicId && this.inlineEdit.Visible) {
+            this.inlineEdit.Focus();
+            return;
+        }
+        if (this.editingTopicId.Length > 0) {
+            this.CommitInlineEdit();
+            topic = sheet.FindTopic(topicId);
+            if (topic == null) { return; }
+        }
+
+        if (this.layout == null || this.layout.FindNode(topicId) == null) {
+            MindCanvas.ExpandAncestorsOf(sheet.rootTopic, topicId);
+            this.RecomputeLayoutInternal();
+        }
+
+        if (this.selectedTopicId != topicId || this.renderState.additionalSelection.Count > 0) {
+            this.renderState.additionalSelection.Clear();
+            this.selectedTopicId = topicId;
+            this.renderState.selectedTopicId = topicId;
+            this.SelectionChanged.Raise(this);
+        }
+
+        this.EnsureNodeInViewport(topicId);
+
+        this.editingTopicId = topicId;
+        this.renderState.editingTopicId = topicId;
+        this.inlineEditHadFocus = false;
+        this.inlineEdit.SetProp("placeholder", MindI18n.T("canvas.edit_placeholder"));
+        this.inlineEdit.Visible = true;
+        if (replaceText != null) {
+            this.inlineEdit.SetText(replaceText);
+        } else {
+            this.inlineEdit.SetText(topic.title != null ? topic.title : "");
+            this.inlineEdit.SelectAll();
+        }
+        this.ArrangeInlineEdit();
+        this.inlineEdit.Focus();
+
+        this.SetStatus(MindI18n.T("status.editing_topic"));
+        this.RequestRedraw();
+    }
+
+    internal void OnInlineEditTextChanged() {
+        if (this.editingTopicId.Length > 0 && this.inlineEdit.Visible) {
+            this.ArrangeInlineEdit();
+            this.RequestRedraw();
+        }
+    }
+
+    public void CommitInlineEdit() {
+        if (this.editingTopicId.Length == 0) { return; }
+
+        string tid = this.editingTopicId;
+        string raw = this.inlineEdit.GetText();
+        string trimmed = raw != null ? raw.Trim() : "";
+
+        this.editingTopicId = "";
+        this.renderState.editingTopicId = "";
+        this.inlineEditHadFocus = false;
+        this.inlineEdit.Visible = false;
+
+        App app = this.FindApp();
+        if (app != null) {
+            this.Focus(app);
+        }
+
+        if (trimmed.Length > 0) {
+            bool changed = MindEditorOps.RenameTopic(this.Workbook(), this.history, tid, trimmed);
+            if (changed) {
+                this.dirty = true;
+                this.RecomputeLayoutInternal();
+                this.DocumentChanged.Raise(this);
+                this.SetStatus(MindI18n.TFmt("status.topic_updated", trimmed));
+                this.RequestRedraw();
+                return;
+            }
+        }
+
+        this.SetStatus(MindI18n.T("app.ready"));
+        this.RequestRedraw();
+    }
+
+    public void CancelInlineEdit() {
+        if (this.editingTopicId.Length == 0) { return; }
+
+        this.editingTopicId = "";
+        this.renderState.editingTopicId = "";
+        this.inlineEditHadFocus = false;
+        this.inlineEdit.Visible = false;
+
+        App app = this.FindApp();
+        if (app != null) {
+            this.Focus(app);
+        }
+
+        this.SetStatus(MindI18n.T("status.edit_cancelled"));
+        this.RequestRedraw();
+    }
+
+    public void BeginLinkMode() {
+        this.CommitEditIfActive();
+        string srcId = this.EnsureSelectionOrRoot();
+        if (srcId.Length == 0) { return; }
+
+        this.linkMode = true;
+        this.linkSourceId = srcId;
+        this.renderState.linkMode = true;
+        this.renderState.linkSourceId = srcId;
+
+        if (this.layout != null) {
+            MindLayoutNode? n = this.layout.FindNode(srcId);
+            if (n != null) {
+                this.renderState.cursorWorldX = n.x + n.w * 0.5;
+                this.renderState.cursorWorldY = n.y + n.h * 0.5;
+            }
+        }
+
+        this.SetStatus(MindI18n.T("status.link_mode"));
+        this.RequestRedraw();
+    }
+
+    public void CancelLinkMode() {
+        if (!this.linkMode) { return; }
+        this.linkMode = false;
+        this.linkSourceId = "";
+        this.renderState.linkMode = false;
+        this.renderState.linkSourceId = "";
+        this.SetStatus(MindI18n.T("status.link_cancelled"));
+        this.RequestRedraw();
+    }
+
+    // ==================== Editing Commands ====================
+
+    public void AddChildToSelected() {
+        this.CommitEditIfActive();
+        this.CancelLinkMode();
+
+        string parentId = this.EnsureSelectionOrRoot();
+        if (parentId.Length == 0) { return; }
+
+        string childId = MindEditorOps.AddChildTopic(this.Workbook(), this.history, parentId, MindI18n.T("topic.branch_default"));
+        if (childId.Length == 0) { return; }
+
+        this.AfterDocumentMutation(childId, true, MindI18n.T("status.child_added"));
+        this.BeginInlineEdit(childId);
+    }
+
+    public bool InsertSheet(MindSheet sheet, string label) {
+        MindWorkbook wb = this.Workbook();
+        if (wb == null || this.IsEditing() || !MindEditorOps.InsertSheet(wb, this.history, this.selectedTopicId, sheet, label)) { return false; }
+        this.dirty = true;
+        this.SwitchSheet(wb.activeSheetIndex);
+        return true;
+    }
+
+    public bool AppendTopicNote(string topicId, string content) {
+        if (this.IsEditing() || topicId == null || topicId.Length == 0 || content == null || content.Trim() == "") { return false; }
+        MindSheet sheet = this.ActiveSheet();
+        if (sheet == null) { return false; }
+        MindTopic? topic = sheet.FindTopic(topicId);
+        if (topic == null) { return false; }
+        string prefix = topic.note == null || topic.note == "" ? "" : topic.note + "\n\n";
+        if (!MindEditorOps.SetTopicNote(this.Workbook(), this.history, topicId, prefix + content)) { return false; }
+        this.AfterDocumentMutation(topicId, false, MindI18n.T("ai.note"));
+        return true;
+    }
+
+    public bool InsertBranch(string parentId, MindTopic branch) {
+        if (this.IsEditing()) { return false; }
+        if (!MindEditorOps.InsertBranch(this.Workbook(), this.history, parentId, branch)) { return false; }
+        this.CancelLinkMode();
+        this.AfterDocumentMutation(parentId, true, MindI18n.T("status.branch_inserted"));
+        return true;
+    }
+
+    public void AddSiblingToSelected() {
+        this.CommitEditIfActive();
+        this.CancelLinkMode();
+
+        string selId = this.EnsureSelectionOrRoot();
+        if (selId.Length == 0) { return; }
+
+        string sibId = MindEditorOps.AddSiblingTopic(this.Workbook(), this.history, selId, MindI18n.T("topic.branch_default"));
+        if (sibId.Length == 0) { return; }
+
+        this.AfterDocumentMutation(sibId, true, MindI18n.T("status.sibling_added"));
+        this.BeginInlineEdit(sibId);
+    }
+
+    public void InsertParentForSelected() {
+        this.CommitEditIfActive();
+        this.CancelLinkMode();
+
+        string selId = this.EnsureSelectionOrRoot();
+        if (selId.Length == 0) { return; }
+
+        MindSheet sheet = this.ActiveSheet();
+        if (sheet != null && sheet.rootTopic != null && selId == sheet.rootTopic.id) {
+            this.SetStatus(MindI18n.T("status.root_no_parent"));
+            return;
+        }
+
+        string newId = MindEditorOps.InsertParentTopic(this.Workbook(), this.history, selId, MindI18n.T("topic.parent_default"));
+        if (newId.Length == 0) { return; }
+
+        this.AfterDocumentMutation(newId, true, MindI18n.T("status.parent_inserted"));
+        this.BeginInlineEdit(newId);
+    }
+
+    public void DeleteSelected() {
+        this.CommitEditIfActive();
+        this.CancelLinkMode();
+
+        if (this.renderState.selectedAnnotationKind != 0) {
+            this.DeleteSelectedAnnotation();
+            return;
+        }
+
+        MindSheet sheet = this.ActiveSheet();
+        if (sheet == null || sheet.rootTopic == null) { return; }
+
+        List<string> multi = this.SelectedTopicIds();
+        if (multi.Count > 1) {
+            string nextMulti = MindEditorOps.DeleteTopics(this.Workbook(), this.history, this.selectedTopicId, multi);
+            if (nextMulti.Length > 0) {
+                this.renderState.additionalSelection.Clear();
+                string msg = MindI18n.TFmt("status.deleted_multi", Convert.ToString(multi.Count));
+                this.AfterDocumentMutation(nextMulti, false, msg);
+                this.EmitFeedback("undo", msg);
+            }
+            return;
+        }
+
+        string selId = this.EnsureSelectionOrRoot();
+        if (selId.Length == 0 || selId == sheet.rootTopic.id) {
+            this.SetStatus(MindI18n.T("status.root_no_delete"));
+            this.EmitFeedback("warning", MindI18n.T("status.root_no_delete"));
+            return;
+        }
+
+        MindTopic? doomed = sheet.FindTopic(selId);
+        string doomedName = (doomed != null && doomed.title != null && doomed.title.Length > 0) ? doomed.title : MindI18n.T("status.topic_fallback");
+        string nextId = MindEditorOps.DeleteTopic(this.Workbook(), this.history, selId);
+        if (nextId.Length == 0) { return; }
+
+        this.AfterDocumentMutation(nextId, false, MindI18n.TFmt("status.deleted_topic", doomedName));
+        this.EmitFeedback("undo", MindI18n.TFmt("status.deleted_topic_toast", doomedName));
+    }
+
+    public void ToggleFoldSelected() {
+        string selId = this.EnsureSelectionOrRoot();
+        if (selId.Length == 0) { return; }
+        this.ToggleFoldTopic(selId);
+    }
+
+    public void ToggleFoldTopic(string topicId) {
+        this.CommitEditIfActive();
+        if (topicId == null || topicId.Length == 0) { return; }
+
+        MindSheet sheet = this.ActiveSheet();
+        if (sheet == null) { return; }
+
+        bool ok = MindEditorOps.ToggleFold(this.Workbook(), this.history, topicId);
+        if (!ok) { return; }
+
+        string nextSel = this.selectedTopicId;
+        MindTopic? foldedTopic = sheet.FindTopic(topicId);
+        if (foldedTopic != null && foldedTopic.folded && nextSel != topicId && foldedTopic.ContainsDescendant(nextSel)) {
+            nextSel = topicId;
+        }
+
+        this.AfterDocumentMutation(nextSel, false, foldedTopic != null && foldedTopic.folded ? MindI18n.T("status.branch_folded") : MindI18n.T("status.branch_expanded"));
+    }
+
+    public void Undo() {
+        this.CancelInlineEdit();
+        this.CancelLinkMode();
+        if (!this.history.CanUndo()) {
+            this.SetStatus(MindI18n.T("status.nothing_to_undo"));
+            return;
+        }
+
+        string actionLbl = this.history.UndoLabel();
+        string nextSel = this.history.Undo(this.Workbook(), this.selectedTopicId);
+        MindSheet sheet = this.ActiveSheet();
+        if (sheet != null && (nextSel == null || nextSel.Length == 0 || sheet.FindTopic(nextSel) == null)) {
+            nextSel = sheet.rootTopic != null ? sheet.rootTopic.id : "";
+        }
+
+        string msg = actionLbl != null && actionLbl.Length > 0 ? MindI18n.TFmt("status.undone_fmt", actionLbl) : MindI18n.T("status.undone");
+        this.AfterDocumentMutation(nextSel, false, msg);
+        this.EmitFeedback("info", msg);
+    }
+
+    public void Redo() {
+        this.CancelInlineEdit();
+        this.CancelLinkMode();
+        if (!this.history.CanRedo()) {
+            this.SetStatus(MindI18n.T("status.nothing_to_redo"));
+            return;
+        }
+
+        string actionLbl = this.history.RedoLabel();
+        string nextSel = this.history.Redo(this.Workbook(), this.selectedTopicId);
+        MindSheet sheet = this.ActiveSheet();
+        if (sheet != null && (nextSel == null || nextSel.Length == 0 || sheet.FindTopic(nextSel) == null)) {
+            nextSel = sheet.rootTopic != null ? sheet.rootTopic.id : "";
+        }
+
+        string msg = actionLbl != null && actionLbl.Length > 0 ? MindI18n.TFmt("status.redone_fmt", actionLbl) : MindI18n.T("status.redone");
+        this.AfterDocumentMutation(nextSel, false, msg);
+        this.EmitFeedback("info", msg);
+    }
+
+    public void CopySelected() {
+        this.CommitEditIfActive();
+        MindTopic? t = this.SelectedTopic();
+        if (t == null) { return; }
+
+        this.clipboardTopic = t.CloneDeep(true);
+        string title = t.title != null ? t.title : "";
+        Clipboard.SetText(title);
+        string msg = MindI18n.TFmt("status.copied_topic", title);
+        this.SetStatus(msg);
+        this.EmitFeedback("info", msg);
+    }
+
+    public void CutSelected() {
+        this.CommitEditIfActive();
+        this.CancelLinkMode();
+
+        MindSheet sheet = this.ActiveSheet();
+        MindTopic? t = this.SelectedTopic();
+        if (t == null || sheet == null || sheet.rootTopic == null) { return; }
+        if (t.id == sheet.rootTopic.id) {
+            this.SetStatus(MindI18n.T("status.root_no_cut"));
+            this.EmitFeedback("warning", MindI18n.T("status.root_no_cut"));
+            return;
+        }
+
+        this.clipboardTopic = t.CloneDeep(true);
+        string title = t.title != null ? t.title : "";
+        Clipboard.SetText(title);
+
+        string nextId = MindEditorOps.DeleteTopic(this.Workbook(), this.history, t.id);
+        string msg = MindI18n.TFmt("status.cut_topic", title);
+        this.AfterDocumentMutation(nextId, false, msg);
+        this.EmitFeedback("undo", msg);
+    }
+
+    public void PasteIntoSelected() {
+        this.CommitEditIfActive();
+        this.CancelLinkMode();
+
+        string parentId = this.EnsureSelectionOrRoot();
+        MindSheet sheet = this.ActiveSheet();
+        if (sheet == null || parentId.Length == 0) { return; }
+
+        MindTopic? parent = sheet.FindTopic(parentId);
+        if (parent == null) { return; }
+
+        string sysText = Clipboard.GetText();
+        string trimmedSys = sysText != null ? sysText.Trim() : "";
+
+        MindTopic? toInsert = null;
+        MindTopic? clipboard = this.clipboardTopic;
+        if (clipboard != null) {
+            string clipTitle = clipboard.title != null ? clipboard.title.Trim() : "";
+            if (trimmedSys.Length == 0 || trimmedSys == clipTitle) {
+                toInsert = clipboard.CloneDeep(true);
+            }
+        }
+        if (toInsert == null) {
+            if (trimmedSys.Length == 0) {
+                this.SetStatus(MindI18n.T("status.clipboard_empty"));
+                return;
+            }
+            int pasted = MindEditorOps.InsertTopicsFromOutlineText(this.Workbook(), this.history, parent.id, sysText);
+            if (pasted > 0) {
+                string lastChildId = (parent.children != null && parent.children.Count > 0 && parent.children[parent.children.Count - 1] != null)
+                    ? parent.children[parent.children.Count - 1].id : parent.id;
+                this.AfterDocumentMutation(lastChildId, true, MindI18n.TFmt("status.pasted_outline", Convert.ToString(pasted)));
+            }
+            return;
+        }
+
+        this.history.PushUndo(this.Workbook(), parent.id, MindI18n.T("undo.paste_topic"));
+        toInsert.hasCustomPos = false;
+        toInsert.posX = 0.0;
+        toInsert.posY = 0.0;
+        parent.folded = false;
+        if (parent.children == null) { parent.children = new List<MindTopic>(); }
+        parent.children.Add(toInsert);
+        this.AfterDocumentMutation(toInsert.id, true, MindI18n.T("status.pasted_topic"));
+    }
+
+    public void DuplicateSelected() {
+        this.CommitEditIfActive();
+        this.CancelLinkMode();
+
+        string selId = this.EnsureSelectionOrRoot();
+        if (selId.Length == 0) { return; }
+
+        string dupId = MindEditorOps.DuplicateSubtree(this.Workbook(), this.history, selId);
+        if (dupId.Length == 0) {
+            this.SetStatus(MindI18n.T("status.root_no_duplicate"));
+            return;
+        }
+
+        this.AfterDocumentMutation(dupId, true, MindI18n.T("status.duplicated_branch"));
+    }
+
+    public void SetSheetStructure(int structure) {
+        this.CommitEditIfActive();
+        MindStructure st = MindStructure.MindMapBalanced;
+        if (structure == 0) { st = MindStructure.Inherit; }
+        else if (structure == 1) { st = MindStructure.MindMapBalanced; }
+        else if (structure == 2) { st = MindStructure.LogicRight; }
+        else if (structure == 3) { st = MindStructure.LogicLeft; }
+        else if (structure == 4) { st = MindStructure.OrgChartDown; }
+        else if (structure == 5) { st = MindStructure.TimelineHorizontal; }
+        else if (structure == 6) { st = MindStructure.FishboneLeftHeaded; }
+
+        if (MindEditorOps.SetSheetStructure(this.Workbook(), this.history, st)) {
+            this.AfterDocumentMutation(this.selectedTopicId, false, MindI18n.TFmt("status.structure_set", MindEnumCodec.StructureDisplayName(st)));
+            this.ApplyFitToView();
+            this.ViewportChanged.Raise(this);
+            this.RequestRedraw();
+        }
+    }
+
+    public void SetSheetTheme(string themeId) {
+        this.CommitEditIfActive();
+        if (MindEditorOps.SetSheetTheme(this.Workbook(), this.history, themeId)) {
+            MindTheme t = MindTheme.ById(themeId);
+            this.AfterDocumentMutation(this.selectedTopicId, false, MindI18n.TFmt("status.theme_set", t.DisplayName()));
+        }
+    }
+
+    public void SetSelectedShape(int shape) {
+        this.CommitEditIfActive();
+        string selId = this.EnsureSelectionOrRoot();
+        if (selId.Length == 0) { return; }
+
+        List<string> multi = this.SelectedTopicIds();
+        if (multi.Count > 1) {
+            if (MindEditorOps.BatchUpdateTopics(this.Workbook(), this.history, selId, multi, 0, 0, 0, 0, shape, null, null, null, null)) {
+                this.AfterDocumentMutation(selId, false, MindI18n.T("status.batch_shape_updated"));
+            }
+            return;
+        }
+
+        MindNodeShape sh = MindNodeShape.Auto;
+        if (shape == 1) { sh = MindNodeShape.RoundedRect; }
+        else if (shape == 2) { sh = MindNodeShape.Rect; }
+        else if (shape == 3) { sh = MindNodeShape.Capsule; }
+        else if (shape == 4) { sh = MindNodeShape.Underline; }
+        else if (shape == 5) { sh = MindNodeShape.Diamond; }
+
+        if (MindEditorOps.SetTopicShape(this.Workbook(), this.history, selId, sh)) {
+            this.AfterDocumentMutation(selId, false, MindI18n.T("status.shape_updated"));
+        }
+    }
+
+    public void SetSelectedFillColor(string hexColor) {
+        this.CommitEditIfActive();
+        string selId = this.EnsureSelectionOrRoot();
+        if (selId.Length == 0) { return; }
+
+        string col = hexColor != null ? hexColor : "";
+        List<string> multi = this.SelectedTopicIds();
+        if (multi.Count > 1) {
+            if (MindEditorOps.BatchUpdateTopics(this.Workbook(), this.history, selId, multi, 0, 0, 0, 0, -1, col, null, null, null)) {
+                this.AfterDocumentMutation(selId, false, MindI18n.T("status.batch_fill_updated"));
+            }
+            return;
+        }
+        if (MindEditorOps.SetTopicStyleColors(this.Workbook(), this.history, selId, col, null, null)) {
+            this.AfterDocumentMutation(selId, false, MindI18n.T("status.fill_updated"));
+        }
+    }
+
+    public void SetSelectedTextColor(string hexColor) {
+        this.CommitEditIfActive();
+        string selId = this.EnsureSelectionOrRoot();
+        if (selId.Length == 0) { return; }
+
+        string col = hexColor != null ? hexColor : "";
+        List<string> multi = this.SelectedTopicIds();
+        if (multi.Count > 1) {
+            if (MindEditorOps.BatchUpdateTopics(this.Workbook(), this.history, selId, multi, 0, 0, 0, 0, -1, null, col, null, null)) {
+                this.AfterDocumentMutation(selId, false, MindI18n.T("status.batch_text_color_updated"));
+            }
+            return;
+        }
+        if (MindEditorOps.SetTopicStyleColors(this.Workbook(), this.history, selId, null, col, null)) {
+            this.AfterDocumentMutation(selId, false, MindI18n.T("status.text_color_updated"));
+        }
+    }
+
+    public bool EditBranchAnnotation(string ownerId, string id, bool summary, string? title) {
+        if (this.IsEditing()) { return false; }
+        if (!MindEditorOps.EditBranchAnnotation(this.Workbook(), this.history, ownerId, id, summary, title)) { return false; }
+        this.AfterDocumentMutation(this.selectedTopicId, false, title == null ? MindI18n.T("status.annotation_deleted") : MindI18n.T("status.annotation_renamed"));
+        return true;
+    }
+
+    public bool EditRelationship(string id, string? title) {
+        if (this.IsEditing()) { return false; }
+        if (!MindEditorOps.EditRelationship(this.Workbook(), this.history, this.selectedTopicId, id, title)) { return false; }
+        this.AfterDocumentMutation(this.selectedTopicId, false, title == null ? MindI18n.T("status.relationship_deleted") : MindI18n.T("status.relationship_renamed"));
+        return true;
+    }
+
+    public bool SetBranchAnnotationRange(string ownerId, string id, bool summary, List<string> topicIds) {
+        this.CommitEditIfActive();
+        if (!MindEditorOps.SetBranchAnnotationRange(this.Workbook(), this.history, ownerId, id, summary, topicIds)) { return false; }
+        this.AfterDocumentMutation(this.selectedTopicId, false, MindI18n.T("status.annotation_range_updated"));
+        return true;
+    }
+
+    public bool SetTopicsBold(List<string> ids, bool bold) {
+        if (this.IsEditing()) { return false; }
+        if (!MindEditorOps.SetTopicsBold(this.Workbook(), this.history, this.selectedTopicId, ids, bold)) { return false; }
+        this.AfterDocumentMutation(this.selectedTopicId, false, MindI18n.T("status.batch_bold_updated"));
+        return true;
+    }
+
+    public void ToggleSelectedBold() {
+        this.CommitEditIfActive();
+        MindTopic? t = this.SelectedTopic();
+        if (t == null) { return; }
+
+        bool next = !(t.style != null && t.style.fontBold);
+        List<string> multi = this.SelectedTopicIds();
+        if (multi.Count > 1) {
+            if (MindEditorOps.BatchUpdateTopics(this.Workbook(), this.history, t.id, multi, next ? 1 : 2, 0, 0, 0, -1, null, null, null, null)) {
+                this.AfterDocumentMutation(t.id, false, next ? MindI18n.T("status.batch_bold_on") : MindI18n.T("status.batch_bold_off"));
+            }
+            return;
+        }
+
+        this.history.PushUndo(this.Workbook(), t.id, MindI18n.T("undo.toggle_bold"));
+        if (t.style == null) { t.style = new MindStyle(); }
+        t.style.fontBold = next;
+        this.AfterDocumentMutation(t.id, false, t.style.fontBold ? MindI18n.T("status.bold_on") : MindI18n.T("status.bold_off"));
+    }
+
+    public void ToggleSelectedItalic() {
+        this.CommitEditIfActive();
+        MindTopic? t = this.SelectedTopic();
+        if (t == null) { return; }
+
+        bool next = !(t.style != null && t.style.fontItalic);
+        List<string> multi = this.SelectedTopicIds();
+        if (multi.Count > 1) {
+            if (MindEditorOps.BatchUpdateTopics(this.Workbook(), this.history, t.id, multi, 0, next ? 1 : 2, 0, 0, -1, null, null, null, null)) {
+                this.AfterDocumentMutation(t.id, false, next ? MindI18n.T("status.batch_italic_on") : MindI18n.T("status.batch_italic_off"));
+            }
+            return;
+        }
+
+        this.history.PushUndo(this.Workbook(), t.id, MindI18n.T("undo.toggle_italic"));
+        if (t.style == null) { t.style = new MindStyle(); }
+        t.style.fontItalic = next;
+        this.AfterDocumentMutation(t.id, false, t.style.fontItalic ? MindI18n.T("status.italic_on") : MindI18n.T("status.italic_off"));
+    }
+
+    public void ToggleSelectedMarker(string markerId) {
+        this.CommitEditIfActive();
+        string selId = this.EnsureSelectionOrRoot();
+        if (selId.Length == 0) { return; }
+
+        List<string> multi = this.SelectedTopicIds();
+        if (multi.Count > 1) {
+            if (MindEditorOps.BatchUpdateTopics(this.Workbook(), this.history, selId, multi, 0, 0, 0, 0, -1, null, null, null, markerId)) {
+                this.AfterDocumentMutation(selId, false, MindI18n.T("status.batch_marker_updated"));
+            }
+            return;
+        }
+
+        if (MindEditorOps.ToggleMarker(this.Workbook(), this.history, selId, markerId)) {
+            this.AfterDocumentMutation(selId, false, MindI18n.T("status.marker_updated"));
+        }
+    }
+
+    public void AddLabelToSelected(string label) {
+        this.CommitEditIfActive();
+        string selId = this.EnsureSelectionOrRoot();
+        if (selId.Length == 0) { return; }
+
+        if (MindEditorOps.AddLabel(this.Workbook(), this.history, selId, label)) {
+            this.AfterDocumentMutation(selId, false, MindI18n.TFmt("status.label_added", label));
+        }
+    }
+
+    public void RemoveLabelFromSelected(string label) {
+        this.CommitEditIfActive();
+        string selId = this.EnsureSelectionOrRoot();
+        if (selId.Length == 0) { return; }
+
+        if (MindEditorOps.RemoveLabel(this.Workbook(), this.history, selId, label)) {
+            this.AfterDocumentMutation(selId, false, MindI18n.TFmt("status.label_removed", label));
+        }
+    }
+
+    public void SetSelectedNote(string note) {
+        this.CommitEditIfActive();
+        string selId = this.EnsureSelectionOrRoot();
+        if (selId.Length == 0) { return; }
+
+        if (MindEditorOps.SetTopicNote(this.Workbook(), this.history, selId, note)) {
+            this.AfterDocumentMutation(selId, false, MindI18n.T("status.note_updated"));
+        }
+    }
+
+    public void SetSelectedHref(string href) {
+        this.CommitEditIfActive();
+        string selId = this.EnsureSelectionOrRoot();
+        if (selId.Length == 0) { return; }
+
+        if (MindEditorOps.SetTopicHref(this.Workbook(), this.history, selId, href)) {
+            this.AfterDocumentMutation(selId, false, MindI18n.T("status.href_updated"));
+        }
+    }
+
+    public void AddBoundaryToSelected() {
+        this.CommitEditIfActive();
+        string selId = this.EnsureSelectionOrRoot();
+        if (selId.Length == 0) { return; }
+
+        string bid = MindEditorOps.AddBoundaryForTopic(this.Workbook(), this.history, selId, MindI18n.T("topic.boundary_default"));
+        if (bid.Length > 0) {
+            this.AfterDocumentMutation(selId, false, MindI18n.T("status.boundary_added"));
+        }
+    }
+
+    public void AddSummaryToSelected() {
+        this.CommitEditIfActive();
+        string selId = this.EnsureSelectionOrRoot();
+        if (selId.Length == 0) { return; }
+
+        string sid = MindEditorOps.AddSummaryForTopic(this.Workbook(), this.history, selId, MindI18n.T("topic.summary_default"));
+        if (sid.Length > 0) {
+            this.AfterDocumentMutation(selId, false, MindI18n.T("status.summary_added"));
+        }
+    }
+
+    public void AddNewSheet() {
+        this.CommitEditIfActive();
+        this.CancelLinkMode();
+        int idx = MindEditorOps.AddSheet(this.Workbook(), "");
+        if (idx >= 0) {
+            this.dirty = true;
+            this.SwitchSheet(idx);
+        }
+    }
+
+    private static string FormatMenuShortcut(string keys) {
+        if (keys == null || keys.Length == 0) { return ""; }
+#if MACOS
+        return keys.Replace("Ctrl+", "Cmd+").Replace("Alt+", "Opt+");
+#else
+        return keys;
+#endif
+    }
+
+    public void RemoveActiveSheet() {
+        this.CommitEditIfActive();
+        this.CancelLinkMode();
+        MindWorkbook wb = this.Workbook();
+        if (wb == null || wb.sheets == null || wb.sheets.Count <= 1) {
+            this.SetStatus(MindI18n.T("file.keep_one"));
+            return;
+        }
+        int cur = wb.activeSheetIndex;
+        if (cur < 0 || cur >= wb.sheets.Count) { cur = 0; }
+        MindSheet? curSheet = wb.sheets[cur];
+        string removedTitle = (curSheet != null && curSheet.title != null && curSheet.title.Trim().Length > 0)
+            ? curSheet.title.Trim() : MindI18n.TFmt("app.sheet_default", Convert.ToString(cur + 1));
+        if (MindEditorOps.RemoveSheet(wb, this.history, this.selectedTopicId, cur, MindI18n.T("undo.remove_sheet"))) {
+            this.dirty = true;
+            this.SwitchSheet(wb.activeSheetIndex);
+            string msg = MindI18n.TFmt("status.sheet_removed", removedTitle);
+            this.SetStatus(msg);
+            this.EmitFeedback("undo", msg);
+        }
+    }
+
+    public void ToggleMinimap() {
+        this.showMinimap = !this.showMinimap;
+        this.renderState.showMinimap = this.showMinimap;
+        this.SetStatus(this.showMinimap ? MindI18n.T("status.minimap_shown") : MindI18n.T("status.minimap_hidden"));
+        this.ViewportChanged.Raise(this);
+        this.RequestRedraw();
+    }
+
+    public void ToggleGrid() {
+        this.showGrid = !this.showGrid;
+        this.renderState.showGrid = this.showGrid;
+        this.SetStatus(this.showGrid ? MindI18n.T("status.grid_shown") : MindI18n.T("status.grid_hidden"));
+        this.ViewportChanged.Raise(this);
+        this.RequestRedraw();
+    }
+
+    // ==================== Right-click Context Menu ====================
+
+    // 右键打开上下文菜单：命中节点先选中再弹菜单（与 XMind 商业版一致）；
+    // 菜单项数据每次重建，动作全部转调已有 public 方法，不新增命令或改模型。
+    private void OpenContextMenu(App app, int screenX, int screenY, MindLayoutNode? hit) {
+        if (app == null || this.contextMenu == null) { return; }
+        if (this.IsEditing()) { this.CommitInlineEdit(); }
+
+        string targetId = (hit != null && hit.topicId != null) ? hit.topicId : "";
+        MindWorkbook wb = this.Workbook();
+        MindSheet? activeSheet = wb != null ? wb.ActiveSheet() : null;
+        MindTopic? hitTopic = (activeSheet != null && targetId.Length > 0) ? activeSheet.FindTopic(targetId) : null;
+        bool hasTopic = hitTopic != null;
+        if (hasTopic) {
+            // 若右键命中节点不在当前多选集合中，才切换单选（保留多选右键批量操作能力）
+            bool inCurrentSel = targetId == this.selectedTopicId || this.renderState.additionalSelection.Contains(targetId);
+            if (!inCurrentSel) {
+                this.SelectTopic(targetId, false);
+            }
+        }
+
+        List<MenuItem> items = new List<MenuItem>();
+        string selId = this.selectedTopicId;
+        bool hasSel = selId.Length > 0;
+
+        if (hasTopic && activeSheet != null) {
+            MindTopic? t = hitTopic;
+            bool isRoot = activeSheet.rootTopic != null && targetId == activeSheet.rootTopic.id;
+            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.edit"), "", "F2", MindCanvas.CtxEdit));
+            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.add_child"), "list-tree", "Tab", MindCanvas.CtxAddChild));
+            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.add_sibling"), "plus", "Enter", MindCanvas.CtxAddSibling));
+            items.Add(MenuItem.Item(MindI18n.T("ctx.insert_parent"), "box", MindCanvas.CtxInsertParent));
+            items.Add(MenuItem.Item(MindI18n.T("ctx.add_callout"), "message", MindCanvas.CtxAddCallout));
+            items.Add(MenuItem.Separator());
+            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.cycle_task"), "list-check", "Shift+Space", MindCanvas.CtxCycleTask));
+            if (!isRoot) {
+                items.Add(MenuItem.Shortcut(MindI18n.T("ctx.move_up"), "arrow-up", MindCanvas.FormatMenuShortcut("Alt+↑"), MindCanvas.CtxMoveUp));
+                items.Add(MenuItem.Shortcut(MindI18n.T("ctx.move_down"), "arrow-down", MindCanvas.FormatMenuShortcut("Alt+↓"), MindCanvas.CtxMoveDown));
+            }
+            items.Add(MenuItem.Item(MindI18n.T("ctx.create_relationship"), "link-plus", MindCanvas.CtxLinkMode));
+            items.Add(MenuItem.Item(MindI18n.T("insp.link_topic"), "link", MindCanvas.CtxLinkTopic));
+            items.Add(MenuItem.Item(MindI18n.T("ctx.edit_note"), "notes", MindCanvas.CtxEditNote));
+            items.Add(MenuItem.Item(MindI18n.T("tb.image"), "photo", MindCanvas.CtxInsertImage));
+            if (t != null && t.href != null && t.href.Length > 0) {
+                items.Add(MenuItem.Item(MindI18n.T("ctx.open_href"), "external-link", MindCanvas.CtxOpenHref));
+            }
+            items.Add(MenuItem.Shortcut(
+                this.focusedTopicId.Length > 0 ? MindI18n.T("ctx.exit_focus") : MindI18n.T("ctx.focus_branch"),
+                "target", "F6", MindCanvas.CtxFocusBranch));
+            items.Add(MenuItem.Separator());
+            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.copy_style"), "palette", MindCanvas.FormatMenuShortcut("Ctrl+Shift+C"), MindCanvas.CtxCopyStyle));
+            if (this.copiedStyle != null) {
+                items.Add(MenuItem.Shortcut(MindI18n.T("ctx.paste_style"), "brush", MindCanvas.FormatMenuShortcut("Ctrl+Shift+V"), MindCanvas.CtxPasteStyle));
+            }
+            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.copy"), "copy", MindCanvas.FormatMenuShortcut("Ctrl+C"), MindCanvas.CtxCopy));
+            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.cut"), "", MindCanvas.FormatMenuShortcut("Ctrl+X"), MindCanvas.CtxCut));
+            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.paste"), "clipboard", MindCanvas.FormatMenuShortcut("Ctrl+V"), MindCanvas.CtxPaste));
+            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.duplicate"), "", MindCanvas.FormatMenuShortcut("Ctrl+D"), MindCanvas.CtxDuplicate));
+            int selCount = this.SelectedTopicIds().Count;
+            string delLabel = selCount > 1 ? MindI18n.TFmt("ctx.delete_selected", Convert.ToString(selCount)) : MindI18n.T("ctx.delete");
+            MenuItem del = MenuItem.Shortcut(delLabel, "trash", "Del", MindCanvas.CtxDelete);
+            del.danger = true;
+            items.Add(del);
+        } else if (this.renderState.selectedAnnotationKind != 0) {
+            items.Add(MenuItem.Item(MindI18n.T("ctx.edit_annotation"), "edit", MindCanvas.CtxEditAnnotation));
+            MenuItem delAnn = MenuItem.Shortcut(MindI18n.T("ctx.delete_annotation"), "trash", "Del", MindCanvas.CtxDeleteAnnotation);
+            delAnn.danger = true;
+            items.Add(delAnn);
+        } else {
+            items.Add(MenuItem.Item(MindI18n.T("ctx.add_floating"), "plus", MindCanvas.CtxAddFloatingHere));
+            items.Add(MenuItem.Separator());
+            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.expand_all"), "arrows-maximize", MindCanvas.FormatMenuShortcut("Ctrl+Alt+E"), MindCanvas.CtxExpandAll));
+            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.collapse_all"), "arrows-minimize", MindCanvas.FormatMenuShortcut("Ctrl+Alt+C"), MindCanvas.CtxCollapseAll));
+            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.fit_view"), "maximize", "", MindCanvas.CtxFitView));
+            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.reset_zoom"), "", MindCanvas.FormatMenuShortcut("Ctrl+0"), MindCanvas.CtxResetZoom));
+            if (this.focusedTopicId.Length > 0) {
+                items.Add(MenuItem.Item(MindI18n.T("ctx.exit_focus"), "target", MindCanvas.CtxFocusBranch));
+            }
+            items.Add(MenuItem.Separator());
+            items.Add(MenuItem.Item(this.showMinimap ? MindI18n.T("insp.minimap_on") : MindI18n.T("insp.minimap_off"), "", MindCanvas.CtxToggleMinimap));
+            items.Add(MenuItem.Item(this.showGrid ? MindI18n.T("insp.grid_on") : MindI18n.T("insp.grid_off"), "layout-grid", MindCanvas.CtxToggleGrid));
+            if (hasSel) {
+                items.Add(MenuItem.Separator());
+                items.Add(MenuItem.Shortcut(MindI18n.T("ctx.paste"), "clipboard", MindCanvas.FormatMenuShortcut("Ctrl+V"), MindCanvas.CtxPaste));
+                items.Add(MenuItem.Shortcut(MindI18n.T("ctx.copy"), "copy", MindCanvas.FormatMenuShortcut("Ctrl+C"), MindCanvas.CtxCopy));
+            }
+        }
+
+        this.contextMenu.SetItems(items);
+        this.contextMenu.ShowAt(app, screenX, screenY);
+        this.RequestRedraw();
+    }
+
+    internal void DispatchContextMenuAction(int action) {
+        if (action == MindCanvas.CtxEdit) {
+            if (this.selectedTopicId.Length > 0) {
+                this.BeginInlineEdit(this.selectedTopicId);
+            }
+        } else if (action == MindCanvas.CtxAddChild) {
+            this.AddChildToSelected();
+        } else if (action == MindCanvas.CtxAddSibling) {
+            this.AddSiblingToSelected();
+        } else if (action == MindCanvas.CtxInsertParent) {
+            this.InsertParentForSelected();
+        } else if (action == MindCanvas.CtxDuplicate) {
+            this.DuplicateSelected();
+        } else if (action == MindCanvas.CtxCopy) {
+            this.CopySelected();
+        } else if (action == MindCanvas.CtxCut) {
+            this.CutSelected();
+        } else if (action == MindCanvas.CtxPaste) {
+            this.PasteIntoSelected();
+        } else if (action == MindCanvas.CtxDelete) {
+            this.DeleteSelected();
+        } else if (action == MindCanvas.CtxFitView) {
+            this.FitToView();
+        } else if (action == MindCanvas.CtxResetZoom) {
+            this.ResetZoom();
+        } else if (action == MindCanvas.CtxToggleMinimap) {
+            this.ToggleMinimap();
+        } else if (action == MindCanvas.CtxToggleGrid) {
+            this.ToggleGrid();
+        } else if (action == MindCanvas.CtxAddCallout) {
+            this.AddOrEditCalloutForSelected();
+        } else if (action == MindCanvas.CtxAddFloatingHere) {
+            this.AddFloatingTopicAt(this.lastContextWorldX, this.lastContextWorldY);
+        } else if (action == MindCanvas.CtxEditNote) {
+            this.NoteRequested.Raise(this);
+        } else if (action == MindCanvas.CtxInsertImage) {
+            this.ImageRequested.Raise(this);
+        } else if (action == MindCanvas.CtxOpenHref) {
+            this.OpenSelectedHref();
+        } else if (action == MindCanvas.CtxFocusBranch) {
+            this.ToggleFocusBranch();
+        } else if (action == MindCanvas.CtxCopyStyle) {
+            this.CopySelectedStyle();
+        } else if (action == MindCanvas.CtxPasteStyle) {
+            this.PasteStyleToSelected();
+        } else if (action == MindCanvas.CtxEditAnnotation) {
+            this.AnnotationEditRequested.Raise(this);
+        } else if (action == MindCanvas.CtxDeleteAnnotation) {
+            this.DeleteSelectedAnnotation();
+        } else if (action == MindCanvas.CtxCycleTask) {
+            this.CycleSelectedTaskStatus();
+        } else if (action == MindCanvas.CtxMoveUp) {
+            this.ReorderSelectedSibling(-1);
+        } else if (action == MindCanvas.CtxMoveDown) {
+            this.ReorderSelectedSibling(1);
+        } else if (action == MindCanvas.CtxLinkMode) {
+            this.BeginLinkMode();
+        } else if (action == MindCanvas.CtxLinkTopic) {
+            this.TopicLinkRequested.Raise(this);
+        } else if (action == MindCanvas.CtxExpandAll) {
+            this.ExpandAllTopics();
+        } else if (action == MindCanvas.CtxCollapseAll) {
+            this.CollapseAllTopics();
+        }
+    }
+
+    public bool ExportPng(string path, double scale) {
+        this.CommitEditIfActive();
+        MindSheet sheet = this.ActiveSheet();
+        bool ok = MindPngExporter.ExportSheetToPngWithWorkbook(sheet, this.layout, this.Workbook(), path, scale);
+        this.SetStatus(ok ? MindI18n.TFmt("status.png_exported", path) : MindI18n.T("status.png_export_failed"));
+        return ok;
+    }
+
+}

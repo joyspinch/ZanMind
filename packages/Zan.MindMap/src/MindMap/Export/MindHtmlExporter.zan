@@ -7,6 +7,8 @@ namespace MindMap.Export;
 
 // 单文件交互式 HTML 导出器（内嵌矢量 SVG + 滚轮缩放拖拽 + 可搜索大纲侧栏）
 public class MindHtmlExporter {
+    private const int MaxDepth = 256;
+
     public static string ExportSheet(MindSheet sheet, MindLayoutResult layout, MindWorkbook wb) {
         if (sheet == null) { return ""; }
         MindLayoutResult useLayout = layout != null
@@ -23,7 +25,8 @@ public class MindHtmlExporter {
         string fg = theme.isDark ? "#f1f5f9" : "#0f172a";
         string muted = theme.isDark ? "#94a3b8" : "#64748b";
         string border = theme.isDark ? "#1f2937" : "#e2e8f0";
-        string accent = theme.selectionColor != null && theme.selectionColor.Length > 0 ? theme.selectionColor : "#2563eb";
+        string accent = MindHtmlExporter.SafeCssColor(theme.selectionColor, "#2563eb");
+        string stageBg = MindHtmlExporter.SafeCssColor(theme.canvasBg, bg);
 
         StringBuilder sb = new StringBuilder();
         sb.Append("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n");
@@ -68,7 +71,7 @@ public class MindHtmlExporter {
         sb.Append(muted);
         sb.Append(";font-size:11px;display:block;margin-left:8px}\n");
         sb.Append(".stage{position:relative;overflow:hidden;cursor:grab;user-select:none;background:");
-        sb.Append(theme.canvasBg);
+        sb.Append(stageBg);
         sb.Append("}\n.stage:active{cursor:grabbing}\n#vp{position:absolute;left:0;top:0;transform-origin:0 0}\n");
         sb.Append("</style>\n</head>\n<body>\n<div id=\"app\" class=\"app\">\n");
         sb.Append("  <header class=\"top\">\n    <h1>");
@@ -83,7 +86,12 @@ public class MindHtmlExporter {
         sb.Append("    <input id=\"q\" class=\"search\" placeholder=\"Filter...\" oninput=\"filterTree(this.value)\">\n");
         sb.Append("    <div class=\"tree\" id=\"tree\"><ul>\n");
         if (sheet.rootTopic != null) {
-            MindHtmlExporter.WriteOutlineHtml(sb, sheet.rootTopic);
+            MindHtmlExporter.WriteOutlineHtml(sb, sheet.rootTopic, 0);
+            if (sheet.rootTopic.detachedChildren != null) {
+                for (int i = 0; i < sheet.rootTopic.detachedChildren.Count; i = i + 1) {
+                    MindHtmlExporter.WriteOutlineHtml(sb, sheet.rootTopic.detachedChildren[i], 1);
+                }
+            }
         }
         sb.Append("    </ul></div>\n  </aside>\n");
         sb.Append("  <main id=\"stage\" class=\"stage\"><div id=\"vp\">");
@@ -106,13 +114,13 @@ public class MindHtmlExporter {
         return sb.ToString();
     }
 
-    private static void WriteOutlineHtml(StringBuilder sb, MindTopic topic) {
-        if (topic == null) { return; }
+    private static void WriteOutlineHtml(StringBuilder sb, MindTopic topic, int depth) {
+        if (topic == null || depth > MindHtmlExporter.MaxDepth) { return; }
         sb.Append("<li>");
-        if (topic.href != null && topic.href.Length > 0) {
+        if (MindHtmlExporter.IsSafeWebHref(topic.href)) {
             sb.Append("<a href=\"");
-            sb.Append(MindHtmlExporter.Esc(topic.href));
-            sb.Append("\" target=\"_blank\" rel=\"noopener\">");
+            sb.Append(MindHtmlExporter.Esc(topic.href.Trim()));
+            sb.Append("\" target=\"_blank\" rel=\"noopener noreferrer\">");
             sb.Append(MindHtmlExporter.Esc(topic.title));
             sb.Append("</a>");
         } else {
@@ -123,18 +131,47 @@ public class MindHtmlExporter {
             sb.Append(MindHtmlExporter.Esc(topic.note));
             sb.Append("</span>");
         }
-        if (topic.children != null && topic.children.Count > 0) {
+        if (depth < MindHtmlExporter.MaxDepth && topic.children != null && topic.children.Count > 0) {
             sb.Append("<ul>");
             for (int i = 0; i < topic.children.Count; i = i + 1) {
-                MindHtmlExporter.WriteOutlineHtml(sb, topic.children[i]);
+                MindHtmlExporter.WriteOutlineHtml(sb, topic.children[i], depth + 1);
             }
             sb.Append("</ul>");
         }
         sb.Append("</li>\n");
     }
 
+    private static bool IsSafeWebHref(string href) {
+        if (href == null) { return false; }
+        string t = href.Trim();
+        if (t.Length == 0) { return false; }
+        for (int i = 0; i < t.Length; i = i + 1) {
+            int b = t[i] & 255;
+            if (b < 32 || b == 127) { return false; }
+        }
+        string low = t.ToLower();
+        return low.StartsWith("https://") || low.StartsWith("http://") || low.StartsWith("mailto:");
+    }
+
+    private static string SafeCssColor(string raw, string fallback) {
+        if (raw == null) { return fallback; }
+        string s = raw.Trim();
+        if (s.Length != 4 && s.Length != 7 && s.Length != 9) { return fallback; }
+        if (s[0] != '#') { return fallback; }
+        for (int i = 1; i < s.Length; i = i + 1) {
+            char c = s[i];
+            bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+            if (!ok) { return fallback; }
+        }
+        return s;
+    }
+
     private static string Esc(string s) {
         if (s == null || s.Length == 0) { return ""; }
-        return s.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\"", "&quot;");
+        return s.Replace("&", "&amp;")
+                .Replace("<", "&lt;")
+                .Replace(">", "&gt;")
+                .Replace("\"", "&quot;")
+                .Replace("'", "&#39;");
     }
 }

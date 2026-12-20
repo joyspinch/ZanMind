@@ -8,6 +8,12 @@ namespace MindMap.Models;
 public class MindIdGen {
     private static long s_seq = 1L;
     private static readonly long s_seed = MindIdGen.InitialSeed();
+    private static readonly string[] s_base36 = new string[] {
+        "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+        "a", "b", "c", "d", "e", "f", "g", "h", "i", "j",
+        "k", "l", "m", "n", "o", "p", "q", "r", "s", "t",
+        "u", "v", "w", "x", "y", "z"
+    };
 
     private static long InitialSeed() {
         long ms = DateTime.GetCurrentUnixMilliseconds();
@@ -22,19 +28,18 @@ public class MindIdGen {
     }
 
     private static string ToBase36(long v) {
-        string digits = "0123456789abcdefghijklmnopqrstuvwxyz";
         if (v <= 0L) { return "0"; }
-        List<int> buf = new List<int>();
+        int[] buf = new int[16];
+        int len = 0;
         long cur = v;
-        while (cur > 0L) {
-            int r = (int)(cur % 36L);
-            buf.Add(r);
+        while (cur > 0L && len < 16) {
+            buf[len] = (int)(cur % 36L);
+            len = len + 1;
             cur = cur / 36L;
         }
         StringBuilder sb = new StringBuilder();
-        for (int i = buf.Count - 1; i >= 0; i = i - 1) {
-            int idx = buf[i];
-            sb.Append(digits.Substring(idx, 1));
+        for (int i = len - 1; i >= 0; i = i - 1) {
+            sb.Append(MindIdGen.s_base36[buf[i]]);
         }
         return sb.ToString();
     }
@@ -51,8 +56,8 @@ public class MindSheet {
     public JsonValue? rawExtra;
 
     public MindSheet(string id, string title, string rootTitle) {
-        this.id = id;
-        this.title = title;
+        this.id = id != null ? id : "";
+        this.title = title != null ? title : "";
         this.rootTopic = new MindTopic(MindIdGen.Next(), rootTitle);
         this.rootTopic.structure = MindStructure.MindMapBalanced;
         this.relationships = new List<MindRelationship>();
@@ -81,6 +86,7 @@ public class MindSheet {
             else if (requireAll) { return result; }
         }
         this.rootTopic.VisitTopics((MindTopic topic) => {
+            if (topic == null || topic.id == null) { return; }
             MindTopic? hit = null;
             if (wanted.TryGetValue(topic.id, out hit) && hit == null) { wanted[topic.id] = topic; }
         });
@@ -114,10 +120,14 @@ public class MindSheet {
     public MindSheet CloneAsNew() {
         MindSheet copy = this.CloneDeep();
         copy.id = MindIdGen.Next();
-        if (copy.rootTopic != null) {
+        if (copy.rootTopic != null && copy.relationships != null) {
             Dict<string, string> ids = copy.rootTopic.RegenerateIds();
             for (int i = copy.relationships.Count - 1; i >= 0; i = i - 1) {
                 MindRelationship rel = copy.relationships[i];
+                if (rel == null || rel.end1Id == null || rel.end2Id == null) {
+                    copy.relationships.RemoveAt(i);
+                    continue;
+                }
                 string fromId = "";
                 string toId = "";
                 if (!ids.TryGetValue(rel.end1Id, out fromId) || !ids.TryGetValue(rel.end2Id, out toId)) {
@@ -137,8 +147,12 @@ public class MindSheet {
         if (this.rootTopic != null) {
             s.rootTopic = this.rootTopic.CloneDeep(false);
         }
-        for (int i = 0; i < this.relationships.Count; i = i + 1) {
-            s.relationships.Add(this.relationships[i].Clone());
+        if (this.relationships != null) {
+            for (int i = 0; i < this.relationships.Count; i = i + 1) {
+                if (this.relationships[i] != null) {
+                    s.relationships.Add(this.relationships[i].Clone());
+                }
+            }
         }
         s.themeId = this.themeId;
         JsonValue? savedTheme = this.rawTheme;
@@ -193,18 +207,22 @@ public class MindWorkbook {
         MindWorkbook snapshot = new MindWorkbook();
         MindSheet sheet = this.ActiveSheet().CloneDeep();
         snapshot.sheets.Add(sheet);
-        sheet.rootTopic.VisitTopics((MindTopic topic) => {
-            MindImageRef? picture = topic.image;
-            if (picture == null || picture.src == null) { return; }
-            string key = picture.src;
-            if (key.StartsWith("xap:")) { key = key.Substring(4); }
-            byte[]? bytes = this.GetResource(key);
-            if (bytes != null) { snapshot.PutResource(key, bytes); }
-        });
+        if (sheet.rootTopic != null) {
+            sheet.rootTopic.VisitTopics((MindTopic topic) => {
+                MindImageRef? picture = topic.image;
+                if (picture == null || picture.src == null) { return; }
+                string key = picture.src;
+                if (key.StartsWith("xap:")) { key = key.Substring(4); }
+                if (snapshot.resources.ContainsKey(key)) { return; }
+                byte[]? bytes = this.GetResource(key);
+                if (bytes != null) { snapshot.PutResource(key, bytes); }
+            });
+        }
         return snapshot;
     }
 
     public void PutResource(string entryPath, byte[] bytes) {
+        if (entryPath == null || entryPath.Length == 0) { return; }
         if (!this.resources.ContainsKey(entryPath)) {
             this.resourceOrder.Add(entryPath);
         }
@@ -212,6 +230,7 @@ public class MindWorkbook {
     }
 
     public byte[]? GetResource(string entryPath) {
+        if (entryPath == null || entryPath.Length == 0) { return null; }
         byte[] outBytes;
         if (this.resources.TryGetValue(entryPath, out outBytes)) {
             return outBytes;

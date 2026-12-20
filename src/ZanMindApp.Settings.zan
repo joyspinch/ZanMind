@@ -11,7 +11,31 @@ using MindMap.Models;
 partial class ZanMindApp {
     static ZanMindPrefs prefs = new ZanMindPrefs();
 
+    public static string PortableDataDir() {
+        string envDir = Environment.GetEnvironmentVariable("ZANMIND_PORTABLE_DIR");
+        if (envDir != null) {
+            string trimmed = envDir.Trim();
+            if (trimmed != "" && Path.IsPathRooted(trimmed)) { return trimmed; }
+        }
+        string cwd = Environment.CurrentDirectory;
+        if (cwd != null && cwd != "" && Path.IsPathRooted(cwd)) {
+            string dataDir = Path.Combine(cwd, "ZanMindData");
+            if (Directory.Exists(dataDir)
+                || File.Exists(Path.Combine(cwd, "ZanMind.portable"))
+                || File.Exists(Path.Combine(cwd, ".portable"))) {
+                return dataDir;
+            }
+        }
+        return "";
+    }
+
+    public static bool IsPortableMode() {
+        return PortableDataDir() != "";
+    }
+
     static string SettingsFilePath() {
+        string portable = PortableDataDir();
+        if (portable != "") { return Path.Combine(portable, "settings.json"); }
         string baseDir = "";
 #if WINDOWS
         baseDir = Environment.GetEnvironmentVariable("LOCALAPPDATA");
@@ -51,14 +75,16 @@ partial class ZanMindApp {
         MindI18n.SetLanguage(resolvedLang);
         Lang.Set(resolvedLang);
 
-        if (!loaded) {
-            app.Post(() => { ShowToast("warning", MindI18n.T("settings.unreadable")); });
-        } else if (prefs.hasLegacyKey) {
-            bool migrated = prefs.Migrate();
-            app.Post(() => { ShowToast("warning", MindI18n.T(migrated ? "ai.migrated" : "ai.migration_failed")); });
-        }
-        if (app != null && prefs.skinIndex >= 0) {
-            app.EnableSkins(prefs.skinIndex);
+        if (app != null) {
+            if (!loaded) {
+                app.Post(() => { ShowToast("warning", MindI18n.T("settings.unreadable")); });
+            } else if (prefs.hasLegacyKey) {
+                bool migrated = prefs.Migrate();
+                app.Post(() => { ShowToast("warning", MindI18n.T(migrated ? "ai.migrated" : "ai.migration_failed")); });
+            }
+            if (prefs.skinIndex >= 0) {
+                app.EnableSkins(prefs.skinIndex);
+            }
         }
     }
 
@@ -126,7 +152,9 @@ partial class ZanMindApp {
     // Reserve room for the active sheet, its close button and the add button.
     // At smaller widths retain every action and expose the caption in its tip.
     static void RefreshSheetBar() {
+        if (ui == null) { return; }
         App app = ui.GetApp();
+        if (app == null || app.window == null) { return; }
         int width = app.window.ClientWidth();
         bool compact = width < app.Scale(1240);
         bool tight = width < app.Scale(1060);
@@ -140,15 +168,21 @@ partial class ZanMindApp {
         SheetAction("BtnAiBranch", "bar.ai", false, "Ctrl+Shift+A");
         SheetAction("BtnZen", "bar.zen", compact, "F11");
         SheetAction("BtnCmd", "bar.commands", tight, "Ctrl+K");
-        ((Button)ui.Ctl("BtnLang")).SetText(MindI18n.LanguageShortLabel(MindI18n.Language()));
-        ((Button)ui.Ctl("BtnZoomFit")).SetText(MindI18n.T("bar.fit"));
+        SheetAction("BtnAccount", "account.title", compact, "");
+        Button langBtn = (Button)ui.Ctl("BtnLang");
+        if (langBtn != null) { langBtn.SetText(MindI18n.LanguageShortLabel(MindI18n.Language())); }
+        Button fitBtn = (Button)ui.Ctl("BtnZoomFit");
+        if (fitBtn != null) { fitBtn.SetText(MindI18n.T("bar.fit")); }
         if (transientStatus != "") { SetStatusMessage(transientStatus); }
     }
 
     static void SheetAction(string id, string key, bool compact, string shortcut) {
+        if (ui == null) { return; }
         Button btn = (Button)ui.Ctl(id);
+        if (btn == null) { return; }
         string label = MindI18n.T(key);
-        btn.Tip = shortcut == "" ? label : label + " · " + shortcut;
+        string fmt = FormatShortcut(shortcut);
+        btn.Tip = fmt == "" ? label : label + " · " + fmt;
         btn.ClassName = compact ? "text tiny icon-only" : "text tiny";
         btn.SetText(compact ? "" : label);
     }
@@ -158,6 +192,7 @@ partial class ZanMindApp {
         App app = ui.GetApp();
         if (app == null) { return; }
 
+        MindUiScope scope = new MindUiScope();
         Flex root = Flex.Column();
         root.ClassName = "column gap-small";
 
@@ -192,8 +227,45 @@ partial class ZanMindApp {
         skinRow.Add(btnDark);
         root.Add(skinRow);
 
-        // 3. AI 服务配置
+        // 2.5 Zan 账户与授权状态
+        root.Add(new Label(MindI18n.T("account.title")));
+        Flex accRow = Flex.Row();
+        accRow.ClassName = "row gap-small align-center";
+        string accBadge = AccountStatusBadge();
+        string accSummary = accBadge != "" ? accBadge : ActiveMindEntitlement().SummaryLine();
+        if (IsPortableMode()) { accSummary = accSummary + " · " + MindI18n.T("account.portable_mode"); }
+        Label accLbl = new Label(accSummary);
+        accLbl.ClassName = "text-secondary";
+        accLbl.InlineStyle("flex:1;min-width:0");
+        Button btnSettingsAccount = new Button(MindI18n.T(accBadge != "" ? "account.manage" : "account.sign_in"));
+        btnSettingsAccount.ControlId = "BtnSettingsAccount";
+        btnSettingsAccount.ClassName = "secondary small";
+        btnSettingsAccount.InlineStyle("flex-shrink:0");
+        accRow.Add(accLbl);
+        accRow.Add(btnSettingsAccount);
+        root.Add(accRow);
+
+        // 3. AI 服务配置（含一键预设）
         root.Add(new Label(MindI18n.T("dlg.ai_section")));
+        Flex presetRow = Flex.Row();
+        presetRow.ClassName = "row gap-small align-center";
+        Label presetLbl = new Label(MindI18n.T("ai.presets"));
+        presetLbl.ClassName = "text-secondary";
+        Button btnOpenAi = new Button("OpenAI");
+        Button btnAnthropic = new Button("Anthropic");
+        Button btnDeepSeek = new Button("DeepSeek");
+        Button btnOllama = new Button("Ollama");
+        btnOpenAi.ClassName = "secondary tiny";
+        btnAnthropic.ClassName = "secondary tiny";
+        btnDeepSeek.ClassName = "secondary tiny";
+        btnOllama.ClassName = "secondary tiny";
+        presetRow.Add(presetLbl);
+        presetRow.Add(btnOpenAi);
+        presetRow.Add(btnAnthropic);
+        presetRow.Add(btnDeepSeek);
+        presetRow.Add(btnOllama);
+        root.Add(presetRow);
+
         FormGroup provider = new FormGroup();
         provider.LabelPlacement("left");
         provider.LabelWidth(0);
@@ -226,18 +298,24 @@ partial class ZanMindApp {
         dialog.Width(620);
         SetModalBody(dialog, root);
 
-        btnZh.Click.Add(() => { SwitchLanguageLive(MindI18n.LangZh); dialog.Hide(); OnOpenSettings(); });
-        btnZhTw.Click.Add(() => { SwitchLanguageLive(MindI18n.LangZhTw); dialog.Hide(); OnOpenSettings(); });
-        btnEn.Click.Add(() => { SwitchLanguageLive(MindI18n.LangEn); dialog.Hide(); OnOpenSettings(); });
-        btnEs.Click.Add(() => { SwitchLanguageLive(MindI18n.LangEs); dialog.Hide(); OnOpenSettings(); });
-        btnLight.Click.Add(() => {
-            if (!prefs.SetSkin(0)) { outcome.Text.Set(MindI18n.T("ai.save_failed")); return; }
+        scope.OnClick(btnSettingsAccount, () => { dialog.Hide(); OpenAccountDialog(); });
+        scope.OnClick(btnOpenAi, () => { protocol.SetIndex(0); urlIn.SetText("https://api.openai.com/v1"); modelIn.SetText("gpt-4o-mini"); app.RequestRedraw(); });
+        scope.OnClick(btnAnthropic, () => { protocol.SetIndex(1); urlIn.SetText("https://api.anthropic.com"); modelIn.SetText("claude-sonnet-4-20250514"); app.RequestRedraw(); });
+        scope.OnClick(btnDeepSeek, () => { protocol.SetIndex(0); urlIn.SetText("https://api.deepseek.com/v1"); modelIn.SetText("deepseek-chat"); app.RequestRedraw(); });
+        scope.OnClick(btnOllama, () => { protocol.SetIndex(0); urlIn.SetText("http://127.0.0.1:11434/v1"); modelIn.SetText("qwen2.5:7b"); app.RequestRedraw(); });
+
+        scope.OnClick(btnZh, () => { SwitchLanguageLive(MindI18n.LangZh); dialog.Hide(); OnOpenSettings(); });
+        scope.OnClick(btnZhTw, () => { SwitchLanguageLive(MindI18n.LangZhTw); dialog.Hide(); OnOpenSettings(); });
+        scope.OnClick(btnEn, () => { SwitchLanguageLive(MindI18n.LangEn); dialog.Hide(); OnOpenSettings(); });
+        scope.OnClick(btnEs, () => { SwitchLanguageLive(MindI18n.LangEs); dialog.Hide(); OnOpenSettings(); });
+        scope.OnClick(btnLight, () => {
+            if (!prefs.SetSkin(0)) { outcome.Text.Set(MindI18n.T("ai.save_failed")); app.RequestRedraw(); return; }
             app.EnableSkins(0);
             dialog.Hide();
             OnOpenSettings();
         });
-        btnDark.Click.Add(() => {
-            if (!prefs.SetSkin(1)) { outcome.Text.Set(MindI18n.T("ai.save_failed")); return; }
+        scope.OnClick(btnDark, () => {
+            if (!prefs.SetSkin(1)) { outcome.Text.Set(MindI18n.T("ai.save_failed")); app.RequestRedraw(); return; }
             app.EnableSkins(1);
             dialog.Hide();
             OnOpenSettings();
@@ -246,15 +324,20 @@ partial class ZanMindApp {
         Button ping = new Button(MindI18n.T("ai.ping"));
         ping.ClassName = "secondary small";
         ping.ControlId = "AiTest";
-        ping.Click.Add(() => {
+        scope.OnClick(ping, () => {
             if (probe.pending) { return; }
-            string url = urlIn.GetText().Trim();
-            string key = keyIn.GetText().Trim();
+            string rawUrl = urlIn.GetText();
+            string rawKey = keyIn.GetText();
+            string rawModel = modelIn.GetText();
+            string url = rawUrl != null ? rawUrl.Trim() : "";
+            string key = rawKey != null ? rawKey.Trim() : "";
+            string model = rawModel != null ? rawModel.Trim() : "";
             if (key == "" && !forget.IsChecked() && prefs.aiKeyEndpoint == MindAiRequest.Endpoint(url)
                 && prefs.aiAnthropic == (protocol.Selected() == 1)) { key = prefs.aiApiKey; }
-            AiConfig? cfg = MindAiRequest.Config(url, modelIn.GetText().Trim(), key);
-            if (cfg == null) { outcome.Text.Set(MindI18n.T("ai.config")); return; }
+            AiConfig? cfg = MindAiRequest.Config(url, model, key);
+            if (cfg == null) { outcome.Text.Set(MindI18n.T("ai.config")); app.RequestRedraw(); return; }
             outcome.Text.Set(MindI18n.T("ai.busy"));
+            app.RequestRedraw();
             probe.Send(app, cfg, protocol.Selected() == 1, "Reply with OK only.", "ping", (string reply, string error) => {
                 if (dialog.IsOpen()) { outcome.Text.Set(MindI18n.T(error == "" ? "ai.ok" : error)); app.RequestRedraw(); }
             });
@@ -262,17 +345,27 @@ partial class ZanMindApp {
         Button saveBtn = new Button(MindI18n.T("dlg.save"));
         saveBtn.ControlId = "AiSaveSettings";
         saveBtn.ClassName = "primary small";
-        saveBtn.Click.Add(() => {
-            string url = urlIn.GetText().Trim();
+        scope.OnClick(saveBtn, () => {
+            string rawUrl = urlIn.GetText();
+            string rawModel = modelIn.GetText();
+            string rawKey = keyIn.GetText();
+            string url = rawUrl != null ? rawUrl.Trim() : "";
+            string model = rawModel != null ? rawModel.Trim() : "";
             string endpoint = MindAiRequest.Endpoint(url);
-            string key = keyIn.GetText().Trim();
-            if ((url != "" || key != "") && endpoint == "") { outcome.Text.Set(MindI18n.T("ai.config")); return; }
+            string key = rawKey != null ? rawKey.Trim() : "";
+            if ((url != "" || key != "") && endpoint == "") { outcome.Text.Set(MindI18n.T("ai.config")); app.RequestRedraw(); return; }
+            if (model.Length > 200 || MindAiRequest.HasControlChars(model) || MindAiRequest.HasControlChars(key)) {
+                outcome.Text.Set(MindI18n.T("ai.config"));
+                app.RequestRedraw();
+                return;
+            }
             bool anthropic = protocol.Selected() == 1;
             if (key == "" && !forget.IsChecked() && prefs.aiKeyEndpoint == endpoint && prefs.aiAnthropic == anthropic) {
                 key = prefs.aiApiKey;
             }
-            if (!prefs.SaveProvider(url, modelIn.GetText().Trim(), anthropic, key, endpoint)) {
+            if (!prefs.SaveProvider(url, model, anthropic, key, endpoint)) {
                 outcome.Text.Set(MindI18n.T(prefs.conflict ? "settings.conflict" : "ai.save_failed"));
+                app.RequestRedraw();
                 return;
             }
             dialog.Hide();
@@ -281,17 +374,12 @@ partial class ZanMindApp {
         });
         Button closeBtn = new Button(MindI18n.T("dlg.close"));
         closeBtn.ClassName = "secondary small";
-        closeBtn.Click.Add(() => { dialog.Hide(); });
+        scope.OnClick(closeBtn, () => { dialog.Hide(); });
 
-        dialog.Close.Add(() => {
-            app.Post(() => {
-                ping.Click.Clear();
-                btnZh.Click.Clear(); btnZhTw.Click.Clear(); btnEn.Click.Clear(); btnEs.Click.Clear();
-                btnLight.Click.Clear(); btnDark.Click.Clear();
-                saveBtn.Click.Clear(); closeBtn.Click.Clear();
-            });
+        scope.BindModal(dialog, app, () => {
+            probe.Close();
+            keyIn.SetText("");
         });
-        dialog.Close.Add(() => { probe.Close(); keyIn.SetText(""); });
         dialog.Actions(new List<Control> { ping, closeBtn, saveBtn });
         dialog.Show(app);
     }
@@ -301,10 +389,10 @@ partial class ZanMindApp {
         App app = ui.GetApp();
         if (app == null) { return; }
 
+        MindUiScope scope = new MindUiScope();
         List<MindTemplateInfo> catalog = MindTemplates.Catalog();
         ScrollColumn list = new ScrollColumn();
         list.InlineStyle("height:320px");
-        List<Button> btns = new List<Button>();
 
         Modal dialog = new Modal(MindI18n.T("dlg.templates_title"));
         dialog.Width(540);
@@ -325,7 +413,7 @@ partial class ZanMindApp {
             Button useBtn = new Button(MindI18n.T("tb.new"));
             useBtn.InlineStyle("flex-shrink:0");
             useBtn.ClassName = i == 0 ? "primary small" : "secondary small";
-            useBtn.Click.Add(() => {
+            scope.OnClick(useBtn, () => {
                 dialog.Hide();
                 ConfirmDocumentChange(MindI18n.T("act.new"), () => {
                     ioLoadSeq = ioLoadSeq + 1;
@@ -334,7 +422,6 @@ partial class ZanMindApp {
                     LoadWorkbookOnUi(wb, "", true);
                 });
             });
-            btns.Add(useBtn);
             row.Add(meta);
             row.Add(useBtn);
             list.Add(row);
@@ -343,13 +430,12 @@ partial class ZanMindApp {
         SetModalBody(dialog, list);
         Button cancel = new Button(MindI18n.T("dlg.cancel"));
         cancel.ClassName = "secondary small";
-        cancel.Click.Add(() => { dialog.Hide(); });
-        btns.Add(cancel);
-        dialog.Close.Add(() => {
-            app.Post(() => {
-                for (int i = 0; i < btns.Count; i = i + 1) { btns[i].Click.Clear(); }
-            });
+        scope.OnClick(cancel, () => { dialog.Hide(); });
+        scope.OnDispose(() => {
+            catalog.Clear();
+            list.RemoveAll();
         });
+        scope.BindModal(dialog, app, null);
         dialog.Actions(new List<Control> { cancel });
         dialog.Show(app);
     }
@@ -359,9 +445,9 @@ partial class ZanMindApp {
         App app = ui.GetApp();
         if (app == null) { return; }
 
+        MindUiScope scope = new MindUiScope();
         ScrollColumn list = new ScrollColumn();
         list.InlineStyle("height:260px");
-        List<Button> btns = new List<Button>();
 
         Modal dialog = new Modal(MindI18n.T("dlg.recent_title"));
         dialog.Width(620);
@@ -371,14 +457,17 @@ partial class ZanMindApp {
         } else {
             for (int i = 0; i < prefs.recentFiles.Count; i = i + 1) {
                 string filePath = prefs.recentFiles[i];
+                if (filePath == null || filePath.Length == 0) { continue; }
+                string fName = Path.GetFileName(filePath);
+                string dName = Path.GetDirectoryName(filePath);
                 Flex row = Flex.Row();
                 row.ClassName = "row gap-small";
                 row.InlineStyle("align-items:center;padding:6px 4px;border-bottom:1px solid var(--divider)");
                 Flex details = Flex.Column();
                 details.InlineStyle("flex:1;min-width:0");
-                Label name = new Label(FileCaption(Path.GetFileName(filePath), 462));
+                Label name = new Label(FileCaption(fName != null ? fName : filePath, 462));
                 name.Tip = filePath;
-                Label folder = new Label(FileCaption(Path.GetDirectoryName(filePath), 462));
+                Label folder = new Label(FileCaption(dName != null ? dName : "", 462));
                 folder.ClassName = "text-secondary";
                 folder.Tip = filePath;
                 details.Add(name);
@@ -387,16 +476,17 @@ partial class ZanMindApp {
                 openBtn.ControlId = "RecentOpen" + Convert.ToString(i);
                 openBtn.ClassName = "secondary small";
                 openBtn.InlineStyle("min-width:72px;flex-shrink:0");
-                openBtn.Click.Add(() => {
+                scope.OnClick(openBtn, () => {
                     dialog.Hide();
                     if (!File.Exists(filePath)) {
-                        SetStatusMessage("File not found: " + filePath);
+                        string missingMsg = MindI18n.T("file.missing") + ": " + filePath;
+                        SetStatusMessage(missingMsg);
+                        ShowToast("warning", missingMsg);
                         RefreshStatusBar();
                         return;
                     }
                     ConfirmDocumentChange(MindI18n.T("act.open"), () => { LoadFileAsync(filePath); });
                 });
-                btns.Add(openBtn);
                 row.Add(details);
                 row.Add(openBtn);
                 list.Add(row);
@@ -407,23 +497,18 @@ partial class ZanMindApp {
         clearBtn.ControlId = "RecentClear";
         clearBtn.ClassName = "secondary small";
         clearBtn.Disabled = prefs.recentFiles.Count == 0;
-        clearBtn.Click.Add(() => {
+        scope.OnClick(clearBtn, () => {
             if (!prefs.ChangeRecent("")) { ShowToast("warning", MindI18n.T("ai.save_failed")); return; }
             dialog.Hide();
         });
         Button closeBtn = new Button(MindI18n.T("dlg.close"));
         closeBtn.ControlId = "RecentClose";
         closeBtn.ClassName = "secondary small";
-        closeBtn.Click.Add(() => { dialog.Hide(); });
-        btns.Add(clearBtn);
-        btns.Add(closeBtn);
+        scope.OnClick(closeBtn, () => { dialog.Hide(); });
 
         SetModalBody(dialog, list);
-        dialog.Close.Add(() => {
-            app.Post(() => {
-                for (int i = 0; i < btns.Count; i = i + 1) { btns[i].Click.Clear(); }
-            });
-        });
+        scope.OnDispose(() => { list.RemoveAll(); });
+        scope.BindModal(dialog, app, null);
         dialog.Actions(new List<Control> { clearBtn, closeBtn });
         dialog.Show(app);
     }

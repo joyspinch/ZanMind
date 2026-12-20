@@ -1,0 +1,47 @@
+using System;
+using Zan.Collab;
+
+// ZanMind 独立实时协同服务端 CLI（复用 Zan.Collab + Zan.Account JWT 鉴权，支持 WAL + Snapshot 持久化）。
+class MindCollabServerCli {
+    static int Main() {
+        string host = "127.0.0.1";
+        int port = 9641;
+        string dataDir = ".zan-mind/collab-server";
+        string jwtSecret = Environment.GetEnvironmentVariable("ZAN_COLLAB_JWT_SECRET");
+        string staticTok = Environment.GetEnvironmentVariable("ZAN_COLLAB_TOKEN");
+        if (jwtSecret == null) { jwtSecret = ""; }
+        if (staticTok == null) { staticTok = ""; }
+
+        int argc = Environment.ArgCount();
+        for (int i = 0; i < argc; i = i + 1) {
+            string arg = Environment.ArgAt(i);
+            if (arg == "--host" && i + 1 < argc) { i = i + 1; host = Environment.ArgAt(i); }
+            else if (arg == "--port" && i + 1 < argc) {
+                i = i + 1;
+                int p = 0;
+                if (int.TryParse(Environment.ArgAt(i), out p) && p > 0 && p <= 65535) { port = p; }
+            }
+            else if (arg == "--data" && i + 1 < argc) { i = i + 1; dataDir = Environment.ArgAt(i); }
+        }
+
+        CollabAuthGate gate = new CollabAuthGate();
+        if (jwtSecret.Trim() != "") {
+            gate.SetJwtSecret(jwtSecret.Trim());
+        } else if (staticTok.Trim() != "") {
+            gate.SetStaticToken(staticTok.Trim());
+        } else {
+            Console.ErrorWriteLine("[mind_collab_server] error: 请通过环境变量 ZAN_COLLAB_JWT_SECRET 或 ZAN_COLLAB_TOKEN 配置鉴权密钥");
+            return 1;
+        }
+
+        CollabWalStore store = new CollabWalStore(dataDir);
+        CollabServer srv = new CollabServer(host, port, gate, store);
+        Console.WriteLine("[mind_collab_server] listening ws://" + host + ":" + port.ToString() + "/ws dataDir=" + dataDir);
+        try {
+            await srv.StartAsync();
+            return 0;
+        } finally {
+            srv.Dispose();
+        }
+    }
+}

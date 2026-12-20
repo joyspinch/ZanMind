@@ -53,7 +53,7 @@ public class ApproxTextMeasurer : ITextMeasurer {
 
 // Relative to the node's left edge and the bottom of its title. Shared by canvas and exports.
 public class MindLayoutLabel {
-    public string text;
+    public string text = "";
     public double x;
     public double y;
     public double w;
@@ -90,6 +90,10 @@ public class MindLayoutNode {
     public string textColor;
     public string borderColor;
     public string branchColor;
+    public int fillArgb;
+    public int textArgb;
+    public int borderArgb;
+    public int branchArgb;
     public int borderWidth;
     public int cornerRadius;
     public MindNodeShape shape;
@@ -118,6 +122,7 @@ public class MindLayoutNode {
         this.textW = 0.0;
         this.textH = 0.0;
         this.wrappedLines = new List<string>();
+        this.labelBoxes = new List<MindLayoutLabel>();
         this.fontFamily = "";
         this.fontSize = 13;
         this.bold = false;
@@ -132,6 +137,10 @@ public class MindLayoutNode {
         this.textColor = "#0F172A";
         this.borderColor = "#CBD5E1";
         this.branchColor = "#64748B";
+        this.fillArgb = 0;
+        this.textArgb = 0;
+        this.borderArgb = 0;
+        this.branchArgb = 0;
         this.borderWidth = 1;
         this.cornerRadius = 6;
         this.shape = MindNodeShape.RoundedRect;
@@ -172,6 +181,7 @@ public class MindLayoutEdge {
     public double y1;
     public MindLineStyle lineStyle;
     public string color;
+    public int colorArgb;
     public double width;
     public bool tapered;
     public bool rerouted;
@@ -191,6 +201,7 @@ public class MindLayoutEdge {
         this.y1 = 0.0;
         this.lineStyle = MindLineStyle.Bezier;
         this.color = "#64748B";
+        this.colorArgb = 0;
         this.width = 2.0;
         this.tapered = false;
         this.sampleX = new List<double>();
@@ -345,6 +356,7 @@ public class MindLayoutResult {
         view.minY = this.minY;
         view.maxX = this.maxX;
         view.maxY = this.maxY;
+        if (sheet == null) { return view; }
         List<string> visible = new List<string>();
         for (int i = 0; i < this.nodes.Count; i = i + 1) { visible.Add(this.nodes[i].topicId); }
         List<MindTopic> topics = sheet.FindTopics(visible, false);
@@ -419,8 +431,9 @@ public class MindLayoutResult {
                     return r;
                 }
             }
-            if (r.sampleX != null && r.sampleY != null && r.sampleX.Count >= 2) {
-                for (int s = 1; s < r.sampleX.Count; s = s + 1) {
+            if (r.sampleX != null && r.sampleY != null) {
+                int sampleCount = r.sampleX.Count < r.sampleY.Count ? r.sampleX.Count : r.sampleY.Count;
+                for (int s = 1; s < sampleCount; s = s + 1) {
                     if (MindLayoutResult.PointToSegDistSq(wx, wy, r.sampleX[s - 1], r.sampleY[s - 1], r.sampleX[s], r.sampleY[s]) <= tolSq) {
                         return r;
                     }
@@ -549,6 +562,7 @@ public class MindLayoutResult {
 
         for (int i = 0; i < this.nodes.Count; i = i + 1) {
             MindLayoutNode n = this.nodes[i];
+            if (n.x != n.x || n.y != n.y || n.w != n.w || n.h != n.h) { continue; }
             if (!hasAny) {
                 loX = n.x;
                 loY = n.y;
@@ -565,6 +579,7 @@ public class MindLayoutResult {
 
         for (int i = 0; i < this.boundaries.Count; i = i + 1) {
             MindLayoutBoundary b = this.boundaries[i];
+            if (b.x != b.x || b.y != b.y || b.w != b.w || b.h != b.h) { continue; }
             if (!hasAny) {
                 loX = b.x;
                 loY = b.y;
@@ -581,7 +596,8 @@ public class MindLayoutResult {
 
         for (int i = 0; i < this.summaries.Count; i = i + 1) {
             MindLayoutSummary sm = this.summaries[i];
-            if (hasAny) {
+            if (hasAny && sm.braceX == sm.braceX && sm.braceTopY == sm.braceTopY && sm.braceBottomY == sm.braceBottomY
+                && sm.nodeX == sm.nodeX && sm.nodeY == sm.nodeY && sm.nodeW == sm.nodeW && sm.nodeH == sm.nodeH) {
                 if (sm.braceX < loX) { loX = sm.braceX; }
                 if (sm.braceX > hiX) { hiX = sm.braceX; }
                 if (sm.braceTopY < loY) { loY = sm.braceTopY; }
@@ -595,10 +611,12 @@ public class MindLayoutResult {
 
         for (int i = 0; i < this.edges.Count; i = i + 1) {
             MindLayoutEdge e = this.edges[i];
-            for (int j = 0; j < e.sampleX.Count; j = j + 1) {
+            if (e.sampleX == null || e.sampleY == null) { continue; }
+            int nSamp = e.sampleX.Count < e.sampleY.Count ? e.sampleX.Count : e.sampleY.Count;
+            for (int j = 0; j < nSamp; j = j + 1) {
                 double sx = e.sampleX[j];
                 double sy = e.sampleY[j];
-                if (hasAny) {
+                if (hasAny && sx == sx && sy == sy) {
                     if (sx < loX) { loX = sx; }
                     if (sx > hiX) { hiX = sx; }
                     if (sy < loY) { loY = sy; }
@@ -609,16 +627,18 @@ public class MindLayoutResult {
 
         for (int i = 0; i < this.relationships.Count; i = i + 1) {
             MindLayoutRelationship r = this.relationships[i];
-            if (r.labelHalfWidth > 0.0) {
+            if (hasAny && r.labelHalfWidth > 0.0 && r.labelX == r.labelX && r.labelY == r.labelY) {
                 loX = Math.Min(loX, r.labelX - r.labelHalfWidth);
                 hiX = Math.Max(hiX, r.labelX + r.labelHalfWidth);
                 loY = Math.Min(loY, r.labelY - 13.0);
                 hiY = Math.Max(hiY, r.labelY + 13.0);
             }
-            for (int j = 0; j < r.sampleX.Count; j = j + 1) {
+            if (r.sampleX == null || r.sampleY == null) { continue; }
+            int nSamp = r.sampleX.Count < r.sampleY.Count ? r.sampleX.Count : r.sampleY.Count;
+            for (int j = 0; j < nSamp; j = j + 1) {
                 double sx = r.sampleX[j];
                 double sy = r.sampleY[j];
-                if (hasAny) {
+                if (hasAny && sx == sx && sy == sy) {
                     if (sx < loX) { loX = sx; }
                     if (sx > hiX) { hiX = sx; }
                     if (sy < loY) { loY = sy; }
@@ -641,7 +661,7 @@ public class MindLayoutResult {
     }
 
     private static double SqrtD(double v) {
-        if (v <= 0.0) { return 0.0; }
+        if (v <= 0.0 || v != v) { return 0.0; }
         double x = v;
         for (int i = 0; i < 16; i = i + 1) {
             x = 0.5 * (x + v / x);

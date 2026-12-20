@@ -41,11 +41,11 @@ public class MindStyle {
     }
 
     public bool IsEmpty() {
-        if (this.fillColor.Length > 0) { return false; }
-        if (this.textColor.Length > 0) { return false; }
-        if (this.borderColor.Length > 0) { return false; }
-        if (this.lineColor.Length > 0) { return false; }
-        if (this.fontFamily.Length > 0) { return false; }
+        if (this.fillColor != null && this.fillColor.Length > 0) { return false; }
+        if (this.textColor != null && this.textColor.Length > 0) { return false; }
+        if (this.borderColor != null && this.borderColor.Length > 0) { return false; }
+        if (this.lineColor != null && this.lineColor.Length > 0) { return false; }
+        if (this.fontFamily != null && this.fontFamily.Length > 0) { return false; }
         if (this.fontSize > 0) { return false; }
         if (this.fontBold || this.fontItalic || this.strikeThrough) { return false; }
         if (this.borderWidth >= 0 || this.lineWidth >= 0) { return false; }

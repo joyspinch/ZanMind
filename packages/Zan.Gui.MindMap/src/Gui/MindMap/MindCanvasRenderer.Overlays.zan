@@ -1,0 +1,552 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Zan.Drawing.Imaging;
+using Zan.Gui;
+using Zan.Gui.Widget;
+using MindMap;
+using MindMap.Models;
+using MindMap.Layout;
+
+namespace Gui.MindMap;
+
+// 画布交互浮层（拖拽幽灵、快捷工具条、角标预览、连线预览、小地图）
+public partial class MindCanvasRenderer {
+    private static List<string> s_quickLabels = new List<string>();
+    private static List<int> s_quickActs = new List<int>();
+    private static List<int> s_quickWidths = new List<int>();
+    // ==================== 8. 拖拽幽灵卡片 ====================
+
+    private static void RenderDragGhost(
+        Canvas c,
+        int vx,
+        int vy,
+        MindSheet sheet,
+        MindLayoutResult layout,
+        MindRenderState st,
+        MindTheme theme,
+        double zoom,
+        int selectionArgb
+    ) {
+        MindLayoutNode? dragged = layout.FindNode(st.dragTopicId);
+        MindTopic? topic = layout.FindTopic(st.dragTopicId);
+        if (topic == null && sheet != null) { topic = sheet.FindTopic(st.dragTopicId); }
+        double gwWorld = dragged != null ? dragged.w : 124.0;
+        double ghWorld = dragged != null ? dragged.h : 34.0;
+
+        int cx = MindCanvasRenderer.WorldToScreenX(st.dragWorldX, vx, st.panX, zoom);
+        int cy = MindCanvasRenderer.WorldToScreenY(st.dragWorldY, vy, st.panY, zoom);
+        int gw = MindCanvasRenderer.MaxI(60, MindCanvasRenderer.RoundInt(gwWorld * zoom));
+        int gh = MindCanvasRenderer.MaxI(24, MindCanvasRenderer.RoundInt(ghWorld * zoom));
+        int gx = cx - gw / 2;
+        int gy = cy - gh / 2;
+        int rad = MindCanvasRenderer.ClampI(MindCanvasRenderer.RoundInt(8.0 * zoom), 4, gh / 2);
+
+        int baseFill = dragged != null
+            ? MindTheme.ParseHexArgb(dragged.fillColor, MindTheme.ParseHexArgb(theme.mainFill, 0xFFFFFFFF))
+            : MindTheme.ParseHexArgb(theme.mainFill, 0xFFFFFFFF);
+        int textCol = dragged != null
+            ? MindTheme.ParseHexArgb(dragged.textColor, MindTheme.ParseHexArgb(theme.mainText, 0xFF0F172A))
+            : MindTheme.ParseHexArgb(theme.mainText, 0xFF0F172A);
+
+        c.ShadowRoundRect(gx, gy + 3, gw, gh, rad, 10, theme.isDark ? (int)0x66000000 : (int)0x2E0F172A);
+        c.FillRoundRect(gx, gy, gw, gh, rad, MindCanvasRenderer.WithAlpha(baseFill, 205));
+        c.DrawRoundRect(gx, gy, gw, gh, rad, MindCanvasRenderer.WithAlpha(selectionArgb, 235), 2);
+
+        string label = topic != null && topic.title != null && topic.title.Length > 0 ? topic.title : MindI18n.T("drag.move_topic");
+        int fs = MindCanvasRenderer.MaxI(8, MindCanvasRenderer.RoundInt(13.0 * zoom));
+        c.DrawTextCentered(gx + 6, gy, gw - 12, gh, Ellipsis.Fit(label, gw - 12, fs), MindCanvasRenderer.WithAlpha(textCol, 235), fs);
+
+        // 拖拽落点语义徽标 + 虚线引导线（清晰告知松手结果）
+        if (st.dropTargetId != null && st.dropTargetId.Length > 0 && st.dropMode > 0) {
+            MindLayoutNode? dstNode = layout.FindNode(st.dropTargetId);
+            if (dstNode != null) {
+                double tx = (double)vx + (dstNode.x + dstNode.w * 0.5 + st.panX) * zoom;
+                double ty = (double)vy + (dstNode.y + dstNode.h * 0.5 + st.panY) * zoom;
+                if (st.dropMode == 2) { ty = (double)vy + (dstNode.y + st.panY) * zoom - 5.0; }
+                else if (st.dropMode == 3) { ty = (double)vy + (dstNode.y + dstNode.h + st.panY) * zoom + 5.0; }
+                List<double> lpx = MindCanvasRenderer.s_relPtsX;
+                List<double> lpy = MindCanvasRenderer.s_relPtsY;
+                lpx.Clear(); lpy.Clear();
+                lpx.Add((double)cx); lpy.Add((double)cy);
+                lpx.Add(tx); lpy.Add(ty);
+                int guideCol = st.dropMode == 1 ? selectionArgb : (int)0xFF10B981;
+                MindCanvasRenderer.DrawDashedScreenPolyline(c, lpx, lpy, MindCanvasRenderer.WithAlpha(guideCol, 200), 2, 6.0, 4.0);
+            }
+            double uiDpi = st.dpiScale > 0.5 ? st.dpiScale : 1.0;
+            string hint = st.dropMode == 1 ? MindI18n.T("drag.as_child") : (st.dropMode == 2 ? MindI18n.T("drag.insert_above") : MindI18n.T("drag.insert_below"));
+            int pillBg = st.dropMode == 1 ? selectionArgb : (int)0xFF059669;
+            int hfs = MindCanvasRenderer.ClampI(MindCanvasRenderer.RoundInt(11.0 * uiDpi), 10, 18);
+            int htw = Canvas.MeasureText(hint, hfs);
+            if (htw <= 0) { htw = hint.Length * hfs; }
+            int pw = htw + MindCanvasRenderer.RoundInt(18.0 * uiDpi);
+            int ph = MindCanvasRenderer.RoundInt(22.0 * uiDpi);
+            int px = cx - pw / 2;
+            int py = gy + gh + MindCanvasRenderer.RoundInt(6.0 * uiDpi);
+            c.ShadowRoundRect(px, py + 1, pw, ph, ph / 2, 4, (int)0x30000000);
+            c.FillRoundRect(px, py, pw, ph, ph / 2, pillBg);
+            c.DrawTextCentered(px, py, pw, ph, hint, (int)0xFFFFFFFF, hfs);
+        }
+    }
+
+    // ==================== 8b. 快捷加号 (+) & 选中节点悬浮快捷操作条 ====================
+
+    private static void RenderQuickControls(
+        Canvas c,
+        int vx,
+        int vy,
+        int vw,
+        int vh,
+        MindSheet sheet,
+        MindLayoutResult layout,
+        MindRenderState st,
+        MindTheme theme,
+        double zoom,
+        int selectionArgb
+    ) {
+        st.quickAddTopicId = "";
+        st.quickAddR = 0;
+        st.quickBarW = 0;
+        st.quickBarH = 0;
+        st.quickBarBtnX.Clear();
+        st.quickBarBtnW.Clear();
+        st.quickBarBtnAct.Clear();
+
+        if (layout == null || st.linkMode || st.marqueeActive) { return; }
+        if (st.editingTopicId != null && st.editingTopicId.Length > 0) { return; }
+        if (st.dragTopicId != null && st.dragTopicId.Length > 0) { return; }
+
+        double uiDpi = st.dpiScale > 0.5 ? st.dpiScale : 1.0;
+
+        // 1. 节点外侧快捷添加子主题 (+) 按钮（仅在叶节点或中心节点外侧显示，杜绝遮挡相邻子节点卡片）
+        string qaId = (st.hoverTopicId != null && st.hoverTopicId.Length > 0)
+            ? st.hoverTopicId
+            : st.selectedTopicId;
+        if (qaId != null && qaId.Length > 0 && zoom >= 0.45) {
+            MindLayoutNode? qn = layout.FindNode(qaId);
+            if (qn != null && !qn.isSummary && !qn.isCallout && (!qn.hasChildren || qn.depth == 0)) {
+                int sx = MindCanvasRenderer.WorldToScreenX(qn.x, vx, st.panX, zoom);
+                int sy = MindCanvasRenderer.WorldToScreenY(qn.y, vy, st.panY, zoom);
+                int sx2 = MindCanvasRenderer.WorldToScreenX(qn.x + qn.w, vx, st.panX, zoom);
+                int sy2 = MindCanvasRenderer.WorldToScreenY(qn.y + qn.h, vy, st.panY, zoom);
+                int sh = sy2 - sy;
+                int qr = MindCanvasRenderer.ClampI(MindCanvasRenderer.RoundInt(7.5 * zoom), 6, 12);
+                int gap = MindCanvasRenderer.MaxI(4, MindCanvasRenderer.RoundInt(5.0 * zoom));
+                int qx = sx2 + gap + qr;
+                int qy = sy + sh / 2;
+
+                if (qn.hasChildren && qn.foldBtnR > 0.0) {
+                    int fcx = MindCanvasRenderer.WorldToScreenX(qn.foldBtnX, vx, st.panX, zoom);
+                    int fcy = MindCanvasRenderer.WorldToScreenY(qn.foldBtnY, vy, st.panY, zoom);
+                    int fr = MindCanvasRenderer.ClampI(MindCanvasRenderer.RoundInt(qn.foldBtnR * zoom), 6, 16);
+                    double midX = qn.x + qn.w * 0.5;
+                    if (qn.foldBtnX < midX - 2.0) {
+                        qx = fcx - fr - gap - qr;
+                        qy = fcy;
+                    } else if (qn.foldBtnY > qn.y + qn.h - 2.0) {
+                        qx = fcx;
+                        qy = fcy + fr + gap + qr;
+                    } else if (qn.foldBtnY < qn.y) {
+                        qx = fcx;
+                        qy = fcy - fr - gap - qr;
+                    } else {
+                        qx = fcx + fr + gap + qr;
+                        qy = fcy;
+                    }
+                } else if (qn.side < 0) {
+                    qx = sx - gap - qr;
+                    qy = sy + sh / 2;
+                }
+
+                // 快捷按钮的半径随缩放钳制，按实际屏幕范围检查，避免盖住相邻主题或截获点击。
+                double wx = MindCanvasRenderer.ScreenToWorldX(qx, vx, st.panX, zoom);
+                double wy = MindCanvasRenderer.ScreenToWorldY(qy, vy, st.panY, zoom);
+                double pad = (double)(qr + 2) / zoom;
+                bool free = qx >= vx + qr && qx <= vx + vw - qr && qy >= vy + qr && qy <= vy + vh - qr;
+                for (int i = 0; free && i < layout.nodes.Count; i = i + 1) {
+                    MindLayoutNode other = layout.nodes[i];
+                    if (other.x <= wx + pad && other.x + other.w >= wx - pad
+                        && other.y <= wy + pad && other.y + other.h >= wy - pad) { free = false; }
+                }
+                if (free) {
+                    st.quickAddTopicId = qn.topicId;
+                    st.quickAddX = qx;
+                    st.quickAddY = qy;
+                    st.quickAddR = qr;
+
+                    int bg = st.hoverQuickAdd
+                        ? selectionArgb
+                        : (theme.isDark ? (int)0xFF1E293B : (int)0xFFFFFFFF);
+                    int bd = selectionArgb;
+                    int fg = st.hoverQuickAdd ? (int)0xFFFFFFFF : selectionArgb;
+                    c.ShadowRoundRect(qx - qr, qy - qr + 1, qr * 2, qr * 2, qr, 4,
+                        theme.isDark ? (int)0x55000000 : (int)0x200F172A);
+                    c.FillCircle(qx, qy, qr, bg);
+                    c.DrawCircle(qx, qy, qr, bd, st.hoverQuickAdd ? 2 : 1);
+                    int arm = MindCanvasRenderer.MaxI(3, (qr * 48) / 100);
+                    int stroke = qr >= 10 ? 2 : 1;
+                    c.DrawLine(qx - arm, qy, qx + arm, qy, fg, stroke);
+                    c.DrawLine(qx, qy - arm, qx, qy + arm, fg, stroke);
+                }
+            }
+        }
+
+        // 2. 画布顶部居中浮动上下文快捷条（FigJam/XMind 风格：永不遮挡相邻兄弟节点，且一键直达高频操作）
+        if (st.selectedTopicId == null || st.selectedTopicId.Length == 0 || vw < 420) {
+            return;
+        }
+        MindLayoutNode? sn = layout.FindNode(st.selectedTopicId);
+        if (sn == null || sn.isSummary || sn.isCallout) { return; }
+
+        bool isRoot = sheet != null && sheet.rootTopic != null && sn.topicId == sheet.rootTopic.id;
+        int multiCount = 1 + (st.additionalSelection != null ? st.additionalSelection.Count : 0);
+
+        List<string> labels = MindCanvasRenderer.s_quickLabels;
+        List<int> acts = MindCanvasRenderer.s_quickActs;
+        labels.Clear();
+        acts.Clear();
+        if (multiCount > 1) {
+            labels.Add(MindI18n.TFmt("quick.selection", Convert.ToString(multiCount))); acts.Add(0);
+            labels.Add("✓ " + MindI18n.T("quick.task")); acts.Add(3);
+            labels.Add("× " + MindI18n.T("dlg.delete")); acts.Add(6);
+        } else {
+            labels.Add("+ " + MindI18n.T("tb.child")); acts.Add(1);
+            if (!isRoot && !sn.isDetached) {
+                labels.Add("+ " + MindI18n.T("tb.sibling")); acts.Add(2);
+                labels.Add("↑"); acts.Add(7);
+                labels.Add("↓"); acts.Add(8);
+            }
+            labels.Add("✓ " + MindI18n.T("quick.task")); acts.Add(3);
+            labels.Add(MindI18n.T("insp.note")); acts.Add(4);
+            labels.Add(MindI18n.T("tb.relationship")); acts.Add(5);
+            if (!isRoot) {
+                labels.Add("×"); acts.Add(6);
+            }
+        }
+
+        int bfs = MindCanvasRenderer.ClampI(MindCanvasRenderer.RoundInt(11.0 * uiDpi), 10, 16);
+        int barH = MindCanvasRenderer.RoundInt(28.0 * uiDpi);
+        int barPadX = MindCanvasRenderer.RoundInt(6.0 * uiDpi);
+        int btnGap = MindCanvasRenderer.MaxI(2, MindCanvasRenderer.RoundInt(2.0 * uiDpi));
+        int btnPadX = MindCanvasRenderer.RoundInt(12.0 * uiDpi);
+        int minBtnW = MindCanvasRenderer.RoundInt(24.0 * uiDpi);
+
+        List<int> widths = MindCanvasRenderer.s_quickWidths;
+        widths.Clear();
+        int totalW = barPadX * 2;
+        for (int i = 0; i < labels.Count; i = i + 1) {
+            int tw = Canvas.MeasureText(labels[i], bfs);
+            if (tw <= 0) { tw = labels[i].Length * bfs; }
+            int bw = tw + btnPadX;
+            if (bw < minBtnW) { bw = minBtnW; }
+            widths.Add(bw);
+            totalW = totalW + bw;
+            if (i + 1 < labels.Count) { totalW = totalW + btnGap; }
+        }
+
+        int available = vw - MindCanvasRenderer.RoundInt(16.0 * uiDpi);
+        if (totalW > available) {
+            int fixedW = barPadX * 2 + btnGap * (widths.Count - 1) + minBtnW * widths.Count;
+            if (fixedW > available) { return; }
+            int extra = totalW - fixedW;
+            if (extra <= 0) { return; }
+            totalW = fixedW;
+            for (int i = 0; i < widths.Count; i = i + 1) {
+                int share = (widths[i] - minBtnW) * (available - fixedW) / extra;
+                widths[i] = minBtnW + share;
+                totalW = totalW + share;
+            }
+        }
+        int barX = vx + (vw - totalW) / 2;
+        int barY = vy + MindCanvasRenderer.RoundInt(10.0 * uiDpi);
+        if (st.focusBannerH > 0) {
+            barY = st.focusBannerY + st.focusBannerH + MindCanvasRenderer.RoundInt(8.0 * uiDpi);
+        }
+        int clampPad = MindCanvasRenderer.RoundInt(8.0 * uiDpi);
+        if (barX < vx + clampPad) { barX = vx + clampPad; }
+        if (barX + totalW > vx + vw - clampPad) { barX = vx + vw - clampPad - totalW; }
+
+        st.quickBarX = barX;
+        st.quickBarY = barY;
+        st.quickBarW = totalW;
+        st.quickBarH = barH;
+
+        int barBg = theme.isDark ? (int)0xF01E293B : (int)0xFAFFFFFF;
+        int barBd = theme.isDark ? (int)0xFF334155 : (int)0xFFCBD5E1;
+        int barFg = theme.isDark ? (int)0xFFE2E8F0 : (int)0xFF334155;
+        int barRad = barH / 2;
+
+        c.ShadowRoundRect(barX, barY + 2, totalW, barH, barRad, 8, theme.isDark ? (int)0x55000000 : (int)0x1E0F172A);
+        c.FillRoundRect(barX, barY, totalW, barH, barRad, barBg);
+        c.DrawRoundRect(barX, barY, totalW, barH, barRad, barBd, 1);
+
+        int curX = barX + barPadX;
+        int innerPadY = MindCanvasRenderer.MaxI(3, MindCanvasRenderer.RoundInt(3.0 * uiDpi));
+        int innerH = barH - innerPadY * 2;
+        int innerRad = innerH / 2;
+
+        for (int i = 0; i < labels.Count; i = i + 1) {
+            int bw = widths[i];
+            int act = acts[i];
+            if (act > 0) {
+                st.quickBarBtnX.Add(curX);
+                st.quickBarBtnW.Add(bw);
+                st.quickBarBtnAct.Add(act);
+            }
+
+            bool hov = act > 0 && st.hoverQuickBarAct == act;
+            if (hov) {
+                int hovBg = act == 6
+                    ? (int)0xFFEF4444
+                    : MindCanvasRenderer.WithAlpha(selectionArgb, theme.isDark ? 95 : 32);
+                c.FillRoundRect(curX, barY + innerPadY, bw, innerH, innerRad, hovBg);
+            }
+            int txtCol = barFg;
+            if (act == 0) {
+                txtCol = selectionArgb;
+            } else if (act == 6) {
+                txtCol = hov ? (int)0xFFFFFFFF : (int)0xFFEF4444;
+            } else if (hov) {
+                txtCol = theme.isDark ? (int)0xFFFFFFFF : selectionArgb;
+            }
+            c.DrawTextCentered(curX, barY + innerPadY, bw, innerH, Ellipsis.Fit(labels[i], bw - 4, bfs), txtCol, bfs);
+            curX = curX + bw + btnGap;
+        }
+    }
+
+    // ==================== 8c. 备注 / 链接角标悬停预览卡片 ====================
+
+    private static void RenderBadgePreview(
+        Canvas c,
+        int vx,
+        int vy,
+        int vw,
+        int vh,
+        MindSheet sheet,
+        MindLayoutResult layout,
+        MindRenderState st,
+        MindTheme theme,
+        double zoom,
+        int selectionArgb
+    ) {
+        if (layout == null) { return; }
+        MindLayoutNode? node = layout.FindNode(st.hoverBadgeTopicId);
+        MindTopic? topic = layout.FindTopic(st.hoverBadgeTopicId);
+        if (node == null || topic == null) { return; }
+
+        string header = "";
+        string body = "";
+        if (st.hoverBadgeKind == 1) {
+            if (topic.note == null || topic.note.Length == 0) { return; }
+            header = MindI18n.T("badge.note_edit");
+            string noteSlice = topic.note;
+            if (noteSlice.Length > 256) {
+                int end = 256;
+                while (end > 0 && (noteSlice[end] & 192) == 128) { end = end - 1; }
+                noteSlice = noteSlice.Substring(0, end);
+            }
+            body = noteSlice.Replace("\r\n", " ").Replace("\n", " ").Trim();
+        } else if (st.hoverBadgeKind == 2) {
+            if (topic.href == null || topic.href.Length == 0) { return; }
+            string href = topic.href.Trim();
+            if (MindAnalytics.IsInternalTopicLink(href)) {
+                header = MindI18n.T("badge.internal_link");
+                MindInternalLinkTarget? target = MindAnalytics.ResolveInternalLink(st.workbook, href);
+                body = (target != null && target.sheetIndex >= 0) ? ("→ " + (target.topicTitle != null ? target.topicTitle : "")) : href;
+            } else {
+                header = MindI18n.T("badge.hyperlink_open");
+                body = href;
+            }
+        } else {
+            return;
+        }
+        body = body.Replace("\n", " ").Replace("\r", " ");
+        double uiDpi = st.dpiScale > 0.5 ? st.dpiScale : 1.0;
+        int hfs = MindCanvasRenderer.ClampI(MindCanvasRenderer.RoundInt(10.0 * uiDpi), 9, 16);
+        int bfs = MindCanvasRenderer.ClampI(MindCanvasRenderer.RoundInt(11.5 * uiDpi), 10, 18);
+        int pad = MindCanvasRenderer.RoundInt(10.0 * uiDpi);
+        int maxW = MindCanvasRenderer.RoundInt(260.0 * uiDpi);
+        int twH = Canvas.MeasureText(header, hfs);
+        int twB = Canvas.MeasureText(body, bfs);
+        int contentW = twH > twB ? twH : twB;
+        if (contentW > maxW) { contentW = maxW; }
+        if (contentW < MindCanvasRenderer.RoundInt(120.0 * uiDpi)) { contentW = MindCanvasRenderer.RoundInt(120.0 * uiDpi); }
+
+        contentW = MindCanvasRenderer.MinI(contentW, vw - pad * 2 - 16);
+        if (contentW < 1) { return; }
+        int cw = contentW + pad * 2;
+        int hh = Canvas.FontHeight(hfs);
+        int bh = Canvas.FontHeight(bfs);
+        int gap = MindCanvasRenderer.MaxI(4, MindCanvasRenderer.RoundInt(4.0 * uiDpi));
+        int ch = pad * 2 + hh + gap + bh;
+
+        int sx2 = MindCanvasRenderer.WorldToScreenX(node.x + node.w, vx, st.panX, zoom);
+        int sy = MindCanvasRenderer.WorldToScreenY(node.y, vy, st.panY, zoom);
+        int px = sx2 + MindCanvasRenderer.RoundInt(10.0 * uiDpi);
+        int py = sy - MindCanvasRenderer.RoundInt(4.0 * uiDpi);
+        if (px + cw > vx + vw - 8) {
+            int sx = MindCanvasRenderer.WorldToScreenX(node.x, vx, st.panX, zoom);
+            px = sx - cw - MindCanvasRenderer.RoundInt(10.0 * uiDpi);
+        }
+        if (px + cw > vx + vw - 8) { px = vx + vw - cw - 8; }
+        if (px < vx + 8) { px = vx + 8; }
+        if (py + ch > vy + vh - 8) { py = vy + vh - ch - 8; }
+        if (py < vy + 8) { py = vy + 8; }
+
+        int bg = theme.isDark ? (int)0xF50F172A : (int)0xFAFFFFFF;
+        int bd = theme.isDark ? (int)0xFF334155 : (int)0xFFCBD5E1;
+        int fg = theme.isDark ? (int)0xFFF1F5F9 : (int)0xFF1E293B;
+        int rad = MindCanvasRenderer.RoundInt(8.0 * uiDpi);
+
+        c.ShadowRoundRect(px, py + 2, cw, ch, rad, 10, theme.isDark ? (int)0x66000000 : (int)0x260F172A);
+        c.FillRoundRect(px, py, cw, ch, rad, bg);
+        c.DrawRoundRect(px, py, cw, ch, rad, bd, 1);
+        c.PushClip(px + pad, py + pad, cw - pad * 2, ch - pad * 2);
+        try {
+            c.DrawText(px + pad, py + pad, Ellipsis.Fit(header, contentW, hfs), selectionArgb, hfs);
+            c.DrawText(px + pad, py + pad + hh + gap, Ellipsis.Fit(body, contentW, bfs), fg, bfs);
+        } finally {
+            c.PopClip();
+        }
+    }
+
+    // ==================== 9. 实时连线预览 ====================
+
+    private static void RenderLinkPreview(
+        Canvas c,
+        int vx,
+        int vy,
+        MindLayoutResult layout,
+        MindRenderState st,
+        double zoom,
+        int selectionArgb
+    ) {
+        MindLayoutNode? src = layout.FindNode(st.linkSourceId);
+        if (src == null) { return; }
+        double x0 = (double)vx + (src.x + src.w * 0.5 + st.panX) * zoom;
+        double y0 = (double)vy + (src.y + src.h * 0.5 + st.panY) * zoom;
+        double x1 = (double)vx + (st.cursorWorldX + st.panX) * zoom;
+        double y1 = (double)vy + (st.cursorWorldY + st.panY) * zoom;
+
+        List<double> px = MindCanvasRenderer.s_relPtsX;
+        List<double> py = MindCanvasRenderer.s_relPtsY;
+        px.Clear(); py.Clear();
+        px.Add(x0); py.Add(y0);
+        px.Add(x1); py.Add(y1);
+        MindCanvasRenderer.DrawDashedScreenPolyline(c, px, py, selectionArgb, 2, 7.0, 4.0);
+        MindCanvasRenderer.DrawArrowHead(c, x0, y0, x1, y1, selectionArgb, zoom);
+        c.FillCircle(MindCanvasRenderer.RoundInt(x1), MindCanvasRenderer.RoundInt(y1), 4, selectionArgb);
+    }
+
+    // ==================== 10. 迷你导航图 (Minimap) ====================
+
+    private static bool[] s_minimapOccupied;
+
+    private static void RenderMinimap(
+        Canvas c,
+        int vx,
+        int vy,
+        int vw,
+        int vh,
+        MindLayoutResult layout,
+        MindRenderState st,
+        MindTheme theme,
+        double zoom,
+        int selectionArgb
+    ) {
+        int mw = 168;
+        int mh = 112;
+        int mx = vx + vw - mw - 14;
+        int my = vy + vh - mh - 14;
+        st.minimapX = mx;
+        st.minimapY = my;
+        st.minimapW = mw;
+        st.minimapH = mh;
+
+        int panelBg = theme.isDark ? 0xDD1E293B : 0xEBFFFFFF;
+        int panelBorder = theme.isDark ? 0xFF334155 : 0xFFCBD5E1;
+        c.ShadowRoundRect(mx, my + 2, mw, mh, 8, 6, theme.isDark ? 0x55000000 : 0x220F172A);
+        c.FillRoundRect(mx, my, mw, mh, 8, panelBg);
+        c.DrawRoundRect(mx, my, mw, mh, 8, panelBorder, 1);
+
+        double minX = layout.minX == layout.minX ? layout.minX : 0.0;
+        double minY = layout.minY == layout.minY ? layout.minY : 0.0;
+        double bw = layout.maxX - minX;
+        double bh = layout.maxY - minY;
+        if (bw != bw || bw < 1.0) { bw = 1.0; }
+        if (bh != bh || bh < 1.0) { bh = 1.0; }
+
+        int pad = 10;
+        double innerW = (double)(mw - pad * 2);
+        double innerH = (double)(mh - pad * 2);
+        double sx = innerW / bw;
+        double sy = innerH / bh;
+        double mScale = sx < sy ? sx : sy;
+
+        double ox = (double)mx + (double)pad + (innerW - bw * mScale) * 0.5 - minX * mScale;
+        double oy = (double)my + (double)pad + (innerH - bh * mScale) * 0.5 - minY * mScale;
+
+        c.PushClip(mx + 2, my + 2, mw - 4, mh - 4);
+        try {
+
+        int rootFillArgb = MindTheme.ParseHexArgb(theme.rootFill, 0xFF0F172A);
+        int cellCount = mw * mh;
+        if (MindCanvasRenderer.s_minimapOccupied == null || MindCanvasRenderer.s_minimapOccupied.Length != cellCount) {
+            MindCanvasRenderer.s_minimapOccupied = new bool[cellCount];
+        } else {
+            for (int ci = 0; ci < cellCount; ci = ci + 1) {
+                MindCanvasRenderer.s_minimapOccupied[ci] = false;
+            }
+        }
+        bool[] occupied = MindCanvasRenderer.s_minimapOccupied;
+        MindLayoutNode? selMiniNode = null;
+        for (int i = 0; i < layout.nodes.Count; i = i + 1) {
+            MindLayoutNode n = layout.nodes[i];
+            if (n.topicId == st.selectedTopicId) {
+                selMiniNode = n;
+                continue;
+            }
+            int nx = MindCanvasRenderer.RoundInt(ox + n.x * mScale);
+            int ny = MindCanvasRenderer.RoundInt(oy + n.y * mScale);
+            int nw = MindCanvasRenderer.MaxI(2, MindCanvasRenderer.RoundInt(n.w * mScale));
+            int nh = MindCanvasRenderer.MaxI(2, MindCanvasRenderer.RoundInt(n.h * mScale));
+            int cxCell = nx - mx;
+            int cyCell = ny - my;
+            if (cxCell >= 0 && cxCell < mw && cyCell >= 0 && cyCell < mh) {
+                int cellIdx = cyCell * mw + cxCell;
+                if (occupied[cellIdx] && nw <= 3 && nh <= 3 && n.depth > 0) { continue; }
+                occupied[cellIdx] = true;
+            }
+            int brCol = n.branchArgb != 0 ? n.branchArgb : MindTheme.ParseHexArgb(n.branchColor, 0xFF64748B);
+            int col = n.depth == 0 ? rootFillArgb : MindCanvasRenderer.WithAlpha(brCol, 210);
+            c.FillRect(nx, ny, nw, nh, col);
+        }
+        if (selMiniNode != null) {
+            int snx = MindCanvasRenderer.RoundInt(ox + selMiniNode.x * mScale);
+            int sny = MindCanvasRenderer.RoundInt(oy + selMiniNode.y * mScale);
+            int snw = MindCanvasRenderer.MaxI(3, MindCanvasRenderer.RoundInt(selMiniNode.w * mScale));
+            int snh = MindCanvasRenderer.MaxI(3, MindCanvasRenderer.RoundInt(selMiniNode.h * mScale));
+            c.FillRect(snx, sny, snw, snh, selectionArgb);
+        }
+
+        // 当前视口框
+        double wMinX = MindCanvasRenderer.ScreenToWorldX(vx, vx, st.panX, zoom);
+        double wMaxX = MindCanvasRenderer.ScreenToWorldX(vx + vw, vx, st.panX, zoom);
+        double wMinY = MindCanvasRenderer.ScreenToWorldY(vy, vy, st.panY, zoom);
+        double wMaxY = MindCanvasRenderer.ScreenToWorldY(vy + vh, vy, st.panY, zoom);
+
+        int vx0 = MindCanvasRenderer.RoundInt(ox + wMinX * mScale);
+        int vy0 = MindCanvasRenderer.RoundInt(oy + wMinY * mScale);
+        int vx1 = MindCanvasRenderer.RoundInt(ox + wMaxX * mScale);
+        int vy1 = MindCanvasRenderer.RoundInt(oy + wMaxY * mScale);
+        int vrw = MindCanvasRenderer.MaxI(6, vx1 - vx0);
+        int vrh = MindCanvasRenderer.MaxI(6, vy1 - vy0);
+
+        c.FillRect(vx0, vy0, vrw, vrh, MindCanvasRenderer.WithAlpha(selectionArgb, 35));
+        c.DrawRect(vx0, vy0, vrw, vrh, selectionArgb, 1);
+
+        } finally {
+            c.PopClip();
+        }
+    }
+}

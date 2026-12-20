@@ -7,6 +7,9 @@ namespace MindMap.Export;
 
 // 纯矢量 SVG 思维导图导出器（100% 对齐 MindLayoutResult 几何与主题色）
 public class MindSvgExporter {
+    private static readonly ApproxTextMeasurer s_measurer = new ApproxTextMeasurer();
+    private const int MaxEmbeddedImageBytes = 33554432; // 32 MB
+
     public static string ExportSheet(MindSheet sheet, MindLayoutResult layout, double padding) {
         return MindSvgExporter.ExportSheetWithWorkbook(sheet, layout, padding, null);
     }
@@ -16,11 +19,14 @@ public class MindSvgExporter {
         MindTheme theme = sheet.ResolveTheme();
         double pad = padding >= 0.0 ? padding : 32.0;
 
+        string safeBg = MindSvgExporter.SafeColor(theme.canvasBg, theme.isDark ? "#0F172A" : "#F8FAFC");
+        string safeRelArrow = MindSvgExporter.SafeColor(theme.relationshipColor, "#64748B");
+
         if (layout == null || layout.nodes.Count == 0) {
             StringBuilder emptySb = new StringBuilder();
             emptySb.Append("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"320\" height=\"180\" viewBox=\"0 0 320 180\">\n");
             emptySb.Append("  <rect x=\"0\" y=\"0\" width=\"320\" height=\"180\" fill=\"");
-            emptySb.Append(MindSvgExporter.Attr(theme.canvasBg));
+            emptySb.Append(safeBg);
             emptySb.Append("\"/>\n");
             emptySb.Append("</svg>\n");
             return emptySb.ToString();
@@ -28,8 +34,8 @@ public class MindSvgExporter {
 
         double contentW = layout.maxX - layout.minX;
         double contentH = layout.maxY - layout.minY;
-        if (contentW < 1.0) { contentW = 1.0; }
-        if (contentH < 1.0) { contentH = 1.0; }
+        if (contentW != contentW || contentW < 1.0) { contentW = 1.0; }
+        if (contentH != contentH || contentH < 1.0) { contentH = 1.0; }
         double svgW = contentW + pad * 2.0;
         double svgH = contentH + pad * 2.0 + 18.0;
         double tx = pad - layout.minX;
@@ -55,7 +61,7 @@ public class MindSvgExporter {
         sb.Append("    </filter>\n");
         sb.Append("    <marker id=\"zm-arrow\" viewBox=\"0 0 10 10\" refX=\"8\" refY=\"5\" markerWidth=\"7\" markerHeight=\"7\" orient=\"auto-start-reverse\">\n");
         sb.Append("      <path d=\"M 1 1 L 9 5 L 1 9 z\" fill=\"");
-        sb.Append(MindSvgExporter.Attr(theme.relationshipColor));
+        sb.Append(safeRelArrow);
         sb.Append("\"/>\n");
         sb.Append("    </marker>\n");
         sb.Append("  </defs>\n");
@@ -66,7 +72,7 @@ public class MindSvgExporter {
         sb.Append("\" height=\"");
         sb.Append(MindSvgExporter.Fmt(svgH));
         sb.Append("\" fill=\"");
-        sb.Append(MindSvgExporter.Attr(theme.canvasBg));
+        sb.Append(safeBg);
         sb.Append("\"/>\n");
 
         sb.Append("  <g transform=\"translate(");
@@ -76,31 +82,40 @@ public class MindSvgExporter {
         sb.Append(")\">\n");
 
         // 1. 外框分组 (Boundaries)
-        for (int i = 0; i < layout.boundaries.Count; i = i + 1) {
-            MindSvgExporter.RenderBoundary(sb, layout.boundaries[i], theme);
+        if (layout.boundaries != null) {
+            for (int i = 0; i < layout.boundaries.Count; i = i + 1) {
+                MindSvgExporter.RenderBoundary(sb, layout.boundaries[i], theme);
+            }
         }
 
         // 2. 分支连线 (Edges)
-        for (int i = 0; i < layout.edges.Count; i = i + 1) {
-            MindSvgExporter.RenderEdge(sb, layout.edges[i], theme);
+        if (layout.edges != null) {
+            for (int i = 0; i < layout.edges.Count; i = i + 1) {
+                MindSvgExporter.RenderEdge(sb, layout.edges[i], theme);
+            }
         }
 
         // 3. 分支概要 (Summaries: 花括号 + 概要节点)
-        for (int i = 0; i < layout.summaries.Count; i = i + 1) {
-            MindSvgExporter.RenderSummary(sb, layout.summaries[i], theme);
+        if (layout.summaries != null) {
+            for (int i = 0; i < layout.summaries.Count; i = i + 1) {
+                MindSvgExporter.RenderSummary(sb, layout.summaries[i], theme);
+            }
         }
 
         // 4. 主题节点 (Nodes + 图片 + 文字 + 折叠徽标 + 图标/标签) — O(1) topicMap 查询
         for (int i = 0; i < layout.nodes.Count; i = i + 1) {
             MindLayoutNode node = layout.nodes[i];
+            if (node == null) { continue; }
             MindTopic? topic = layout.FindTopic(node.topicId);
             if (topic == null) { topic = sheet.FindTopic(node.topicId); }
             MindSvgExporter.RenderNode(sb, node, topic, theme, wb);
         }
 
         // 5. 跨主题联系线 (Relationships)
-        for (int i = 0; i < layout.relationships.Count; i = i + 1) {
-            MindSvgExporter.RenderRelationship(sb, layout.relationships[i], theme);
+        if (layout.relationships != null) {
+            for (int i = 0; i < layout.relationships.Count; i = i + 1) {
+                MindSvgExporter.RenderRelationship(sb, layout.relationships[i], theme);
+            }
         }
 
         sb.Append("  </g>\n");
@@ -110,8 +125,8 @@ public class MindSvgExporter {
 
     private static void RenderBoundary(StringBuilder sb, MindLayoutBoundary b, MindTheme theme) {
         if (b == null) { return; }
-        string fill = (b.fillColor != null && b.fillColor.Length > 0) ? b.fillColor : theme.boundaryFill;
-        string border = (b.borderColor != null && b.borderColor.Length > 0) ? b.borderColor : theme.boundaryBorder;
+        string fill = MindSvgExporter.SafeColor((b.fillColor != null && b.fillColor.Length > 0) ? b.fillColor : theme.boundaryFill, "#EEF2FF");
+        string border = MindSvgExporter.SafeColor((b.borderColor != null && b.borderColor.Length > 0) ? b.borderColor : theme.boundaryBorder, "#6366F1");
 
         sb.Append("    <g class=\"zm-boundary\">\n");
         sb.Append("      <rect x=\"");
@@ -129,9 +144,8 @@ public class MindSvgExporter {
         sb.Append("\" stroke-width=\"1.5\" stroke-dasharray=\"6,4\"/>\n");
 
         if (b.title != null && b.title.Length > 0) {
-            ApproxTextMeasurer measurer = new ApproxTextMeasurer();
-            string caption = MindLayoutEngine.FitCaption(b.title, b.w - 36.0, 11, measurer);
-            double pillW = measurer.MeasureWidth(caption, 11, false) + 16.0;
+            string caption = MindLayoutEngine.FitCaption(b.title, b.w - 36.0, 11, MindSvgExporter.s_measurer);
+            double pillW = MindSvgExporter.s_measurer.MeasureWidth(caption, 11, false) + 16.0;
             if (pillW < 42.0) { pillW = 42.0; }
             double pillX = b.alignTitleRight ? b.x + b.w - 10.0 - pillW : b.x + 10.0;
             sb.Append("      <rect x=\"");
@@ -156,7 +170,7 @@ public class MindSvgExporter {
 
     private static void RenderEdge(StringBuilder sb, MindLayoutEdge e, MindTheme theme) {
         if (e == null) { return; }
-        string stroke = (e.color != null && e.color.Length > 0) ? e.color : theme.lineColor;
+        string stroke = MindSvgExporter.SafeColor((e.color != null && e.color.Length > 0) ? e.color : theme.lineColor, "#64748B");
         double sw = e.width > 0.0 ? e.width : 2.0;
 
         sb.Append("    <path d=\"");
@@ -208,9 +222,9 @@ public class MindSvgExporter {
 
     private static void RenderSummary(StringBuilder sb, MindLayoutSummary sm, MindTheme theme) {
         if (sm == null) { return; }
-        string fill = (sm.fillColor != null && sm.fillColor.Length > 0) ? sm.fillColor : theme.summaryFill;
-        string textCol = (sm.textColor != null && sm.textColor.Length > 0) ? sm.textColor : theme.summaryText;
-        string border = (sm.borderColor != null && sm.borderColor.Length > 0) ? sm.borderColor : theme.summaryBorder;
+        string fill = MindSvgExporter.SafeColor((sm.fillColor != null && sm.fillColor.Length > 0) ? sm.fillColor : theme.summaryFill, "#FEF3C7");
+        string textCol = MindSvgExporter.SafeColor((sm.textColor != null && sm.textColor.Length > 0) ? sm.textColor : theme.summaryText, "#92400E");
+        string border = MindSvgExporter.SafeColor((sm.borderColor != null && sm.borderColor.Length > 0) ? sm.borderColor : theme.summaryBorder, "#F59E0B");
 
         double dir = sm.side >= 0 ? 1.0 : -1.0;
         double bx = sm.braceX;
@@ -300,9 +314,9 @@ public class MindSvgExporter {
 
     private static void RenderNode(StringBuilder sb, MindLayoutNode node, MindTopic? topic, MindTheme theme, MindWorkbook? wb) {
         if (node == null) { return; }
-        string fill = (node.fillColor != null && node.fillColor.Length > 0) ? node.fillColor : theme.subFill;
-        string textCol = (node.textColor != null && node.textColor.Length > 0) ? node.textColor : theme.subText;
-        string border = (node.borderColor != null && node.borderColor.Length > 0) ? node.borderColor : theme.subBorder;
+        string fill = MindSvgExporter.SafeColor((node.fillColor != null && node.fillColor.Length > 0) ? node.fillColor : theme.subFill, "#FFFFFF");
+        string textCol = MindSvgExporter.SafeColor((node.textColor != null && node.textColor.Length > 0) ? node.textColor : theme.subText, "#0F172A");
+        string border = MindSvgExporter.SafeColor((node.borderColor != null && node.borderColor.Length > 0) ? node.borderColor : theme.subBorder, "#CBD5E1");
         double bw = node.borderWidth > 0 ? (double)node.borderWidth : 1.0;
         double r = node.cornerRadius >= 0 ? (double)node.cornerRadius : 6.0;
         bool useShadow = node.depth <= 1 && node.shape != MindNodeShape.Underline;
@@ -314,7 +328,7 @@ public class MindSvgExporter {
         sb.Append(">\n");
 
         if (node.shape == MindNodeShape.Underline) {
-            string lineCol = (node.branchColor != null && node.branchColor.Length > 0) ? node.branchColor : border;
+            string lineCol = MindSvgExporter.SafeColor((node.branchColor != null && node.branchColor.Length > 0) ? node.branchColor : border, border);
             sb.Append("      <line x1=\"");
             sb.Append(MindSvgExporter.Fmt(node.x));
             sb.Append("\" y1=\"");
@@ -385,7 +399,7 @@ public class MindSvgExporter {
             string resKey = picture.src;
             if (resKey.StartsWith("xap:")) { resKey = resKey.Substring(4); }
             byte[]? imgBytes = wb.GetResource(resKey);
-            if (imgBytes != null && imgBytes.Length > 0) {
+            if (imgBytes != null && imgBytes.Length > 0 && imgBytes.Length <= MindSvgExporter.MaxEmbeddedImageBytes) {
                 string mime = MindSvgExporter.GuessImageMime(resKey, imgBytes);
                 string b64 = Convert.ToBase64String(imgBytes);
                 sb.Append("      <image x=\"");
@@ -474,6 +488,7 @@ public class MindSvgExporter {
             if (node.labelBoxes != null) {
                 for (int i = 0; i < node.labelBoxes.Count; i = i + 1) {
                     MindLayoutLabel box = node.labelBoxes[i];
+                    if (box == null) { continue; }
                     string lbl = box.text;
                     double lx = node.x + box.x;
                     double ly = node.textY + node.textH + box.y;
@@ -502,7 +517,8 @@ public class MindSvgExporter {
 
         // 折叠计数圆标
         if (node.folded && node.hiddenChildCount > 0 && node.foldBtnR > 0.0) {
-            string badgeStroke = (node.branchColor != null && node.branchColor.Length > 0) ? node.branchColor : border;
+            string badgeStroke = MindSvgExporter.SafeColor((node.branchColor != null && node.branchColor.Length > 0) ? node.branchColor : border, border);
+            string badgeBg = MindSvgExporter.SafeColor(theme.canvasBg, theme.isDark ? "#0F172A" : "#F8FAFC");
             sb.Append("      <circle cx=\"");
             sb.Append(MindSvgExporter.Fmt(node.foldBtnX));
             sb.Append("\" cy=\"");
@@ -510,7 +526,7 @@ public class MindSvgExporter {
             sb.Append("\" r=\"");
             sb.Append(MindSvgExporter.Fmt(node.foldBtnR));
             sb.Append("\" fill=\"");
-            sb.Append(MindSvgExporter.Attr(theme.canvasBg));
+            sb.Append(badgeBg);
             sb.Append("\" stroke=\"");
             sb.Append(MindSvgExporter.Attr(badgeStroke));
             sb.Append("\" stroke-width=\"1.5\"/>\n");
@@ -544,14 +560,14 @@ public class MindSvgExporter {
 
     private static void RenderRelationship(StringBuilder sb, MindLayoutRelationship rel, MindTheme theme) {
         if (rel == null) { return; }
-        string color = (rel.color != null && rel.color.Length > 0) ? rel.color : theme.relationshipColor;
+        string color = MindSvgExporter.SafeColor((rel.color != null && rel.color.Length > 0) ? rel.color : theme.relationshipColor, "#64748B");
 
         sb.Append("    <g class=\"zm-relationship\">\n");
         sb.Append("      <path d=\"M ");
         sb.Append(MindSvgExporter.Fmt(rel.x0));
         sb.Append(" ");
         sb.Append(MindSvgExporter.Fmt(rel.y0));
-        if (rel.rerouted) {
+        if (rel.rerouted && rel.sampleX != null && rel.sampleY != null && rel.sampleX.Count >= 2 && rel.sampleX.Count == rel.sampleY.Count) {
             for (int i = 1; i < rel.sampleX.Count; i = i + 1) {
                 sb.Append(" L ");
                 sb.Append(MindSvgExporter.Fmt(rel.sampleX[i]));
@@ -583,9 +599,8 @@ public class MindSvgExporter {
         if (rel.title != null && rel.title.Length > 0) {
             double midX = rel.labelX;
             double midY = rel.labelY;
-            ApproxTextMeasurer measurer = new ApproxTextMeasurer();
-            string caption = MindLayoutEngine.FitCaption(rel.title, 220.0, 11, measurer);
-            double pw = measurer.MeasureWidth(caption, 11, false) + 14.0;
+            string caption = MindLayoutEngine.FitCaption(rel.title, 220.0, 11, MindSvgExporter.s_measurer);
+            double pw = MindSvgExporter.s_measurer.MeasureWidth(caption, 11, false) + 14.0;
             if (pw < 34.0) { pw = 34.0; }
             sb.Append("      <rect x=\"");
             sb.Append(MindSvgExporter.Fmt(midX - pw * 0.5));
@@ -594,7 +609,7 @@ public class MindSvgExporter {
             sb.Append("\" width=\"");
             sb.Append(MindSvgExporter.Fmt(pw));
             sb.Append("\" height=\"20\" rx=\"6\" ry=\"6\" fill=\"");
-            sb.Append(MindSvgExporter.Attr(theme.canvasBg));
+            sb.Append(MindSvgExporter.SafeColor(theme.canvasBg, theme.isDark ? "#0F172A" : "#F8FAFC"));
             sb.Append("\" stroke=\"");
             sb.Append(MindSvgExporter.Attr(color));
             sb.Append("\" stroke-width=\"1\"/>\n");
@@ -625,7 +640,8 @@ public class MindSvgExporter {
     }
 
     private static string MarkerBg(string markerId, MindTheme theme) {
-        if (markerId == null) { return theme.selectionColor; }
+        string fallback = MindSvgExporter.SafeColor(theme.selectionColor, "#2563EB");
+        if (markerId == null) { return fallback; }
         if (markerId == "priority-1") { return "#EF4444"; }
         if (markerId == "priority-2") { return "#F97316"; }
         if (markerId == "priority-3") { return "#F59E0B"; }
@@ -633,7 +649,21 @@ public class MindSvgExporter {
         if (markerId == "task-done" || markerId == "star-green") { return "#10B981"; }
         if (markerId.StartsWith("star-")) { return "#EAB308"; }
         if (markerId.StartsWith("flag-")) { return "#8B5CF6"; }
-        return theme.selectionColor;
+        return fallback;
+    }
+
+    private static string SafeColor(string raw, string fallback) {
+        if (raw == null) { return fallback; }
+        string s = raw.Trim();
+        if (s == "none" || s == "transparent") { return s; }
+        if (s.Length != 4 && s.Length != 7 && s.Length != 9) { return fallback; }
+        if (s[0] != '#') { return fallback; }
+        for (int i = 1; i < s.Length; i = i + 1) {
+            char c = s[i];
+            bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+            if (!ok) { return fallback; }
+        }
+        return s;
     }
 
     private static string Text(string s) {
@@ -647,28 +677,17 @@ public class MindSvgExporter {
     }
 
     private static string Fmt(double v) {
-        if (v != v) { return "0"; }
+        if (v != v || v > 100000000.0 || v < -100000000.0) { return "0"; }
         bool neg = v < 0.0;
         double absV = neg ? (0.0 - v) : v;
         long scaled = (long)(absV * 100.0 + 0.5);
         if (scaled == 0L) { return "0"; }
         long intPart = scaled / 100L;
         long fracPart = scaled % 100L;
-
-        StringBuilder sb = new StringBuilder();
-        if (neg) { sb.Append("-"); }
-        sb.Append(intPart.ToString());
-        if (fracPart > 0L) {
-            sb.Append(".");
-            if (fracPart < 10L) {
-                sb.Append("0");
-                sb.Append(fracPart.ToString());
-            } else if ((fracPart % 10L) == 0L) {
-                sb.Append((fracPart / 10L).ToString());
-            } else {
-                sb.Append(fracPart.ToString());
-            }
-        }
-        return sb.ToString();
+        string head = neg ? ("-" + intPart.ToString()) : intPart.ToString();
+        if (fracPart == 0L) { return head; }
+        if (fracPart < 10L) { return head + ".0" + fracPart.ToString(); }
+        if ((fracPart % 10L) == 0L) { return head + "." + (fracPart / 10L).ToString(); }
+        return head + "." + fracPart.ToString();
     }
 }

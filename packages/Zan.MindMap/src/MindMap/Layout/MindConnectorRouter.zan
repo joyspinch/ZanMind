@@ -5,30 +5,37 @@ namespace MindMap.Layout;
 
 // 布局按子树连续登记节点。按区间二分建立包围盒，查询时整组排除远处的分支。
 internal class MindObstacleIndex {
-    private MindObstacleIndex left;
-    private MindObstacleIndex right;
-    private MindLayoutNode node;
+    private MindObstacleIndex? left;
+    private MindObstacleIndex? right;
+    private MindLayoutNode? node;
     private double x0;
     private double y0;
     private double x1;
     private double y1;
 
     public MindObstacleIndex(List<MindLayoutNode> nodes, int start, int end) {
+        this.left = null;
+        this.right = null;
+        this.node = null;
+        if (nodes == null || end <= start) { return; }
         if (end - start == 1) {
-            this.node = nodes[start];
-            this.x0 = this.node.x;
-            this.y0 = this.node.y;
-            this.x1 = this.x0 + this.node.w;
-            this.y1 = this.y0 + this.node.h;
+            MindLayoutNode leaf = nodes[start];
+            this.node = leaf;
+            this.x0 = leaf.x;
+            this.y0 = leaf.y;
+            this.x1 = this.x0 + leaf.w;
+            this.y1 = this.y0 + leaf.h;
             return;
         }
         int mid = (start + end) / 2;
-        this.left = new MindObstacleIndex(nodes, start, mid);
-        this.right = new MindObstacleIndex(nodes, mid, end);
-        this.x0 = Math.Min(this.left.x0, this.right.x0);
-        this.y0 = Math.Min(this.left.y0, this.right.y0);
-        this.x1 = Math.Max(this.left.x1, this.right.x1);
-        this.y1 = Math.Max(this.left.y1, this.right.y1);
+        MindObstacleIndex l = new MindObstacleIndex(nodes, start, mid);
+        MindObstacleIndex r = new MindObstacleIndex(nodes, mid, end);
+        this.left = l;
+        this.right = r;
+        this.x0 = Math.Min(l.x0, r.x0);
+        this.y0 = Math.Min(l.y0, r.y0);
+        this.x1 = Math.Max(l.x1, r.x1);
+        this.y1 = Math.Max(l.y1, r.y1);
     }
 
     // 逐轴裁剪参数区间。端点可触及本节点的边框，但回穿本节点也视为碰撞。
@@ -46,21 +53,28 @@ internal class MindObstacleIndex {
         MindLayoutNode? fromNode, MindLayoutNode? toNode, double gap) {
         if ((ax < this.x0 - gap && bx < this.x0 - gap) || (ax > this.x1 + gap && bx > this.x1 + gap)
             || (ay < this.y0 - gap && by < this.y0 - gap) || (ay > this.y1 + gap && by > this.y1 + gap)) { return null; }
-        if (this.node == null) {
-            MindLayoutNode? hit = this.left.Blocker(ax, ay, bx, by, fromNode, toNode, gap);
-            if (hit != null) { return hit; }
-            return this.right.Blocker(ax, ay, bx, by, fromNode, toNode, gap);
+        MindLayoutNode? curNode = this.node;
+        if (curNode == null) {
+            MindObstacleIndex? l = this.left;
+            if (l != null) {
+                MindLayoutNode? hit = l.Blocker(ax, ay, bx, by, fromNode, toNode, gap);
+                if (hit != null) { return hit; }
+            }
+            MindObstacleIndex? r = this.right;
+            return r != null ? r.Blocker(ax, ay, bx, by, fromNode, toNode, gap) : null;
         }
-        double pad = (this.node == fromNode || this.node == toNode) ? -0.001 : gap;
+        double pad = (curNode == fromNode || curNode == toNode) ? -0.001 : gap;
         double enter = 0.0;
         double leave = 1.0;
         if (MindObstacleIndex.Clip(ax, bx, this.x0 - pad, this.x1 + pad, ref enter, ref leave)
-            && MindObstacleIndex.Clip(ay, by, this.y0 - pad, this.y1 + pad, ref enter, ref leave)) { return this.node; }
+            && MindObstacleIndex.Clip(ay, by, this.y0 - pad, this.y1 + pad, ref enter, ref leave)) { return curNode; }
         return null;
     }
 
     public bool Clear(List<double> xs, List<double> ys, MindLayoutNode? a, MindLayoutNode? b) {
-        for (int i = 1; i < xs.Count; i = i + 1) {
+        if (xs == null || ys == null) { return true; }
+        int count = xs.Count < ys.Count ? xs.Count : ys.Count;
+        for (int i = 1; i < count; i = i + 1) {
             if (this.Blocker(xs[i - 1], ys[i - 1], xs[i], ys[i], a, b, 3.0) != null) { return false; }
         }
         return true;
@@ -76,8 +90,10 @@ internal class MindObstacleIndex {
             || Math.Max(Math.Max(ay, by), Math.Max(cy, dy)) < this.y0 - gap
             || Math.Min(Math.Min(ay, by), Math.Min(cy, dy)) > this.y1 + gap) { return true; }
         if (this.node == null) {
-            return this.left.ClearCubic(ax, ay, bx, by, cx, cy, dx, dy, a, b, depth)
-                && this.right.ClearCubic(ax, ay, bx, by, cx, cy, dx, dy, a, b, depth);
+            MindObstacleIndex? l = this.left;
+            MindObstacleIndex? r = this.right;
+            bool lOk = l == null || l.ClearCubic(ax, ay, bx, by, cx, cy, dx, dy, a, b, depth);
+            return lOk && (r == null || r.ClearCubic(ax, ay, bx, by, cx, cy, dx, dy, a, b, depth));
         }
         if (depth == 0) { return false; }
         double abx = (ax + bx) * 0.5;
@@ -196,6 +212,7 @@ internal class MindConnectorRouter {
     private static bool Detour(MindObstacleIndex index, MindLayoutNode? a, MindLayoutNode? b,
         List<double> xs, List<double> ys, double gap, bool alternate = false, bool keepStart = false,
         bool openings = false) {
+        if (xs == null || ys == null || xs.Count < 2 || ys.Count < 2) { return false; }
         List<MindRoutePoint> points = new List<MindRoutePoint>();
         points.Add(new MindRoutePoint(xs[0], ys[0]));
         // 原端口被挡时，把两端的边中点放入同一次最短路搜索。每段仍需避开两端的内部。
@@ -357,10 +374,12 @@ internal class MindConnectorRouter {
         double h = 15.0;
         for (int i = 0; i < edges.Count; i = i + 1) {
             MindLayoutEdge e = edges[i];
+            if (e.sampleX == null || e.sampleY == null) { continue; }
             // 普通父子线在两个端点之间单调展开，改道的折线要逐段检查。
             if (!e.rerouted && ((e.x0 < x - w && e.x1 < x - w) || (e.x0 > x + w && e.x1 > x + w)
                 || (e.y0 < y - h && e.y1 < y - h) || (e.y0 > y + h && e.y1 > y + h))) { continue; }
-            for (int j = 1; j < e.sampleX.Count; j = j + 1) {
+            int count = e.sampleX.Count < e.sampleY.Count ? e.sampleX.Count : e.sampleY.Count;
+            for (int j = 1; j < count; j = j + 1) {
                 double enter = 0.0;
                 double leave = 1.0;
                 if (MindObstacleIndex.Clip(e.sampleX[j - 1], e.sampleX[j], x - w, x + w, ref enter, ref leave)
@@ -371,9 +390,11 @@ internal class MindConnectorRouter {
     }
 
     private static void PositionLabel(MindObstacleIndex index, MindLayoutRelationship r, List<MindLayoutEdge> edges) {
+        if (r.sampleX == null || r.sampleY == null) { return; }
+        int count = r.sampleX.Count < r.sampleY.Count ? r.sampleX.Count : r.sampleY.Count;
         bool clearOfNodes = false;
         double length = 0.0;
-        for (int i = 1; i < r.sampleX.Count; i = i + 1) {
+        for (int i = 1; i < count; i = i + 1) {
             double dx = r.sampleX[i] - r.sampleX[i - 1];
             double dy = r.sampleY[i] - r.sampleY[i - 1];
             length = length + Math.Sqrt(dx * dx + dy * dy);
@@ -381,7 +402,7 @@ internal class MindConnectorRouter {
         for (int attempt = 0; attempt < 19; attempt = attempt + 1) {
             double offset = (double)((attempt + 1) / 2) * 0.05;
             double remaining = length * (attempt % 2 == 0 ? 0.5 + offset : 0.5 - offset);
-            for (int i = 1; i < r.sampleX.Count; i = i + 1) {
+            for (int i = 1; i < count; i = i + 1) {
                 double dx = r.sampleX[i] - r.sampleX[i - 1];
                 double dy = r.sampleY[i] - r.sampleY[i - 1];
                 double span = Math.Sqrt(dx * dx + dy * dy);
@@ -410,13 +431,17 @@ internal class MindConnectorRouter {
         for (int i = 1; i < result.nodes.Count; i = i + 1) {
             MindLayoutNode n = result.nodes[i];
             if (n.isDetached || n.isCallout) { return true; }
-            if (n.hasChildren && result.topicMap[n.topicId].structure != MindStructure.Inherit) { return true; }
+            if (n.hasChildren) {
+                MindTopic? t = result.FindTopic(n.topicId);
+                if (t != null && t.structure != MindStructure.Inherit) { return true; }
+            }
         }
         return false;
     }
 
     // 自由主题也可能挡住鱼骨。主骨改道后，子刺仍须落在实际绘制的主骨上。
     private static void AttachRib(MindLayoutEdge bone, MindLayoutEdge rib) {
+        if (rib.sampleX.Count == 0 || bone.sampleX.Count != bone.sampleY.Count) { return; }
         for (int i = bone.sampleY.Count - 1; i > 0; i = i - 1) {
             double dy = bone.sampleY[i] - bone.sampleY[i - 1];
             if (Math.Abs(dy) < 0.0001) { continue; }
@@ -438,7 +463,7 @@ internal class MindConnectorRouter {
     }
 
     public static void Route(MindLayoutResult result, MindStructure structure, ITextMeasurer tm) {
-        if (result.nodes.Count < 2) { return; }
+        if (result == null || result.nodes.Count < 2) { return; }
         bool branches = MindConnectorRouter.NeedsBranchCheck(result, structure);
         if (!branches && result.relationships.Count == 0) { return; }
         MindObstacleIndex index = new MindObstacleIndex(result.nodes, 0, result.nodes.Count);
@@ -470,7 +495,7 @@ internal class MindConnectorRouter {
                 && (!cubic || index.ClearCubic(e.x0, e.y0, e.cx1, e.cy1, e.cx2, e.cy2, e.x1, e.y1, a, b, 12))) { continue; }
             // 紧贴边框的自由主题可能完全挡住父子线的默认端口。子刺的起点必须留在主骨上。
             e.rerouted = MindConnectorRouter.Reroute(index, a, b, e.sampleX, e.sampleY, rib);
-            if (e.rerouted) {
+            if (e.rerouted && e.sampleX.Count > 0 && e.sampleY.Count > 0) {
                 if (e.lineStyle == MindLineStyle.Orthogonal || e.lineStyle == MindLineStyle.RoundedElbow) {
                     MindConnectorRouter.AlignElbow(index, a, b, e.sampleX, e.sampleY);
                 }
@@ -485,14 +510,14 @@ internal class MindConnectorRouter {
             MindLayoutNode? a = result.FindNode(r.end1Id);
             MindLayoutNode? b = result.FindNode(r.end2Id);
             if (a == null || b == null) { continue; }
-            if (r.title != null && r.title.Length > 0) {
+            if (tm != null && r.title != null && r.title.Length > 0) {
                 r.labelHalfWidth = Math.Max(17.0, Math.Min(220.0, tm.MeasureWidth(r.title, 11, false)) * 0.5 + 8.0);
             }
             bool clear = index.Clear(r.sampleX, r.sampleY, a, b)
                 && index.ClearCubic(r.x0, r.y0, r.cx1, r.cy1, r.cx2, r.cy2, r.x1, r.y1, a, b, 12);
             if (!clear && !MindConnectorRouter.TryArc(index, a, b, r)) {
                 r.rerouted = MindConnectorRouter.Reroute(index, a, b, r.sampleX, r.sampleY, false);
-                if (r.rerouted) {
+                if (r.rerouted && r.sampleX.Count > 0 && r.sampleY.Count > 0) {
                     r.x0 = r.sampleX[0];
                     r.y0 = r.sampleY[0];
                     r.x1 = r.sampleX[r.sampleX.Count - 1];

@@ -1,0 +1,70 @@
+using System;
+using System.Collections.Generic;
+using Zan.Gui;
+using Zan.Gui.Widget;
+
+// Reusable modal event lifecycle scope to break ARC closure cycles on dialog close
+// without repeating manual .Click.Clear() / .Change.Clear() teardown in every modal.
+internal class MindUiScope {
+    private List<Button> buttons = new List<Button>();
+    private List<Input> inputs = new List<Input>();
+    private List<Action> cleanups = new List<Action>();
+    private bool disposed = false;
+
+    public void OnClick(Button btn, Action handler) {
+        if (btn == null || handler == null) { return; }
+        btn.Click.Add(handler);
+        this.buttons.Add(btn);
+    }
+
+    public void OnChange(Input input, Action handler) {
+        if (input == null || handler == null) { return; }
+        input.Change.Add(handler);
+        this.inputs.Add(input);
+    }
+
+    public void OnSubmit(Input input, Action handler) {
+        if (input == null || handler == null) { return; }
+        input.Submit.Add(handler);
+        this.inputs.Add(input);
+    }
+
+    public void OnDispose(Action cleanup) {
+        if (cleanup == null) { return; }
+        this.cleanups.Add(cleanup);
+    }
+
+    public void BindModal(Modal dialog, App app, Action? onCloseImmediate) {
+        if (dialog == null) { return; }
+        dialog.Close.Add(() => {
+            if (onCloseImmediate != null) { onCloseImmediate(); }
+            if (app != null) {
+                app.Post(() => {
+                    this.Dispose();
+                    dialog.Close.Clear();
+                });
+            } else {
+                this.Dispose();
+                dialog.Close.Clear();
+            }
+        });
+    }
+
+    public void Dispose() {
+        if (this.disposed) { return; }
+        this.disposed = true;
+        for (int i = 0; i < this.buttons.Count; i = i + 1) {
+            this.buttons[i].Click.Clear();
+        }
+        this.buttons.Clear();
+        for (int i = 0; i < this.inputs.Count; i = i + 1) {
+            this.inputs[i].Change.Clear();
+            this.inputs[i].Submit.Clear();
+        }
+        this.inputs.Clear();
+        for (int i = 0; i < this.cleanups.Count; i = i + 1) {
+            this.cleanups[i]();
+        }
+        this.cleanups.Clear();
+    }
+}

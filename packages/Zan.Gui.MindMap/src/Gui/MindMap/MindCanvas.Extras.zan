@@ -165,7 +165,7 @@ public partial class MindCanvas {
         if (multi.Count > 1) {
             MindTopic? t = this.SelectedTopic();
             bool next = !(t != null && t.style != null && t.style.strikeThrough);
-            if (MindEditorOps.BatchUpdateTopics(this.Workbook(), this.history, selId, multi, 0, 0, next ? 1 : 2, 0, -1, null, null, null, null)) {
+            if (MindEditorOps.BatchUpdateTopics(this.Workbook(), this.history, selId, multi, 0, 0, next ? 3 : 2, 0, -1, null, null, null, null)) {
                 this.AfterDocumentMutation(selId, false, MindI18n.T("dlg.batch_strike"));
             }
             return;
@@ -240,9 +240,10 @@ public partial class MindCanvas {
 
     public bool RenameActiveSheet(string newTitle) {
         MindWorkbook wb = this.Workbook();
-        if (wb == null) { return false; }
-        if (newTitle == null || newTitle.Length == 0 || wb.ActiveSheet().title == newTitle) { return false; }
-        this.history.PushUndo(wb, this.selectedTopicId, "重命名画布");
+        if (wb == null || newTitle == null || newTitle.Length == 0) { return false; }
+        MindSheet active = wb.ActiveSheet();
+        if (active == null || active.title == newTitle) { return false; }
+        this.history.PushUndo(wb, this.selectedTopicId, MindI18n.T("undo.rename_sheet"));
         MindEditorOps.RenameSheet(wb, wb.activeSheetIndex, newTitle);
         this.dirty = true;
         this.DocumentChanged.Raise(this);
@@ -284,13 +285,21 @@ public partial class MindCanvas {
                 return;
             }
             this.NavigateToTopic(target.sheetIndex, target.topicId);
-            this.SetStatus(MindI18n.TFmt("link.jumped", target.topicTitle));
+            this.SetStatus(MindI18n.TFmt("link.jumped", target.topicTitle != null ? target.topicTitle : ""));
             return;
         }
         string low = url.ToLower();
-        if (!low.StartsWith("http://") && !low.StartsWith("https://") && !low.StartsWith("mailto:")) {
+        bool safeScheme = low.StartsWith("http://") || low.StartsWith("https://") || low.StartsWith("mailto:");
+        if (!safeScheme || url.Length > 2048) {
             this.SetStatus(MindI18n.T("status.href_invalid"));
             return;
+        }
+        for (int i = 0; i < url.Length; i = i + 1) {
+            int b = url[i] & 255;
+            if (b < 32 || b == 127) {
+                this.SetStatus(MindI18n.T("status.href_invalid"));
+                return;
+            }
         }
         bool ok = Process.OpenPath(url);
         this.SetStatus(ok ? MindI18n.T("status.href_opened") : url);
@@ -413,7 +422,7 @@ public partial class MindCanvas {
         string selId = this.EnsureSelectionOrRoot();
         if (selId.Length == 0) { return; }
         if (MindEditorOps.ReorderSibling(this.Workbook(), this.history, selId, delta)) {
-            this.AfterDocumentMutation(selId, true, delta < 0 ? "已上移分支" : "已下移分支");
+            this.AfterDocumentMutation(selId, true, delta < 0 ? MindI18n.T("status.branch_moved_up") : MindI18n.T("status.branch_moved_down"));
         }
     }
 
@@ -421,8 +430,8 @@ public partial class MindCanvas {
         this.CommitEditIfActive();
         string selId = this.EnsureSelectionOrRoot();
         if (MindEditorOps.SetFoldAll(this.Workbook(), this.history, selId, false)) {
-            this.AfterDocumentMutation(selId, false, "已展开全部分支");
-            this.EmitFeedback("info", "已展开全部分支");
+            this.AfterDocumentMutation(selId, false, MindI18n.T("status.all_expanded"));
+            this.EmitFeedback("info", MindI18n.T("status.all_expanded"));
         }
     }
 
@@ -431,8 +440,8 @@ public partial class MindCanvas {
         MindSheet sheet = this.ActiveSheet();
         string rootId = (sheet != null && sheet.rootTopic != null) ? sheet.rootTopic.id : this.selectedTopicId;
         if (MindEditorOps.SetFoldAll(this.Workbook(), this.history, rootId, true)) {
-            this.AfterDocumentMutation(rootId, true, "已折叠全部分支");
-            this.EmitFeedback("info", "已折叠全部分支");
+            this.AfterDocumentMutation(rootId, true, MindI18n.T("status.all_collapsed"));
+            this.EmitFeedback("info", MindI18n.T("status.all_collapsed"));
         }
     }
 
@@ -442,7 +451,7 @@ public partial class MindCanvas {
         if (selId.Length == 0) { return; }
         List<string> ids = this.SelectedTopicIds();
         if (MindEditorOps.SetTopicsPriority(this.Workbook(), this.history, selId, ids, level)) {
-            this.AfterDocumentMutation(selId, false, "已更新优先级 P" + Convert.ToString(level));
+            this.AfterDocumentMutation(selId, false, MindI18n.TFmt("status.priority_updated", Convert.ToString(level)));
         }
     }
 
@@ -453,12 +462,15 @@ public partial class MindCanvas {
         this.ClearAnnotationSelection();
         string firstId = "";
         int count = 0;
+        Dict<string, bool> seen = new Dict<string, bool>();
         for (int i = 0; i < this.layout.nodes.Count; i = i + 1) {
             MindLayoutNode n = this.layout.nodes[i];
             if (n == null || n.isSummary || n.isCallout) { continue; }
+            if (n.topicId == null || n.topicId.Length == 0 || seen.ContainsKey(n.topicId)) { continue; }
+            seen[n.topicId] = true;
             if (firstId.Length == 0) {
                 firstId = n.topicId;
-            } else if (!this.renderState.additionalSelection.Contains(n.topicId) && n.topicId != firstId) {
+            } else {
                 this.renderState.additionalSelection.Add(n.topicId);
             }
             count = count + 1;
@@ -467,7 +479,7 @@ public partial class MindCanvas {
             this.selectedTopicId = firstId;
             this.renderState.selectedTopicId = firstId;
             this.SelectionChanged.Raise(this);
-            this.SetStatus("已全选 " + Convert.ToString(count) + " 个主题");
+            this.SetStatus(MindI18n.TFmt("status.selected_all", Convert.ToString(count)));
             this.RequestRedraw();
         }
     }
@@ -476,7 +488,7 @@ public partial class MindCanvas {
         MindSheet sheet = this.ActiveSheet();
         if (sheet == null || sheet.rootTopic == null) { return; }
         this.SelectTopic(sheet.rootTopic.id, true);
-        this.SetStatus("已定位到中心主题");
+        this.SetStatus(MindI18n.T("status.centered_root"));
     }
 
     internal void ShowZoomHud(string label) {
@@ -490,7 +502,7 @@ public partial class MindCanvas {
             || sy < this.renderState.quickBarY || sy > this.renderState.quickBarY + this.renderState.quickBarH) {
             return 0;
         }
-        for (int i = 0; i < this.renderState.quickBarBtnAct.Count; i = i + 1) {
+        for (int i = 0; i < this.renderState.quickBarBtnAct.Count && i < this.renderState.quickBarBtnX.Count && i < this.renderState.quickBarBtnW.Count; i = i + 1) {
             int bx = this.renderState.quickBarBtnX[i];
             int bw = this.renderState.quickBarBtnW[i];
             if (sx >= bx && sx <= bx + bw) {
@@ -539,29 +551,16 @@ public partial class MindCanvas {
     }
 
     private bool TryHandleNodeBadgeClick(MindLayoutNode node, double wx, double wy) {
-        if (node == null || this.layout == null) { return false; }
-        MindTopic? topic = this.layout.FindTopic(node.topicId);
-        if (topic == null) { return false; }
-        bool hasNote = topic.note != null && topic.note.Length > 0;
-        bool hasHref = topic.href != null && topic.href.Length > 0;
-        if (!hasNote && !hasHref) { return false; }
-
-        double badgeRight = node.x + node.w - 4.0;
-        double badgeLeft = badgeRight - 20.0;
-        if (wx < badgeLeft || wx > badgeRight) { return false; }
-
-        if (hasNote && hasHref) {
-            double midY = node.y + node.h * 0.5;
-            if (wy <= midY) { this.NoteRequested.Raise(this); }
-            else { this.OpenSelectedHref(); }
-            return true;
-        }
-        if (hasNote) {
+        int kind = this.HitTestNodeBadgeKind(node, wx, wy);
+        if (kind == 1) {
             this.NoteRequested.Raise(this);
             return true;
         }
-        this.OpenSelectedHref();
-        return true;
+        if (kind == 2) {
+            this.OpenSelectedHref();
+            return true;
+        }
+        return false;
     }
 
     // ==================== 注释对象直接点选与删除 ====================
@@ -598,7 +597,7 @@ public partial class MindCanvas {
         int kind = this.renderState.selectedAnnotationKind;
         string id = this.renderState.selectedAnnotationId;
         string ownerId = this.renderState.selectedAnnotationOwnerId;
-        if (kind == 0 || id.Length == 0) { return false; }
+        if (kind == 0 || id == null || id.Length == 0) { return false; }
         this.ClearAnnotationSelection();
         if (kind == 1) {
             return this.EditRelationship(id, null);

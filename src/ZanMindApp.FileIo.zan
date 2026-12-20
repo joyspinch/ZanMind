@@ -1,0 +1,611 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using Zan.Json;
+using Zan.Gui;
+using Zan.Gui.Backend;
+using Zan.Gui.Markup;
+using Zan.Gui.Markup.Forms;
+using Zan.Gui.Testing;
+using Zan.Gui.Workplace;
+using Zan.Gui.Widget;
+using Gui.MindMap;
+using MindMap;
+using MindMap.Models;
+using MindMap.Codec;
+using MindMap.Export;
+using MindMap.Layout;
+using MindMap.Commands;
+
+
+// 文件打开/保存、多格式异步导出与图片插入
+partial class ZanMindApp : Form {
+    private const long MaxOutlineImportBytes = 33554432; // 32 MB 文本大纲导入上限
+    private const long MaxImageImportBytes = 33554432;   // 32 MB 节点图片插入上限
+
+    static void BeginOpenFile() {
+        if (pickerMode != PickerNone || documentPrompt != null || picker == null || ui == null) { return; }
+        pickerMode = PickerOpen;
+        List<FileFilter> filters = new List<FileFilter>();
+        filters.Add(new FileFilter("Mind Map (*.xmind;*.xmin;*.mm)", "*.xmind;*.xmin;*.mm"));
+        filters.Add(new FileFilter("Markdown (*.md)", "*.md"));
+        filters.Add(new FileFilter("Mermaid Mindmap (*.mmd;*.mermaid)", "*.mmd;*.mermaid"));
+        filters.Add(new FileFilter("OPML (*.opml)", "*.opml"));
+        filters.Add(new FileFilter("FreeMind (*.mm)", "*.mm"));
+        filters.Add(new FileFilter("All Files (*.*)", "*.*"));
+        picker.ApplySkin(ui.GetApp().ThemeMenuIndex());
+        picker.BeginOpenFileFilters(InitialDirectory(), filters, MindI18n.T("tb.open"));
+    }
+
+    static void DoSave() {
+        SaveThen(null);
+    }
+
+    static void SaveThen(Action continuation) {
+        if (saveInProgress || pickerMode != PickerNone || canvas == null) { return; }
+        canvas.CommitInlineEdit();
+        if (currentFilePath != "" && canvas.Workbook().sourceFormat != "xmind-8" && XMindArchiveCodec.IsSupportedMindFile(currentFilePath)) {
+            SaveWorkbookAsync(currentFilePath, continuation);
+            return;
+        }
+        BeginSaveAs(continuation);
+    }
+
+    static void BeginSaveAs(Action continuation) {
+        if (saveInProgress || pickerMode != PickerNone || canvas == null || picker == null || ui == null) { return; }
+        canvas.CommitInlineEdit();
+        pickerMode = PickerSaveXmind;
+        afterSaveAs = continuation;
+        picker.ApplySkin(ui.GetApp().ThemeMenuIndex());
+        bool converting = canvas.Workbook().sourceFormat == "xmind-8";
+        picker.BeginSaveFile(InitialDirectory(), ".xmind", DefaultFileStem() + (converting ? "-ZEN" : ""),
+            converting ? MindI18n.T("file.legacy") : MindI18n.T("tb.save_as"));
+    }
+
+    static void BeginExportPng() {
+        if (pickerMode != PickerNone || documentPrompt != null || picker == null || ui == null || canvas == null) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
+        pickerMode = PickerExportPng;
+        picker.ApplySkin(app.ThemeMenuIndex());
+        picker.BeginSaveFile(InitialDirectory(), ".png", DefaultFileStem(), MindI18n.T("dlg.export_png"));
+    }
+
+    static void BeginExportSvg() {
+        if (pickerMode != PickerNone || documentPrompt != null || picker == null || ui == null || canvas == null) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
+        pickerMode = PickerExportSvg;
+        picker.ApplySkin(app.ThemeMenuIndex());
+        picker.BeginSaveFile(InitialDirectory(), ".svg", DefaultFileStem(), MindI18n.T("dlg.export_svg"));
+    }
+
+    static void BeginExportMd() {
+        if (pickerMode != PickerNone || documentPrompt != null || picker == null || ui == null || canvas == null) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
+        pickerMode = PickerExportMd;
+        picker.ApplySkin(app.ThemeMenuIndex());
+        picker.BeginSaveFile(InitialDirectory(), ".md", DefaultFileStem(), MindI18n.T("dlg.export_md"));
+    }
+
+    static void BeginExportOpml() {
+        if (pickerMode != PickerNone || documentPrompt != null || picker == null || ui == null || canvas == null) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
+        pickerMode = PickerExportOpml;
+        picker.ApplySkin(app.ThemeMenuIndex());
+        picker.BeginSaveFile(InitialDirectory(), ".opml", DefaultFileStem(), MindI18n.T("dlg.export_opml"));
+    }
+
+    static void BeginExportHtml() {
+        if (pickerMode != PickerNone || documentPrompt != null || picker == null || ui == null || canvas == null) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
+        pickerMode = PickerExportHtml;
+        picker.ApplySkin(app.ThemeMenuIndex());
+        picker.BeginSaveFile(InitialDirectory(), ".html", DefaultFileStem(), MindI18n.T("dlg.export_html"));
+    }
+
+    static void BeginExportFreeMind() {
+        if (pickerMode != PickerNone || documentPrompt != null || picker == null || ui == null || canvas == null) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
+        pickerMode = PickerExportFreeMind;
+        picker.ApplySkin(app.ThemeMenuIndex());
+        picker.BeginSaveFile(InitialDirectory(), ".mm", DefaultFileStem(), MindI18n.T("dlg.export_mm"));
+    }
+
+    static void BeginExportMermaid() {
+        if (pickerMode != PickerNone || documentPrompt != null || picker == null || ui == null || canvas == null) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
+        pickerMode = PickerExportMermaid;
+        picker.ApplySkin(app.ThemeMenuIndex());
+        picker.BeginSaveFile(InitialDirectory(), ".mmd", DefaultFileStem(), MindI18n.T("dlg.export_mermaid"));
+    }
+
+    static void BeginExportCsv() {
+        if (pickerMode != PickerNone || documentPrompt != null || picker == null || ui == null || canvas == null) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
+        pickerMode = PickerExportCsv;
+        picker.ApplySkin(app.ThemeMenuIndex());
+        picker.BeginSaveFile(InitialDirectory(), ".csv", DefaultFileStem(), MindI18n.T("dlg.export_csv"));
+    }
+
+    static void BeginInsertImage() {
+        if (pickerMode != PickerNone || documentPrompt != null || picker == null || ui == null || canvas == null || canvas.IsEditing()) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
+        pickerMode = PickerInsertImage;
+        List<FileFilter> filters = new List<FileFilter>();
+        filters.Add(new FileFilter("Images (*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp)", "*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp"));
+        filters.Add(new FileFilter("All Files (*.*)", "*.*"));
+        picker.ApplySkin(app.ThemeMenuIndex());
+        picker.BeginOpenFileFilters(InitialDirectory(), filters, MindI18n.T("insp.insert_image"));
+    }
+
+    static void OnPickerCancelled() {
+        pickerMode = PickerNone;
+        afterSaveAs = null;
+    }
+
+    static void OnFilePicked() {
+        int mode = pickerMode;
+        Action continuation = afterSaveAs;
+        OnPickerCancelled();
+        if (picker == null) { return; }
+        string path = picker.SelectedPath();
+        if (path == null || path.Trim() == "") { return; }
+        path = path.Trim();
+        string selectedPath = path;
+
+        if (mode == PickerOpen) {
+            ConfirmDocumentChange(MindI18n.T("act.open"), () => { LoadFileAsync(selectedPath); });
+        } else if (mode == PickerSaveXmind) {
+            SaveWorkbookAsync(EnsureExtension(path, ".xmind", ".xmin"), continuation);
+        } else if (mode == PickerExportPng) {
+            if (canvas != null && canvas.IsEditing()) { canvas.CommitInlineEdit(); }
+            ExportPngDirect(EnsureExtension(path, ".png", ""));
+        } else if (mode == PickerExportSvg) {
+            if (canvas != null && canvas.IsEditing()) { canvas.CommitInlineEdit(); }
+            ExportSvgAsync(EnsureExtension(path, ".svg", ""));
+        } else if (mode == PickerExportMd) {
+            if (canvas != null && canvas.IsEditing()) { canvas.CommitInlineEdit(); }
+            ExportMarkdownAsync(EnsureExtension(path, ".md", ".markdown"));
+        } else if (mode == PickerExportOpml) {
+            if (canvas != null && canvas.IsEditing()) { canvas.CommitInlineEdit(); }
+            ExportOpmlAsync(EnsureExtension(path, ".opml", ""));
+        } else if (mode == PickerExportHtml) {
+            if (canvas != null && canvas.IsEditing()) { canvas.CommitInlineEdit(); }
+            ExportHtmlAsync(EnsureExtension(path, ".html", ".htm"));
+        } else if (mode == PickerExportFreeMind) {
+            if (canvas != null && canvas.IsEditing()) { canvas.CommitInlineEdit(); }
+            ExportFreeMindAsync(EnsureExtension(path, ".mm", ""));
+        } else if (mode == PickerExportMermaid) {
+            if (canvas != null && canvas.IsEditing()) { canvas.CommitInlineEdit(); }
+            ExportMermaidAsync(EnsureExtension(path, ".mmd", ".mermaid"));
+        } else if (mode == PickerExportCsv) {
+            if (canvas != null && canvas.IsEditing()) { canvas.CommitInlineEdit(); }
+            ExportCsvAsync(EnsureExtension(path, ".csv", ""));
+        } else if (mode == PickerInsertImage) {
+            InsertImageFromFileAsync(selectedPath);
+        } else if (mode == PickerExportPdf || mode == PickerPrintPdf || mode == PickerExportTiledPdf) {
+            ExportPdf(EnsureExtension(path, ".pdf", ""), mode == PickerPrintPdf, mode == PickerExportTiledPdf);
+        }
+    }
+
+    static void LoadFileAsync(string path) {
+        if (ui == null || canvas == null || path == null || path.Length == 0) { return; }
+        App hostApp = ui.GetApp();
+        if (hostApp == null) { return; }
+        ioLoadSeq = ioLoadSeq + 1;
+        int mySeq = ioLoadSeq;
+        int expectedDocGen = docGen;
+        int expectedEditSeq = docEditSeq;
+        SetStatusMessage(MindI18n.T("file.opening") + ": " + Path.GetFileName(path) + " ...");
+
+        TrackFileTask(Task.Run(() => {
+            MindWorkbook? loaded = null;
+            string err = "";
+            string lowerPath = path.ToLower();
+            bool isMd = lowerPath.EndsWith(".md") || lowerPath.EndsWith(".markdown");
+            bool isOpml = lowerPath.EndsWith(".opml");
+            bool isMm = lowerPath.EndsWith(".mm");
+            bool isMmd = lowerPath.EndsWith(".mmd") || lowerPath.EndsWith(".mermaid");
+            bool isOutline = isMd || isOpml || isMm || isMmd;
+            try {
+                if (isOutline) {
+                    long fileSize = File.GetSize64(path);
+                    if (fileSize < 0 || fileSize > MaxOutlineImportBytes) {
+                        throw new IOException("File exceeds 32 MB limit");
+                    }
+                    string text = File.ReadAllText(path);
+                    string stem = Path.GetFileNameWithoutExtension(path);
+                    if (stem == null || stem == "") { stem = "Imported"; }
+                    MindSheet imported = isMm ? MindFreeMindCodec.Import(text, stem)
+                        : (isOpml ? MindOpmlImporter.Import(text, stem)
+                        : (isMmd ? MindMermaidCodec.ImportMermaid(text, stem)
+                        : MindMarkdownExporter.ImportMarkdown(text, stem)));
+                    MindWorkbook importedBook = new MindWorkbook();
+                    importedBook.sheets.Add(imported);
+                    importedBook.activeSheetIndex = 0;
+                    importedBook.filePath = "";
+                    importedBook.dirty = true;
+                    loaded = importedBook;
+                } else {
+                    loaded = XMindArchiveCodec.LoadFile(path);
+                }
+            } catch (Exception ex) {
+                err = ex.Message != null && ex.Message != "" ? ex.Message : "I/O";
+            }
+
+            hostApp.Post(() => {
+                if (mySeq != ioLoadSeq || canvas == null) { return; }
+                if (docGen != expectedDocGen || docEditSeq != expectedEditSeq || canvas.IsEditing()) {
+                    SetStatusMessage(MindI18n.T("file.cancelled"));
+                    RefreshStatusBar();
+                    return;
+                }
+                if (err != "" || loaded == null) {
+                    transientStatus = MindI18n.T("file.open_error") + ": " + (err != "" ? err : path);
+                    ShowToast("error", transientStatus);
+                    RefreshStatusBar();
+                    return;
+                }
+                string openPath = isOutline ? "" : path;
+                transientStatus = isOutline
+                    ? MindI18n.T("file.imported") + ": " + Path.GetFileName(path)
+                    : MindI18n.T("file.opened") + ": " + path;
+                if (loaded.sourceFormat == "xmind-8") { transientStatus = MindI18n.T("file.legacy"); }
+                LoadWorkbookOnUi(loaded, openPath, false);
+                RecordRecentFile(path);
+                ShowToast("success", isOutline ? (MindI18n.T("file.imported") + ": " + Path.GetFileName(path)) : (MindI18n.T("file.opened") + ": " + Path.GetFileName(path)));
+                if (isOutline) {
+                    // 导入的大纲需要另存为导图，关窗时应提示保存。
+                    canvas.SetDirty(true);
+                    RefreshWindowTitle();
+                    RefreshStatusBar();
+                }
+            });
+        }));
+    }
+
+    static void SaveWorkbookAsync(string targetPath, Action continuation) {
+        if (saveInProgress || canvas == null || ui == null || targetPath == null || targetPath.Length == 0) { return; }
+        App hostApp = ui.GetApp();
+        if (hostApp == null) { return; }
+        canvas.CommitInlineEdit();
+        MindWorkbook wb = canvas.Workbook();
+        if (wb == null) { return; }
+        MindTransfer<MindWorkbook> saveCopy = new MindTransfer<MindWorkbook>(CloneWorkbookForSave(wb));
+        saveInProgress = true;
+        int expectedDocGen = docGen;
+        int expectedEditSeq = docEditSeq;
+        SetStatusMessage(MindI18n.T("file.saving") + ": " + Path.GetFileName(targetPath) + " ...");
+
+        TrackFileTask(Task.Run(() => {
+            MindWorkbook? snapshot = null;
+            string err = "";
+            try {
+                MindWorkbook document = saveCopy.Take();
+                XMindArchiveCodec.SaveFile(document, targetPath);
+                snapshot = document;
+            } catch (Exception ex) {
+                err = ex.Message != null && ex.Message != "" ? ex.Message : "I/O";
+            }
+
+            hostApp.Post(() => {
+                saveInProgress = false;
+                if (err != "" || snapshot == null) {
+                    string detail = err;
+                    if (err == MindFile.SaveConflict) { detail = MindI18n.T("file.save_conflict"); }
+                    if (err == MindFile.SaveBusy) { detail = MindI18n.T("file.save_busy"); }
+                    if (err == MindFile.SaveProtected) { detail = MindI18n.T("file.save_protected"); }
+                    if (err == MindFile.SavePermissions) { detail = MindI18n.T("file.save_permissions"); }
+                    if (err == MindFile.SaveMetadata) { detail = MindI18n.T("file.save_metadata"); }
+                    transientStatus = MindI18n.T("file.save_error") + ": " + detail;
+                    ShowToast("error", transientStatus);
+                    RefreshStatusBar();
+                    return;
+                }
+                // 落盘的是保存开始那一刻的快照：只要期间文档被换过或被编辑过，
+                // 磁盘内容就落后于内存，不能清 dirty，也不能退出程序。
+                bool docUnchanged = canvas != null && (docGen == expectedDocGen) && (docEditSeq == expectedEditSeq) && !canvas.IsEditing();
+                // An edit during save must not make our own write look like an external change.
+                if (canvas != null && docGen == expectedDocGen && (docUnchanged || currentFilePath == targetPath)) {
+                    CopyDiskState(snapshot, canvas.Workbook());
+                }
+                if (docUnchanged && canvas != null) {
+                    currentFilePath = targetPath;
+                    MindWorkbook cur = canvas.Workbook();
+                    if (cur != null) { cur.filePath = targetPath; }
+                    canvas.SetDirty(false);
+                    ClearRecoveryDraft();
+                    RecordRecentFile(targetPath);
+                    RefreshWindowTitle();
+                }
+                transientStatus = MindI18n.T("file.saved") + ": " + targetPath;
+                if (!docUnchanged) {
+                    transientStatus = MindI18n.T("file.outdated");
+                    ShowToast("warning", transientStatus);
+                } else {
+                    ShowToast("success", MindI18n.T("file.saved") + ": " + Path.GetFileName(targetPath));
+                }
+                if (continuation != null && docUnchanged) { continuation(); }
+                RefreshStatusBar();
+            });
+        }));
+    }
+
+    static void ExportPngDirect(string targetPath) {
+        if (canvas == null || targetPath == null || targetPath.Length == 0) { return; }
+        bool ok = canvas.ExportPng(targetPath, 2.0);
+        transientStatus = ok
+            ? MindI18n.T("file.exported") + ": " + targetPath
+            : MindI18n.T("file.export_error") + ": " + targetPath;
+        ShowToast(ok ? "success" : "error", ok ? (MindI18n.T("file.exported") + ": " + Path.GetFileName(targetPath)) : MindI18n.T("file.export_error"));
+        RefreshStatusBar();
+    }
+
+    static MindLayoutResult? SnapshotExportLayout(MindWorkbook snapshot) {
+        if (canvas == null || snapshot == null) { return null; }
+        MindLayoutResult layout = canvas.Layout();
+        return layout != null ? layout.WithSnapshotTopics(snapshot.ActiveSheet()) : null;
+    }
+
+    static void ExportSvgAsync(string targetPath) {
+        if (canvas == null || ui == null || targetPath == null || targetPath.Length == 0) { return; }
+        App hostApp = ui.GetApp();
+        MindWorkbook wb = canvas.Workbook();
+        if (hostApp == null || wb == null) { return; }
+        MindWorkbook copy = wb.SnapshotActiveSheet();
+        MindTransfer<MindLayoutResult> geometry = new MindTransfer<MindLayoutResult>(SnapshotExportLayout(copy));
+        MindTransfer<MindWorkbook> exportCopy = new MindTransfer<MindWorkbook>(copy);
+        SetStatusMessage("SVG ...");
+
+        TrackFileTask(Task.Run(() => {
+            string err = "";
+            try {
+                MindWorkbook wbSnap = exportCopy.Take();
+                MindLayoutResult layout = geometry.Take();
+                MindSheet sheetSnap = wbSnap.ActiveSheet();
+                MindLayoutResult useLayout = layout != null
+                    ? layout
+                    : MindLayoutEngine.Compute(sheetSnap, new ApproxTextMeasurer());
+                string svg = MindSvgExporter.ExportSheetWithWorkbook(sheetSnap, useLayout, 32.0, wbSnap);
+                WriteTextFileAtomic(targetPath, svg);
+            } catch (Exception ex) {
+                err = ex.Message != null && ex.Message != "" ? ex.Message : "I/O";
+            }
+
+            hostApp.Post(() => {
+                transientStatus = err == ""
+                    ? MindI18n.T("file.exported") + ": " + targetPath
+                    : MindI18n.T("file.export_error") + ": " + err;
+                ShowToast(err == "" ? "success" : "error", err == "" ? (MindI18n.T("file.exported") + ": " + Path.GetFileName(targetPath)) : transientStatus);
+                RefreshStatusBar();
+            });
+        }));
+    }
+
+    static void ExportMarkdownAsync(string targetPath) {
+        if (canvas == null || ui == null || targetPath == null || targetPath.Length == 0) { return; }
+        MindSheet active = canvas.ActiveSheet();
+        App hostApp = ui.GetApp();
+        if (active == null || hostApp == null) { return; }
+        MindTransfer<MindSheet> exportCopy = new MindTransfer<MindSheet>(active.CloneDeep());
+        SetStatusMessage(MindI18n.T("tb.export") + ": " + Path.GetFileName(targetPath) + " ...");
+
+        TrackFileTask(Task.Run(() => {
+            string err = "";
+            try {
+                string md = MindMarkdownExporter.ExportSheet(exportCopy.Take());
+                WriteTextFileAtomic(targetPath, md);
+            } catch (Exception ex) {
+                err = ex.Message != null && ex.Message != "" ? ex.Message : "I/O";
+            }
+
+            hostApp.Post(() => {
+                transientStatus = err == ""
+                    ? MindI18n.T("file.exported") + ": " + targetPath
+                    : MindI18n.T("file.export_error") + ": " + err;
+                ShowToast(err == "" ? "success" : "error", err == "" ? (MindI18n.T("file.exported") + ": " + Path.GetFileName(targetPath)) : transientStatus);
+                RefreshStatusBar();
+            });
+        }));
+    }
+
+    static void ExportOpmlAsync(string targetPath) {
+        if (canvas == null || ui == null || targetPath == null || targetPath.Length == 0) { return; }
+        MindSheet active = canvas.ActiveSheet();
+        App hostApp = ui.GetApp();
+        if (active == null || hostApp == null) { return; }
+        MindTransfer<MindSheet> exportCopy = new MindTransfer<MindSheet>(active.CloneDeep());
+        SetStatusMessage("OPML ...");
+
+        TrackFileTask(Task.Run(() => {
+            string err = "";
+            try {
+                string opml = MindOpmlExporter.ExportSheet(exportCopy.Take());
+                WriteTextFileAtomic(targetPath, opml);
+            } catch (Exception ex) {
+                err = ex.Message != null && ex.Message != "" ? ex.Message : "I/O";
+            }
+
+            hostApp.Post(() => {
+                transientStatus = err == ""
+                    ? MindI18n.T("file.exported") + ": " + targetPath
+                    : MindI18n.T("file.export_error") + ": " + err;
+                ShowToast(err == "" ? "success" : "error", err == "" ? (MindI18n.T("file.exported") + ": " + Path.GetFileName(targetPath)) : transientStatus);
+                RefreshStatusBar();
+            });
+        }));
+    }
+
+    static void ExportHtmlAsync(string targetPath) {
+        if (canvas == null || ui == null || targetPath == null || targetPath.Length == 0) { return; }
+        App hostApp = ui.GetApp();
+        MindWorkbook wb = canvas.Workbook();
+        if (hostApp == null || wb == null) { return; }
+        MindWorkbook copy = wb.SnapshotActiveSheet();
+        MindTransfer<MindLayoutResult> geometry = new MindTransfer<MindLayoutResult>(SnapshotExportLayout(copy));
+        MindTransfer<MindWorkbook> exportCopy = new MindTransfer<MindWorkbook>(copy);
+        SetStatusMessage("HTML ...");
+
+        TrackFileTask(Task.Run(() => {
+            string err = "";
+            try {
+                MindWorkbook wbSnap = exportCopy.Take();
+                MindLayoutResult layout = geometry.Take();
+                MindSheet sheetSnap = wbSnap.ActiveSheet();
+                MindLayoutResult useLayout = layout != null
+                    ? layout
+                    : MindLayoutEngine.Compute(sheetSnap, new ApproxTextMeasurer());
+                string html = MindHtmlExporter.ExportSheet(sheetSnap, useLayout, wbSnap);
+                WriteTextFileAtomic(targetPath, html);
+            } catch (Exception ex) {
+                err = ex.Message != null && ex.Message != "" ? ex.Message : "I/O";
+            }
+
+            hostApp.Post(() => {
+                transientStatus = err == ""
+                    ? MindI18n.T("file.exported") + ": " + targetPath
+                    : MindI18n.T("file.export_error") + ": " + err;
+                ShowToast(err == "" ? "success" : "error", err == "" ? (MindI18n.T("file.exported") + ": " + Path.GetFileName(targetPath)) : transientStatus);
+                RefreshStatusBar();
+            });
+        }));
+    }
+
+    static void ExportFreeMindAsync(string targetPath) {
+        if (canvas == null || ui == null || targetPath == null || targetPath.Length == 0) { return; }
+        MindSheet active = canvas.ActiveSheet();
+        App hostApp = ui.GetApp();
+        if (active == null || hostApp == null) { return; }
+        MindTransfer<MindSheet> exportCopy = new MindTransfer<MindSheet>(active.CloneDeep());
+        SetStatusMessage("FreeMind ...");
+
+        TrackFileTask(Task.Run(() => {
+            string err = "";
+            try {
+                string mm = MindFreeMindCodec.ExportSheet(exportCopy.Take());
+                WriteTextFileAtomic(targetPath, mm);
+            } catch (Exception ex) {
+                err = ex.Message != null && ex.Message != "" ? ex.Message : "I/O";
+            }
+
+            hostApp.Post(() => {
+                transientStatus = err == ""
+                    ? MindI18n.T("file.exported") + ": " + targetPath
+                    : MindI18n.T("file.export_error") + ": " + err;
+                ShowToast(err == "" ? "success" : "error", err == "" ? (MindI18n.T("file.exported") + ": " + Path.GetFileName(targetPath)) : transientStatus);
+                RefreshStatusBar();
+            });
+        }));
+    }
+
+    static void ExportMermaidAsync(string targetPath) {
+        if (canvas == null || ui == null || targetPath == null || targetPath.Length == 0) { return; }
+        MindSheet active = canvas.ActiveSheet();
+        App hostApp = ui.GetApp();
+        if (active == null || hostApp == null) { return; }
+        MindTransfer<MindSheet> exportCopy = new MindTransfer<MindSheet>(active.CloneDeep());
+        SetStatusMessage("Mermaid ...");
+
+        TrackFileTask(Task.Run(() => {
+            string err = "";
+            try {
+                string mmd = MindMermaidCodec.ExportMermaid(exportCopy.Take());
+                WriteTextFileAtomic(targetPath, mmd);
+            } catch (Exception ex) {
+                err = ex.Message != null && ex.Message != "" ? ex.Message : "I/O";
+            }
+
+            hostApp.Post(() => {
+                transientStatus = err == ""
+                    ? MindI18n.T("file.exported") + ": " + targetPath
+                    : MindI18n.T("file.export_error") + ": " + err;
+                ShowToast(err == "" ? "success" : "error", err == "" ? (MindI18n.T("file.exported") + ": " + Path.GetFileName(targetPath)) : transientStatus);
+                RefreshStatusBar();
+            });
+        }));
+    }
+
+    static void ExportCsvAsync(string targetPath) {
+        if (canvas == null || ui == null || targetPath == null || targetPath.Length == 0) { return; }
+        MindSheet active = canvas.ActiveSheet();
+        App hostApp = ui.GetApp();
+        if (active == null || hostApp == null) { return; }
+        MindTransfer<MindSheet> exportCopy = new MindTransfer<MindSheet>(active.CloneDeep());
+        SetStatusMessage("CSV ...");
+
+        TrackFileTask(Task.Run(() => {
+            string err = "";
+            try {
+                string csv = MindMermaidCodec.ExportCsv(exportCopy.Take());
+                WriteTextFileAtomic(targetPath, csv);
+            } catch (Exception ex) {
+                err = ex.Message != null && ex.Message != "" ? ex.Message : "I/O";
+            }
+
+            hostApp.Post(() => {
+                transientStatus = err == ""
+                    ? MindI18n.T("file.exported") + ": " + targetPath
+                    : MindI18n.T("file.export_error") + ": " + err;
+                ShowToast(err == "" ? "success" : "error", err == "" ? (MindI18n.T("file.exported") + ": " + Path.GetFileName(targetPath)) : transientStatus);
+                RefreshStatusBar();
+            });
+        }));
+    }
+
+    static void InsertImageFromFileAsync(string imagePath) {
+        if (canvas == null || ui == null || imagePath == null || imagePath.Length == 0) { return; }
+        App hostApp = ui.GetApp();
+        if (hostApp == null) { return; }
+        int expectedDocGen = docGen;
+        MindSheet activeSheet = canvas.ActiveSheet();
+        string expectedSheetId = activeSheet != null ? activeSheet.id : "";
+        TrackFileTask(Task.Run(() => {
+            byte[]? data = null;
+            int iw = 0;
+            int ih = 0;
+            bool ok = false;
+            try {
+                long fileSize = File.GetSize64(imagePath);
+                if (fileSize > 0 && fileSize <= MaxImageImportBytes) {
+                    byte[] bytes = File.ReadAllBytes(imagePath);
+                    if (bytes != null && bytes.Length > 0 && bytes.Length <= MaxImageImportBytes) {
+                        ok = MindImageCache.ProbeImageSize(bytes, out iw, out ih);
+                        if (ok) { data = bytes; }
+                    }
+                }
+            } catch (Exception) {
+                ok = false;
+            }
+            string rawExt = Path.GetExtension(imagePath);
+            string ext = rawExt != null ? rawExt.ToLower() : "";
+            if (ext != ".png" && ext != ".jpg" && ext != ".jpeg" && ext != ".gif" && ext != ".webp" && ext != ".bmp") {
+                ext = ".png";
+            }
+            string resId = Guid.New();
+            if (resId == null || resId.Length == 0) { resId = MindIdGen.Next(); }
+            string resKey = "resources/" + resId + ext;
+
+            hostApp.Post(() => {
+                if (docGen != expectedDocGen || canvas == null || canvas.IsEditing()) { return; }
+                MindSheet curSheet = canvas.ActiveSheet();
+                if (expectedSheetId.Length > 0 && (curSheet == null || curSheet.id != expectedSheetId)) { return; }
+                if (!ok || data == null) {
+                    SetStatusMessage(MindI18n.T("status.image_failed"));
+                    RefreshStatusBar();
+                    return;
+                }
+                canvas.SetSelectedImage(resKey, data, iw, ih);
+            });
+        }));
+    }
+
+}

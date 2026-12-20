@@ -2,113 +2,96 @@ using System.Collections.Generic;
 using MindMap;
 
 partial class ZanMindApp {
-    // Keep missing translations here until the shared MindI18n catalog has keys for them.
-    static string ActionText(string zh, string tw, string en, string es) {
-        string lang = MindI18n.Language();
-        if (lang == MindI18n.LangZhTw) { return tw; }
-        if (lang == MindI18n.LangEn) { return en; }
-        if (lang == MindI18n.LangEs) { return es; }
-        return zh;
-    }
-
-    static string ViewCategory() { return ActionText("视图", "檢視", "View", "Vista"); }
-    static string EditCategory() { return ActionText("编辑", "編輯", "Edit", "Edición"); }
-    static string FileCategory() { return ActionText("文件", "檔案", "File", "Archivo"); }
-    static string HelpCategory() { return ActionText("帮助", "說明", "Help", "Ayuda"); }
+    static string ViewCategory() { return MindI18n.T("cat.view"); }
+    static string EditCategory() { return MindI18n.T("cat.edit"); }
+    static string FileCategory() { return MindI18n.T("cat.file"); }
+    static string HelpCategory() { return MindI18n.T("cat.help"); }
     static string PomodoroLabel() {
-        if (pomodoroRemainSec > 0) { return ActionText("停止番茄钟", "停止番茄鐘", "Stop Pomodoro", "Detener Pomodoro"); }
-        return ActionText("番茄钟 · 专注 25 分钟", "番茄鐘 · 專注 25 分鐘", "Pomodoro · 25 min focus", "Pomodoro · 25 min de concentración");
+        if (pomodoroRemainSec > 0) { return MindI18n.T("act.pomo_stop"); }
+        return MindI18n.T("act.pomo_start");
     }
-    static string JumpRootLabel() { return ActionText("定位到中心主题", "定位到中心主題", "Go to root topic", "Ir al tema central"); }
-    static string ExpandAllLabel() { return ActionText("展开全部分支", "展開所有分支", "Expand all branches", "Expandir todas las ramas"); }
-    static string CollapseAllLabel() { return ActionText("折叠全部分支", "摺疊所有分支", "Collapse all branches", "Contraer todas las ramas"); }
-    static string BranchUpLabel() { return ActionText("上移同级分支", "上移同層分支", "Move branch up", "Subir rama"); }
-    static string BranchDownLabel() { return ActionText("下移同级分支", "下移同層分支", "Move branch down", "Bajar rama"); }
-    static string SelectTopicsLabel() { return ActionText("全选画布主题", "全選畫布主題", "Select all topics", "Seleccionar todos los temas"); }
-    static string CycleTaskLabel() { return ActionText("切换任务状态", "切換工作狀態", "Cycle task status", "Cambiar estado de la tarea"); }
+    static string JumpRootLabel() { return MindI18n.T("act.jump_root"); }
+    static string ExpandAllLabel() { return MindI18n.T("act.expand_all"); }
+    static string CollapseAllLabel() { return MindI18n.T("act.collapse_all"); }
+    static string BranchUpLabel() { return MindI18n.T("act.branch_up"); }
+    static string BranchDownLabel() { return MindI18n.T("act.branch_down"); }
+    static string SelectTopicsLabel() { return MindI18n.T("act.select_all"); }
+    static string CycleTaskLabel() { return MindI18n.T("act.cycle_task"); }
+
+    static string FormatShortcut(string keys) {
+        if (keys == null || keys.Length == 0) { return ""; }
+#if MACOS
+        return keys.Replace("Ctrl+", "Cmd+").Replace("Alt+", "Opt+");
+#else
+        return keys;
+#endif
+    }
 
     static List<ShortcutEntry> ShortcutEntries() {
-        string wheel = ActionText("滚轮", "滾輪", "Wheel", "Rueda");
+        string wheel = MindI18n.T("keys.wheel");
         return new List<ShortcutEntry> {
-            new ShortcutEntry("F2", ActionText("编辑主题，也可直接打字或双击", "編輯主題，也可直接輸入或按兩下", "Edit a topic by pressing F2, typing or double-clicking", "Editar tema con F2, al escribir o al hacer doble clic")),
-            new ShortcutEntry("Tab", MindI18n.T("ctx.add_child") + ActionText("（编辑时先确认）", "（編輯時先確認）", " (also confirms edits)", " (también confirma la edición)")),
+            new ShortcutEntry("F2", MindI18n.T("keys.edit_topic")),
+            new ShortcutEntry("Tab", MindI18n.T("ctx.add_child") + MindI18n.T("keys.add_child_suffix")),
             new ShortcutEntry("Enter", MindI18n.T("ctx.add_sibling")),
             new ShortcutEntry("Shift+Enter", MindI18n.T("ctx.insert_parent")),
-            new ShortcutEntry("Ctrl+Enter", ActionText("编辑时确认并新建同级主题", "編輯時確認並新增同層主題", "While editing, confirm and add a sibling", "Al editar, confirmar y añadir un tema del mismo nivel")),
-            new ShortcutEntry("Alt+↑", BranchUpLabel()),
-            new ShortcutEntry("Alt+↓", BranchDownLabel()),
-            new ShortcutEntry(ActionText("双击空白处", "按兩下空白處", "Double-click blank space", "Doble clic en el fondo"), MindI18n.T("ctx.add_floating")),
-            new ShortcutEntry(ActionText("Shift+拖拽", "Shift+拖曳", "Shift+drag", "Shift+arrastrar"), ActionText("框选多个主题", "框選多個主題", "Select topics in a rectangle", "Seleccionar temas en un recuadro")),
+            new ShortcutEntry(FormatShortcut("Ctrl+Enter"), MindI18n.T("keys.ctrl_enter")),
+            new ShortcutEntry(FormatShortcut("Alt+↑"), BranchUpLabel()),
+            new ShortcutEntry(FormatShortcut("Alt+↓"), BranchDownLabel()),
+            new ShortcutEntry(MindI18n.T("keys.dblclick_blank"), MindI18n.T("ctx.add_floating")),
+            new ShortcutEntry(MindI18n.T("keys.shift_drag"), MindI18n.T("keys.marquee_select")),
 
-            new ShortcutEntry(wheel, ActionText("以鼠标为中心缩放", "以游標為中心縮放", "Zoom at pointer", "Zoom en el puntero")),
-            new ShortcutEntry("Shift+" + wheel, ActionText("横向平移", "水平移動", "Pan horizontally", "Desplazar horizontalmente")),
-            new ShortcutEntry("Alt+" + wheel, ActionText("纵向平移", "垂直移動", "Pan vertically", "Desplazar verticalmente")),
+            new ShortcutEntry(wheel, MindI18n.T("keys.zoom_pointer")),
+            new ShortcutEntry("Shift+" + wheel, MindI18n.T("keys.pan_h")),
+            new ShortcutEntry(FormatShortcut("Alt+" + wheel), MindI18n.T("keys.pan_v")),
             new ShortcutEntry("Home", JumpRootLabel()),
-            new ShortcutEntry("Ctrl+Alt+E", ExpandAllLabel()),
-            new ShortcutEntry("Ctrl+Alt+C", CollapseAllLabel()),
-            new ShortcutEntry("Ctrl+A", SelectTopicsLabel()),
-            new ShortcutEntry("Space", ActionText("展开或折叠分支", "展開或摺疊分支", "Expand or collapse branch", "Expandir o contraer rama")),
+            new ShortcutEntry(FormatShortcut("Ctrl+Alt+E"), ExpandAllLabel()),
+            new ShortcutEntry(FormatShortcut("Ctrl+Alt+C"), CollapseAllLabel()),
+            new ShortcutEntry(FormatShortcut("Ctrl+A"), SelectTopicsLabel()),
+            new ShortcutEntry("Space", MindI18n.T("keys.toggle_fold")),
             new ShortcutEntry("F6", MindI18n.T("ctx.focus_branch")),
 
             new ShortcutEntry("Shift+Space", CycleTaskLabel()),
-            new ShortcutEntry("Ctrl+1–5", ActionText("切换优先级 P1–P5", "切換優先順序 P1–P5", "Toggle priority P1–P5", "Alternar prioridad P1–P5")),
-            new ShortcutEntry("Ctrl+B", ActionText("切换粗体", "切換粗體", "Toggle bold", "Alternar negrita")),
-            new ShortcutEntry("Ctrl+I", ActionText("切换斜体", "切換斜體", "Toggle italic", "Alternar cursiva")),
-            new ShortcutEntry("Ctrl+Shift+C", MindI18n.T("ctx.copy_style")),
-            new ShortcutEntry("Ctrl+Shift+V", MindI18n.T("ctx.paste_style")),
-            new ShortcutEntry("Ctrl+Z", MindI18n.T("tb.undo")),
-            new ShortcutEntry("Ctrl+Y", MindI18n.T("tb.redo")),
+            new ShortcutEntry(FormatShortcut("Ctrl+1–5"), MindI18n.T("keys.toggle_priority")),
+            new ShortcutEntry(FormatShortcut("Ctrl+B"), MindI18n.T("keys.toggle_bold")),
+            new ShortcutEntry(FormatShortcut("Ctrl+I"), MindI18n.T("keys.toggle_italic")),
+            new ShortcutEntry(FormatShortcut("Ctrl+Shift+C"), MindI18n.T("ctx.copy_style")),
+            new ShortcutEntry(FormatShortcut("Ctrl+Shift+V"), MindI18n.T("ctx.paste_style")),
+            new ShortcutEntry(FormatShortcut("Ctrl+Z"), MindI18n.T("tb.undo")),
+            new ShortcutEntry(FormatShortcut("Ctrl+Y"), MindI18n.T("tb.redo")),
             new ShortcutEntry("Esc", MindI18n.T("dlg.cancel")),
 
-            new ShortcutEntry("Ctrl+C", MindI18n.T("ctx.copy")),
-            new ShortcutEntry("Ctrl+V", MindI18n.T("ctx.paste")),
-            new ShortcutEntry("Ctrl+D", MindI18n.T("ctx.duplicate")),
-            new ShortcutEntry("Ctrl+K", ActionTitle("cmd.title", "Ctrl+K")),
-            new ShortcutEntry("Ctrl+F / Ctrl+H", MindI18n.T("dlg.search_title")),
-            new ShortcutEntry("Ctrl+Shift+F", ActionTitle("flt.title", "Ctrl+Shift+F")),
-            new ShortcutEntry("Ctrl+Shift+A", MindI18n.T("bar.ai")),
+            new ShortcutEntry(FormatShortcut("Ctrl+C"), MindI18n.T("ctx.copy")),
+            new ShortcutEntry(FormatShortcut("Ctrl+V"), MindI18n.T("ctx.paste")),
+            new ShortcutEntry(FormatShortcut("Ctrl+D"), MindI18n.T("ctx.duplicate")),
+            new ShortcutEntry(FormatShortcut("Ctrl+K"), ActionTitle("cmd.title", "Ctrl+K")),
+            new ShortcutEntry(FormatShortcut("Ctrl+F / Ctrl+H"), MindI18n.T("dlg.search_title")),
+            new ShortcutEntry(FormatShortcut("Ctrl+Shift+F"), ActionTitle("flt.title", "Ctrl+Shift+F")),
+            new ShortcutEntry(FormatShortcut("Ctrl+Shift+A"), MindI18n.T("bar.ai")),
             new ShortcutEntry("F5", MindI18n.T("bar.present")),
             new ShortcutEntry("F11", MindI18n.T("bar.zen"))
         };
     }
 
-    static string AnnotationsTitle() { return ActionText("当前主题的注释对象", "目前主題的註釋物件", "Topic annotations", "Anotaciones del tema"); }
-    static string MissingTopicLabel() { return ActionText("缺失主题", "找不到主題", "Missing topic", "Tema no encontrado"); }
-    static string AnnotationTitleHint() { return ActionText("标题", "標題", "Title", "Título"); }
-    static string ApplyRangeLabel() { return ActionText("应用选区", "套用選取範圍", "Use selection", "Usar selección"); }
-    static string EmptyAnnotationsMessage() {
-        return ActionText("当前主题没有联系线、外框或概要", "目前主題沒有關聯線、外框或概要",
-            "This topic has no relationships, boundaries or summaries.", "Este tema no tiene relaciones, límites ni resúmenes.");
-    }
-    static string StaleAnnotationsMessage() {
-        return ActionText("导图已变化，请重新打开注释对象列表", "心智圖已變更，請重新開啟註釋物件清單",
-            "The map changed. Reopen topic annotations.", "El mapa cambió. Vuelve a abrir las anotaciones.");
-    }
-    static string RangeSelectionMessage() {
-        return ActionText("请选择同一父主题下连续的子主题，且范围需有变化", "請選取同一父主題下連續的子主題，且範圍需有變化",
-            "Select a different range of consecutive siblings.", "Elige otro rango de temas consecutivos del mismo nivel y padre.");
-    }
-    static string TitleUnchangedMessage() { return ActionText("标题未变化", "標題未變更", "Title unchanged", "El título no cambió"); }
+    static string AnnotationsTitle() { return MindI18n.T("annot.title"); }
+    static string MissingTopicLabel() { return MindI18n.T("annot.missing_topic"); }
+    static string AnnotationTitleHint() { return MindI18n.T("annot.title_hint"); }
+    static string ApplyRangeLabel() { return MindI18n.T("annot.apply_range"); }
+    static string EmptyAnnotationsMessage() { return MindI18n.T("annot.empty"); }
+    static string StaleAnnotationsMessage() { return MindI18n.T("annot.stale"); }
+    static string RangeSelectionMessage() { return MindI18n.T("annot.range_invalid"); }
+    static string TitleUnchangedMessage() { return MindI18n.T("annot.unchanged"); }
 
     static string LocalDemoTitle() {
-        return MindI18n.T("bar.collab") + " · " + ActionText("仅限本机", "僅限本機", "Local only", "Solo local");
+        return MindI18n.T("bar.collab") + " · " + MindI18n.T("collab.local_only");
     }
-    static string LocalDemoNotice() {
-        return ActionText("三个客户端在本机模拟协作。修改只保留在临时副本中，不联网，也不更改原导图。",
-            "三個用戶端在本機模擬協作。變更只保留在暫存副本中，不連線，也不會修改原心智圖。",
-            "Three simulated clients share a temporary copy on this device. No network access or changes to your map.",
-            "Tres clientes simulados comparten una copia temporal local. No se usa la red ni se modifica el mapa original.");
-    }
+    static string LocalDemoNotice() { return MindI18n.T("collab.notice"); }
     static string DemoClientLabel(string id, bool viewer) {
-        string role = viewer ? ActionText("只读", "唯讀", "Viewer", "Lector") : ActionText("编辑者", "編輯者", "Editor", "Editor");
-        return ActionText("客户端 ", "用戶端 ", "Client ", "Cliente ") + id + " · " + role;
+        string role = viewer ? MindI18n.T("collab.role_viewer") : MindI18n.T("collab.role_editor");
+        return MindI18n.T("collab.client_prefix") + id + " · " + role;
     }
-    static string DemoTitleHint() { return ActionText("输入主题新标题", "輸入主題新標題", "New topic title", "Nuevo título del tema"); }
-    static string DemoRefreshLabel() { return ActionText("读取最新版本", "讀取最新版本", "Load latest version", "Cargar última versión"); }
-    static string DemoRevisionLabel() { return ActionText("版本", "版本", "Version", "Versión"); }
-    static string DemoConflictMessage() {
-        return ActionText("版本冲突。请刷新后重试，草稿已保留。", "版本衝突。請重新整理後再試，已保留草稿。",
-            "Conflict. Load the latest version and retry. Draft kept.", "Conflicto. Carga la última versión y reintenta. Borrador conservado.");
-    }
-    static string DemoEmptyTitleMessage() { return ActionText("请输入非空标题。", "請輸入非空白標題。", "Enter a non-empty title.", "Escribe un título no vacío."); }
+    static string DemoTitleHint() { return MindI18n.T("collab.title_hint"); }
+    static string DemoRefreshLabel() { return MindI18n.T("collab.refresh"); }
+    static string DemoRevisionLabel() { return MindI18n.T("collab.revision"); }
+    static string DemoConflictMessage() { return MindI18n.T("collab.conflict"); }
+    static string DemoEmptyTitleMessage() { return MindI18n.T("collab.empty_title"); }
 }

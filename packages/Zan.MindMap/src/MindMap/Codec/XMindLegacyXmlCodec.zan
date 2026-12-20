@@ -1,4 +1,6 @@
 using System;
+using MindMap;
+using System.Collections.Generic;
 using System.IO;
 using Zan.Xml;
 using MindMap.Models;
@@ -8,11 +10,24 @@ namespace MindMap.Codec;
 // XMind 8 经典版 (content.xml) 解析器
 public class XMindLegacyXmlCodec {
     private static int MaxTopicDepth = 256;
+    private static int MaxXmlBytes = 32 * 1024 * 1024;
+
+    private static int ClampImgDim(int v) {
+        if (v < 0) { return 0; }
+        if (v > 8192) { return 8192; }
+        return v;
+    }
+
+    private static double SafeCoord(double v) {
+        if (v != v) { return 0.0; }
+        if (v > 10000000.0 || v < -10000000.0) { return 0.0; }
+        return v;
+    }
 
     public static MindWorkbook ParseContentXml(string xmlText) {
         MindWorkbook wb = new MindWorkbook();
         wb.sourceFormat = "xmind-8";
-        if (xmlText == null || xmlText.Length == 0) { return wb; }
+        if (xmlText == null || xmlText.Length == 0 || xmlText.Length > XMindLegacyXmlCodec.MaxXmlBytes) { return wb; }
         string clean = File.StripBom(xmlText).Trim();
         if (clean.Length == 0) { return wb; }
 
@@ -56,39 +71,56 @@ public class XMindLegacyXmlCodec {
     }
 
     private static MindSheet ParseSheet(XmlNode sheetEl) {
-        string id = sheetEl.AttrOr("id", "");
-        if (id.Length == 0) { id = MindIdGen.Next(); }
+        string defaultTitle = MindI18n.TFmt("app.sheet_default", "1");
+        if (sheetEl == null) {
+            return new MindSheet(MindIdGen.Next(), defaultTitle, MindI18n.T("topic.root_default"));
+        }
+        string rawId = sheetEl.AttrOr("id", "");
+        string id = (rawId != null && rawId.Length > 0) ? rawId : MindIdGen.Next();
         XmlNode titleEl = sheetEl.Element("title");
-        string title = titleEl != null ? titleEl.InnerText() : "画布 1";
-        if (title.Length == 0) { title = "画布 1"; }
+        string rawTitle = titleEl != null ? titleEl.InnerText() : defaultTitle;
+        string title = (rawTitle != null && rawTitle.Length > 0) ? rawTitle : defaultTitle;
 
-        MindSheet sheet = new MindSheet(id, title, "中心主题");
+        MindSheet sheet = new MindSheet(id, title, MindI18n.T("topic.root_default"));
         string themeAttr = sheetEl.AttrOr("theme", "");
-        if (themeAttr.Length > 0) {
+        if (themeAttr != null && themeAttr.Length > 0) {
             sheet.themeId = XMindLegacyXmlCodec.MapLegacyThemeId(themeAttr);
         }
 
         XmlNode rootTopicEl = sheetEl.Element("topic");
         if (rootTopicEl != null) {
-            sheet.rootTopic = XMindLegacyXmlCodec.ParseTopicDepth(rootTopicEl, 0);
+            HashSet<string> usedIds = new HashSet<string>();
+            sheet.rootTopic = XMindLegacyXmlCodec.ParseTopicDepth(rootTopicEl, 0, usedIds);
         }
 
         XmlNode relsEl = sheetEl.Element("relationships");
         if (relsEl != null) {
             List<XmlNode> relList = relsEl.Elements("relationship");
             for (int i = 0; i < relList.Count; i = i + 1) {
-                sheet.relationships.Add(XMindLegacyXmlCodec.ParseRelationship(relList[i]));
+                if (relList[i] != null) {
+                    sheet.relationships.Add(XMindLegacyXmlCodec.ParseRelationship(relList[i]));
+                }
             }
         }
 
         return sheet;
     }
 
-    private static MindTopic ParseTopicDepth(XmlNode el, int depth) {
-        string id = el.AttrOr("id", "");
-        if (id.Length == 0) { id = MindIdGen.Next(); }
+    private static MindTopic ParseTopicDepth(XmlNode el, int depth, HashSet<string> usedIds) {
+        if (el == null) {
+            string fid = MindIdGen.Next();
+            usedIds.Add(fid);
+            return new MindTopic(fid, "");
+        }
+        string rawId = el.AttrOr("id", "");
+        string id = rawId != null ? rawId.Trim() : "";
+        if (id.Length == 0 || !usedIds.Add(id)) {
+            id = MindIdGen.Next();
+            usedIds.Add(id);
+        }
         XmlNode titleEl = el.Element("title");
-        string title = titleEl != null ? titleEl.InnerText() : "";
+        string rawTitle = titleEl != null ? titleEl.InnerText() : "";
+        string title = rawTitle != null ? rawTitle : "";
         MindTopic topic = new MindTopic(id, title);
 
         string sc = el.AttrOr("structure-class", "");
@@ -113,8 +145,8 @@ public class XMindLegacyXmlCodec {
             if (sy.Length == 0) { sy = posEl.AttrOr("y", ""); }
             if (sx.Length > 0 || sy.Length > 0) {
                 topic.hasCustomPos = true;
-                topic.posX = sx.Length > 0 ? sx.ToDouble(0.0) : 0.0;
-                topic.posY = sy.Length > 0 ? sy.ToDouble(0.0) : 0.0;
+                topic.posX = XMindLegacyXmlCodec.SafeCoord(sx.Length > 0 ? sx.ToDouble(0.0) : 0.0);
+                topic.posY = XMindLegacyXmlCodec.SafeCoord(sy.Length > 0 ? sy.ToDouble(0.0) : 0.0);
             }
         }
 
@@ -163,8 +195,8 @@ public class XMindLegacyXmlCodec {
                 if (sw.Length == 0) { sw = imgEl.AttrOr("width", ""); }
                 string sh = imgEl.AttrOr("svg:height", "");
                 if (sh.Length == 0) { sh = imgEl.AttrOr("height", ""); }
-                img.width = sw.Length > 0 ? sw.ToInt32(0) : 0;
-                img.height = sh.Length > 0 ? sh.ToInt32(0) : 0;
+                img.width = XMindLegacyXmlCodec.ClampImgDim(sw.Length > 0 ? sw.ToInt32(0) : 0);
+                img.height = XMindLegacyXmlCodec.ClampImgDim(sh.Length > 0 ? sh.ToInt32(0) : 0);
                 topic.image = img;
             }
         }
@@ -178,7 +210,7 @@ public class XMindLegacyXmlCodec {
                     string ttype = grp.AttrOr("type", "attached").ToLower();
                     List<XmlNode> childNodes = grp.Elements("topic");
                     for (int c = 0; c < childNodes.Count; c = c + 1) {
-                        MindTopic child = XMindLegacyXmlCodec.ParseTopicDepth(childNodes[c], depth + 1);
+                        MindTopic child = XMindLegacyXmlCodec.ParseTopicDepth(childNodes[c], depth + 1, usedIds);
                         if (ttype == "detached") {
                             topic.detachedChildren.Add(child);
                         } else if (ttype == "summary") {
@@ -186,6 +218,9 @@ public class XMindLegacyXmlCodec {
                         } else if (ttype == "callout") {
                             if (topic.callout == null) {
                                 topic.callout = child;
+                            } else {
+                                if (topic.additionalCallouts == null) { topic.additionalCallouts = new List<MindTopic>(); }
+                                topic.additionalCallouts.Add(child);
                             }
                         } else {
                             topic.children.Add(child);
@@ -247,8 +282,12 @@ public class XMindLegacyXmlCodec {
 
     private static MindRelationship ParseRelationship(XmlNode relEl) {
         MindRelationship rel = new MindRelationship();
-        rel.id = relEl.AttrOr("id", "");
-        if (rel.id.Length == 0) { rel.id = MindIdGen.Next(); }
+        if (relEl == null) {
+            rel.id = MindIdGen.Next();
+            return rel;
+        }
+        string rawId = relEl.AttrOr("id", "");
+        rel.id = (rawId != null && rawId.Length > 0) ? rawId : MindIdGen.Next();
         rel.end1Id = relEl.AttrOr("end1", "");
         rel.end2Id = relEl.AttrOr("end2", "");
         XmlNode rtEl = relEl.Element("title");
@@ -266,8 +305,8 @@ public class XMindLegacyXmlCodec {
                     if (sx.Length == 0) { sx = posEl.AttrOr("x", "0"); }
                     string sy = posEl.AttrOr("svg:y", "");
                     if (sy.Length == 0) { sy = posEl.AttrOr("y", "0"); }
-                    double dx = sx.ToDouble(0.0);
-                    double dy = sy.ToDouble(0.0);
+                    double dx = XMindLegacyXmlCodec.SafeCoord(sx.ToDouble(0.0));
+                    double dy = XMindLegacyXmlCodec.SafeCoord(sy.ToDouble(0.0));
                     if (idxStr == "0") {
                         rel.ctrl1Dx = dx;
                         rel.ctrl1Dy = dy;

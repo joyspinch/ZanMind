@@ -10,12 +10,18 @@ class PaletteActionItem {
     public string title;
     public string category;
     public string shortcut;
+    public string titleLower;
+    public string categoryLower;
+    public string shortcutLower;
     public Action run;
 
     public PaletteActionItem(string category, string title, string shortcut, Action run) {
-        this.category = category;
-        this.title = title;
-        this.shortcut = shortcut;
+        this.category = category != null ? category : "";
+        this.title = title != null ? title : "";
+        this.shortcut = shortcut != null ? ZanMindApp.FormatShortcut(shortcut) : "";
+        this.titleLower = this.title.ToLower();
+        this.categoryLower = this.category.ToLower();
+        this.shortcutLower = this.shortcut.ToLower();
         this.run = run;
     }
 }
@@ -97,7 +103,11 @@ partial class ZanMindApp {
             });
         });
         pomodoroTimer = timer;
-        timer.Start();
+        if (!timer.Start()) {
+            StopPomodoroTimer();
+            RefreshStatusBar();
+            return;
+        }
         SetStatusMessage(MindI18n.T("zen.pomo_start"));
         RefreshStatusBar();
     }
@@ -133,6 +143,7 @@ partial class ZanMindApp {
 
     static List<PaletteActionItem> BuildCommandCatalog() {
         List<PaletteActionItem> list = new List<PaletteActionItem>();
+        if (canvas == null) { return list; }
         string view = ViewCategory();
         string edit = EditCategory();
         string structure = MindI18n.T("insp.structure");
@@ -146,8 +157,8 @@ partial class ZanMindApp {
         list.Add(new PaletteActionItem(view, MindI18n.T(canvas.IsFocusedBranch() ? "ctx.exit_focus" : "ctx.focus_branch"), "F6", () => { canvas.ToggleFocusBranch(); SyncToolbarStates(); }));
         list.Add(new PaletteActionItem(view, MindI18n.T("bar.present"), "F5", () => { PresentActiveSheet(); }));
         list.Add(new PaletteActionItem(view, LocalDemoTitle(), "", () => { OpenCollaborationDemoDialog(); }));
-        list.Add(new PaletteActionItem(view, MindI18n.T(canvas.SketchyMode() ? "insp.sketch_off" : "insp.sketch_on"), "", () => { canvas.ToggleSketchyMode(); inspector.Refresh(); }));
-        list.Add(new PaletteActionItem(view, MindI18n.T(canvas.ShowRollupBadges() ? "insp.rollup_off" : "insp.rollup_on"), "", () => { canvas.ToggleRollupBadges(); inspector.Refresh(); }));
+        list.Add(new PaletteActionItem(view, MindI18n.T(canvas.SketchyMode() ? "insp.sketch_off" : "insp.sketch_on"), "", () => { if (canvas != null) { canvas.ToggleSketchyMode(); } if (inspector != null) { inspector.Refresh(); } }));
+        list.Add(new PaletteActionItem(view, MindI18n.T(canvas.ShowRollupBadges() ? "insp.rollup_off" : "insp.rollup_on"), "", () => { if (canvas != null) { canvas.ToggleRollupBadges(); } if (inspector != null) { inspector.Refresh(); } }));
         list.Add(new PaletteActionItem(view, MindI18n.T("tb.fit"), "", () => { canvas.FitToView(); }));
         list.Add(new PaletteActionItem(view, JumpRootLabel(), "Home", () => { canvas.SelectRootAndCenter(); }));
         list.Add(new PaletteActionItem(view, ExpandAllLabel(), "Ctrl+Alt+E", () => { canvas.ExpandAllTopics(); }));
@@ -197,6 +208,7 @@ partial class ZanMindApp {
 
         list.Add(new PaletteActionItem(fileGroup, MindI18n.T("tb.templates"), "Ctrl+T", () => { OnNewFromTemplate(); }));
         list.Add(new PaletteActionItem(fileGroup, MindI18n.T("tb.recent"), "", () => { OnOpenRecentFiles(); }));
+        list.Add(new PaletteActionItem(fileGroup, MindI18n.T("account.manage"), "", () => { OpenAccountDialog(); }));
         list.Add(new PaletteActionItem(fileGroup, MindI18n.T("tb.settings"), "Ctrl+,", () => { OnOpenSettings(); }));
         list.Add(new PaletteActionItem(HelpCategory(), ActionTitle("keys.title", "F1"), "F1", () => { OpenShortcutsModal(); }));
         return list;
@@ -239,13 +251,14 @@ partial class ZanMindApp {
             listBox.RemoveAll();
             filtered.Clear();
 
-            string q = queryIn.GetText().Trim().ToLower();
+            string qRaw = queryIn.GetText();
+            string q = qRaw != null ? qRaw.Trim().ToLower() : "";
             for (int i = 0; i < catalog.Count; i = i + 1) {
                 PaletteActionItem item = catalog[i];
                 if (q.Length == 0
-                    || item.title.ToLower().IndexOf(q, 0) >= 0
-                    || item.category.ToLower().IndexOf(q, 0) >= 0
-                    || item.shortcut.ToLower().IndexOf(q, 0) >= 0) {
+                    || item.titleLower.IndexOf(q, 0) >= 0
+                    || item.categoryLower.IndexOf(q, 0) >= 0
+                    || item.shortcutLower.IndexOf(q, 0) >= 0) {
                     filtered.Add(item);
                 }
             }
@@ -263,6 +276,7 @@ partial class ZanMindApp {
                     // Reserve button padding and the complete shortcut before fitting the title.
                     int fs = app.Scale(15);
                     int budget = app.Scale(460) - Canvas.MeasureText(keys, fs);
+                    if (budget < 40) { budget = 40; }
                     Button b = new Button(Ellipsis.Fit(caption, budget, fs) + keys);
                     b.Tip = caption + keys;
                     b.ControlId = "PaletteItem" + Convert.ToString(i);
@@ -280,10 +294,11 @@ partial class ZanMindApp {
             app.RequestRedraw();
         };
 
+        MindUiScope scope = new MindUiScope();
         pages.Bind(rebuildList);
-        queryIn.Change.Add(() => { pages.start = 0; rebuildList(); });
-        queryIn.Submit.Add(() => {
-            if (filtered.Count > 0 && filtered[pages.start].run != null) {
+        scope.OnChange(queryIn, () => { pages.start = 0; rebuildList(); });
+        scope.OnSubmit(queryIn, () => {
+            if (filtered.Count > 0 && pages.start >= 0 && pages.start < filtered.Count && filtered[pages.start].run != null) {
                 Action targetRun = filtered[pages.start].run;
                 dialog.Hide();
                 targetRun();
@@ -293,22 +308,19 @@ partial class ZanMindApp {
         Button closeBtn = new Button(MindI18n.T("dlg.close"));
         closeBtn.ControlId = "PaletteClose";
         closeBtn.ClassName = "secondary small";
-        closeBtn.Click.Add(() => { dialog.Hide(); });
+        scope.OnClick(closeBtn, () => { dialog.Hide(); });
         dialog.Actions(new List<Control> { closeBtn });
 
-        dialog.Close.Add(() => {
-            app.Post(() => {
-                pages.Unbind();
-                queryIn.Change.Clear();
-                queryIn.Submit.Clear();
-                closeBtn.Click.Clear();
-                for (int i = 0; i < rowBtns.Count; i = i + 1) { rowBtns[i].Click.Clear(); }
-                rowBtns.Clear();
-                listBox.RemoveAll();
-                rebuildList = null;
-                dialog.Close.Clear();
-            });
+        scope.OnDispose(() => {
+            pages.Unbind();
+            for (int i = 0; i < rowBtns.Count; i = i + 1) { rowBtns[i].Click.Clear(); }
+            rowBtns.Clear();
+            filtered.Clear();
+            catalog.Clear();
+            listBox.RemoveAll();
+            rebuildList = null;
         });
+        scope.BindModal(dialog, app, null);
 
         rebuildList();
         dialog.Show(app);
@@ -357,18 +369,19 @@ partial class ZanMindApp {
         Modal dialog = new Modal(MindI18n.T("keys.title"));
         dialog.Width(620);
         SetModalBody(dialog, col);
+        MindUiScope scope = new MindUiScope();
         Button ok = new Button(MindI18n.T("dlg.close"));
         ok.ControlId = "ShortcutsClose";
         ok.ClassName = "primary small";
-        ok.Click.Add(() => { dialog.Hide(); });
+        scope.OnClick(ok, () => { dialog.Hide(); });
         dialog.Actions(new List<Control> { ok });
-        dialog.Close.Add(() => {
-            app.Post(() => {
-                pages.Unbind();
-                ok.Click.Clear();
-                dialog.Close.Clear();
-            });
+        scope.OnDispose(() => {
+            pages.Unbind();
+            rows.RemoveAll();
+            entries.Clear();
+            rebuild = null;
         });
+        scope.BindModal(dialog, app, null);
         dialog.Show(app);
     }
 }

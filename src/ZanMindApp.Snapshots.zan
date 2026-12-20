@@ -20,7 +20,7 @@ partial class ZanMindApp {
     static string untitledSnapshotKey = "";
 
     static string SnapshotDocumentKey() {
-        if (currentFilePath != "") {
+        if (currentFilePath != null && currentFilePath != "") {
             string path = Path.GetFullPath(currentFilePath);
 #if WINDOWS
             path = path.ToLower();
@@ -29,7 +29,8 @@ partial class ZanMindApp {
         }
         // An untitled book can change its root title and active sheet.
         if (snapshotGeneration != docGen) {
-            untitledSnapshotKey = "draft-" + Guid.New();
+            string gid = Guid.New();
+            untitledSnapshotKey = "draft-" + (gid != null && gid.Length > 0 ? gid : Convert.ToString(DateTime.GetCurrentUnixMilliseconds()));
             snapshotGeneration = docGen;
         }
         return untitledSnapshotKey;
@@ -37,7 +38,7 @@ partial class ZanMindApp {
 
     static string SnapshotsDirectory() {
         string settingsPath = SettingsFilePath();
-        if (settingsPath == "") { return ""; }
+        if (settingsPath == null || settingsPath == "") { return ""; }
         string baseDir = Path.GetDirectoryName(settingsPath);
         if (baseDir == null || baseDir == "") { return ""; }
         return Path.Combine(baseDir, "snapshots");
@@ -78,7 +79,7 @@ partial class ZanMindApp {
     }
 
     static bool IsSnapshotDigest(string value) {
-        if (value.Length != 64) { return false; }
+        if (value == null || value.Length != 64) { return false; }
         for (int i = 0; i < value.Length; i = i + 1) {
             int c = value[i];
             if ((c < 48 || c > 57) && (c < 97 || c > 102)) { return false; }
@@ -88,14 +89,17 @@ partial class ZanMindApp {
 
     static SnapshotIndex? LoadSnapshotIndex() {
         try {
+            string dir = SnapshotsDirectory();
             string idxPath = SnapshotsIndexFile();
-            if (idxPath == "" || Directory.Exists(idxPath)) { return null; }
+            if (dir == "" || idxPath == "" || File.IsReparsePoint(dir) || Directory.Exists(idxPath)) { return null; }
             SnapshotIndex index = new SnapshotIndex();
             if (!File.Exists(idxPath)) {
-                string dir = SnapshotsDirectory();
                 if (File.Exists(dir) || (Directory.Exists(dir) && Directory.GetFiles(dir, "*.xmind").Count > 0)) { return null; }
                 return index;
             }
+            if (File.IsReparsePoint(idxPath)) { return null; }
+            long idxSize = File.GetSize64(idxPath);
+            if (idxSize <= 0 || idxSize > 4194304) { return null; }
             index.original = File.ReadAllText(idxPath);
             if (index.original == null || index.original == "") { return null; }
             JsonValue root = JsonValue.Parse(index.original);
@@ -131,17 +135,18 @@ partial class ZanMindApp {
     }
 
     static bool SnapshotIndexUnchanged(string path, string original) {
-        if (path == "" || Directory.Exists(path)) { return false; }
+        if (path == "" || Directory.Exists(path) || File.IsReparsePoint(path)) { return false; }
         if (original == "") { return !File.Exists(path); }
-        return File.Exists(path) && File.ReadAllText(path) == original;
+        return File.Exists(path) && File.GetSize64(path) <= 4194304 && File.ReadAllText(path) == original;
     }
 
     // All mutations hold the same stable lock, including file publication and
     // deletion. Readers skip reserved entries until the atomic file move.
     static long LockSnapshotIndex() {
         string dir = SnapshotsDirectory();
-        if (dir == "") { return 0; }
+        if (dir == "" || File.IsReparsePoint(dir)) { return 0; }
         if (!Directory.Exists(dir)) { Directory.CreateDirectoryRecursive(dir); }
+        if (File.IsReparsePoint(dir)) { return 0; }
         return File.TryLock(SnapshotsIndexFile() + ".lock");
     }
 
@@ -159,15 +164,19 @@ partial class ZanMindApp {
     // Pre-digest history can only be checked against the file shown in the dialog.
     // Never use this fallback for automatic expiration.
     static string SnapshotDigestForDisplay(JsonValue item, string path) {
+        if (item == null || path == null || path == "") { return ""; }
         if (item.Has("archiveSha256")) { return item.Str("archiveSha256", ""); }
+        if (File.IsReparsePoint(path)) { return ""; }
         try { return Convert.ToHexString(Sha256.HashFile(path)); }
         catch (Exception) { return ""; }
     }
 
     static bool RemoveIndexedSnapshot(SnapshotIndex index, int position, string digest) {
+        if (index == null || index.records == null || position < 0 || position >= index.records.Count) { return false; }
         JsonValue rec = index.records[position];
+        if (rec == null || digest == null || digest.Length != 64) { return false; }
         string path = Path.Combine(SnapshotsDirectory(), rec.Str("id", "") + ".xmind");
-        if (digest.Length != 64 || IsCurrentDocument(path) || File.IsReparsePoint(path)
+        if (IsCurrentDocument(path) || File.IsReparsePoint(path)
             || !File.Exists(path) || HasDocumentLock(path)) { return false; }
 
         // Commit intent while the original record and file are still intact.
@@ -198,6 +207,7 @@ partial class ZanMindApp {
     }
 
     static bool DeleteLocalSnapshot(JsonValue displayed, string digest) {
+        if (displayed == null || digest == null || digest.Length != 64) { return false; }
         long handle = 0;
         try {
             handle = LockSnapshotIndex();
@@ -225,10 +235,14 @@ partial class ZanMindApp {
             if (index == null) { return false; }
             string dir = SnapshotsDirectory();
             string documentKey = SnapshotDocumentKey();
-            MindWorkbook wb = CloneWorkbookForSave(canvas.Workbook());
+            MindWorkbook srcWb = canvas.Workbook();
+            if (srcWb == null) { return false; }
+            MindWorkbook wb = CloneWorkbookForSave(srcWb);
             byte[] archive = XMindArchiveCodec.SaveToBytes(wb);
+            string gid = Guid.New();
+            if (gid == "") { return false; }
             long unixMs = DateTime.GetCurrentUnixMilliseconds();
-            string sid = Convert.ToString(unixMs) + "-" + Guid.New();
+            string sid = Convert.ToString(unixMs) + "-" + gid;
             string snapPath = Path.Combine(dir, sid + ".xmind");
             int totalTopics = 0;
             for (int i = 0; i < wb.sheets.Count; i = i + 1) {
@@ -348,7 +362,8 @@ partial class ZanMindApp {
             List<JsonValue> snaps = new List<JsonValue>();
             for (int i = 0; i < index.records.Count; i = i + 1) {
                 JsonValue item = index.records[i];
-                if (File.Exists(Path.Combine(dir, item.Str("id", "") + ".xmind"))) { snaps.Add(item); }
+                string p = Path.Combine(dir, item.Str("id", "") + ".xmind");
+                if (!File.IsReparsePoint(p) && File.Exists(p)) { snaps.Add(item); }
             }
             pages.Update(snaps.Count);
             if (snaps.Count == 0) {
@@ -388,15 +403,20 @@ partial class ZanMindApp {
                     restoreBtn.ClassName = "primary small";
                     restoreBtn.Click.Add(() => {
                         try {
+                            if (File.IsReparsePoint(recPath)) {
+                                ShowToast("error", MindI18n.T("snap.changed"));
+                                return;
+                            }
                             MindWorkbook loaded = XMindArchiveCodec.LoadFile(recPath);
                             if (loaded != null) {
-                                if (loaded.diskSha256 != expectedDigest) {
+                                if (expectedDigest.Length != 64 || loaded.diskSha256 != expectedDigest) {
                                     ShowToast("error", MindI18n.T("snap.changed"));
                                     return;
                                 }
                                 dialog.Hide();
                                 // Snapshots are shared by all workbooks. Restore into an untitled copy.
                                 ConfirmDocumentChange(MindI18n.T("snap.restore"), () => {
+                                    if (canvas == null) { return; }
                                     LoadWorkbookOnUi(loaded, "", false);
                                     canvas.SetDirty(true);
                                     SetStatusMessage(MindI18n.TFmt("snap.restored", recLabel));
@@ -430,7 +450,8 @@ partial class ZanMindApp {
 
         pages.Bind(rebuild);
         takeBtn.Click.Add(() => {
-            string lbl = noteIn.GetText().Trim();
+            string rawLbl = noteIn.GetText();
+            string lbl = rawLbl != null ? rawLbl.Trim() : "";
             if (CreateLocalSnapshot(lbl)) {
                 pages.start = 0;
                 noteIn.SetText("");

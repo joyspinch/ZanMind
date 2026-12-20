@@ -102,9 +102,9 @@ public class MindEnumCodec {
     public static MindLineStyle ParseLineStyle(string raw) {
         if (raw == null || raw.Length == 0) { return MindLineStyle.Auto; }
         string s = raw.ToLower();
-        if (s.IndexOf("tapered", 0) >= 0) { return MindLineStyle.CurvedTapered; }
-        if (s.IndexOf("elbow", 0) >= 0 || s.IndexOf("roundedelbow", 0) >= 0) { return MindLineStyle.RoundedElbow; }
-        if (s.IndexOf("angular", 0) >= 0 || s.IndexOf("orthogonal", 0) >= 0 || s.IndexOf("polyline", 0) >= 0) {
+        if (s.IndexOf("tapered", 0) >= 0 || s.IndexOf("bight", 0) >= 0) { return MindLineStyle.CurvedTapered; }
+        if (s.IndexOf("roundedelbow", 0) >= 0 || s.IndexOf("rounded-elbow", 0) >= 0) { return MindLineStyle.RoundedElbow; }
+        if (s.IndexOf("elbow", 0) >= 0 || s.IndexOf("angular", 0) >= 0 || s.IndexOf("orthogonal", 0) >= 0 || s.IndexOf("polyline", 0) >= 0) {
             return MindLineStyle.Orthogonal;
         }
         if (s.IndexOf("straight", 0) >= 0) { return MindLineStyle.Straight; }

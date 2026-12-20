@@ -175,10 +175,6 @@ public partial class MindCanvas : Control {
     private bool hoverMinimap;
 
     public MindCanvas() {
-        this.InitMindCanvas();
-    }
-
-    private void InitMindCanvas() {
         this.InitControl("mindcanvas");
 
         this.SelectionChanged = new UiEvent();
@@ -194,6 +190,7 @@ public partial class MindCanvas : Control {
         this.lastFeedbackMessage = "";
 
         this.workbook = MindWorkbook.CreateDemo();
+        this.layout = new MindLayoutResult();
         this.history = new MindHistory(100);
         this.measurer = new CanvasTextMeasurer();
         this.renderState = new MindRenderState();
@@ -234,7 +231,7 @@ public partial class MindCanvas : Control {
         this.hoverMinimap = false;
         this.clipboardTopic = null;
 
-        this.inlineEdit = new Input("输入主题内容...");
+        this.inlineEdit = new Input(MindI18n.T("canvas.edit_placeholder"));
         this.inlineEdit.Visible = false;
         this.editAction = new MindCanvasEditAction(this);
         this.inlineEdit.Submit.Add(this.editAction.OnSubmit);
@@ -283,8 +280,12 @@ public partial class MindCanvas : Control {
 
     public List<string> SelectedTopicIds() {
         List<string> ids = new List<string>();
-        if (this.selectedTopicId.Length > 0) { ids.Add(this.selectedTopicId); }
-        foreach (string id in this.renderState.additionalSelection) { ids.Add(id); }
+        if (this.selectedTopicId != null && this.selectedTopicId.Length > 0) { ids.Add(this.selectedTopicId); }
+        if (this.renderState.additionalSelection != null) {
+            foreach (string id in this.renderState.additionalSelection) {
+                if (id != null && id.Length > 0) { ids.Add(id); }
+            }
+        }
         return ids;
     }
 
@@ -348,6 +349,7 @@ public partial class MindCanvas : Control {
         this.dirty = false;
         this.history.Clear();
         this.focusedTopicId = "";
+        this.spotlightCriteria = null;
         this.ClearAnnotationSelection();
         MindImageCache.Clear();
         this.hoverTopicId = "";
@@ -393,7 +395,7 @@ public partial class MindCanvas : Control {
 
         MindSheet active = this.ActiveSheet();
         string sheetTitle = active != null ? active.title : "";
-        this.SetStatus("画布：" + sheetTitle);
+        this.SetStatus(MindI18n.TFmt("status.sheet_prefix", sheetTitle));
         this.DocumentChanged.Raise(this);
         this.SelectionChanged.Raise(this);
         this.ViewportChanged.Raise(this);
@@ -401,6 +403,7 @@ public partial class MindCanvas : Control {
     }
 
     private void ToggleSelectedTopic(string id) {
+        if (id == null || id.Length == 0) { return; }
         List<string> additional = this.renderState.additionalSelection;
         if (id == this.selectedTopicId) {
             if (additional.Count == 0) { return; }
@@ -410,7 +413,7 @@ public partial class MindCanvas : Control {
         } else if (additional.Contains(id)) {
             additional.Remove(id);
         } else {
-            if (this.selectedTopicId.Length > 0) { additional.Add(this.selectedTopicId); }
+            if (this.selectedTopicId != null && this.selectedTopicId.Length > 0) { additional.Add(this.selectedTopicId); }
             this.selectedTopicId = id;
         }
         this.renderState.selectedTopicId = this.selectedTopicId;
@@ -493,18 +496,23 @@ public partial class MindCanvas : Control {
 
     public void ResetZoom() {
         double dpi = this.DpiScaleFactor();
+        if (dpi != dpi || dpi <= 0.05) { dpi = 1.0; }
         this.renderState.zoom = dpi;
         MindLayoutNode? focus = this.layout != null ? this.layout.FindNode(this.selectedTopicId) : null;
         if (focus != null && this.bw > 0 && this.bh > 0) {
             double cx = focus.x + focus.w * 0.5;
             double cy = focus.y + focus.h * 0.5;
-            this.renderState.panX = ((double)this.bw * 0.5) / dpi - cx;
-            this.renderState.panY = ((double)this.bh * 0.5) / dpi - cy;
+            if (cx == cx && cy == cy) {
+                this.renderState.panX = ((double)this.bw * 0.5) / dpi - cx;
+                this.renderState.panY = ((double)this.bh * 0.5) / dpi - cy;
+            }
         } else if (this.layout != null && this.bw > 0 && this.bh > 0) {
             double worldCx = (this.layout.minX + this.layout.maxX) * 0.5;
             double worldCy = (this.layout.minY + this.layout.maxY) * 0.5;
-            this.renderState.panX = ((double)this.bw * 0.5) / dpi - worldCx;
-            this.renderState.panY = ((double)this.bh * 0.5) / dpi - worldCy;
+            if (worldCx == worldCx && worldCy == worldCy) {
+                this.renderState.panX = ((double)this.bw * 0.5) / dpi - worldCx;
+                this.renderState.panY = ((double)this.bh * 0.5) / dpi - worldCy;
+            }
         }
         if (this.IsEditing()) {
             this.ArrangeInlineEdit();
@@ -516,7 +524,7 @@ public partial class MindCanvas : Control {
     }
 
     public void ZoomBy(double factor) {
-        if (factor <= 0.0) { return; }
+        if (factor != factor || factor <= 0.0) { return; }
         int cx = this.bw > 0 ? (this.bx + this.bw / 2) : 400;
         int cy = this.bh > 0 ? (this.by + this.bh / 2) : 300;
         this.ZoomAtScreenPoint(cx, cy, factor);
@@ -528,890 +536,6 @@ public partial class MindCanvas : Control {
             this.ArrangeInlineEdit();
         }
         this.RequestRedraw();
-    }
-
-    // ==================== Inline Editing & Link Mode ====================
-
-    public override int PointerCursor() {
-        if (this.IsDisabled()) { return -1; }
-        if (this.dragMode == 1 || this.dragMode == 3 || this.dragMode == 5) { return 6; } // SizeAll 拖拽/平移
-        if (this.linkMode || this.dragMode == 4) { return 2; } // Cross 连线/框选
-        if (this.renderState.hoverQuickBarAct > 0 || this.renderState.hoverQuickAdd
-            || this.hoverFocusBanner || this.hoverMinimap
-            || this.hoverFoldTopicId.Length > 0 || this.renderState.hoverBadgeKind > 0
-            || this.hoverTopicId.Length > 0) {
-            return 0; // Hand 可点击/可操作
-        }
-        return -1;
-    }
-
-    internal void EmitFeedback(string kind, string message) {
-        this.lastFeedbackKind = kind != null ? kind : "";
-        this.lastFeedbackMessage = message != null ? message : "";
-        if (this.lastFeedbackMessage.Length > 0) {
-            this.ActionFeedback.Raise(this);
-        }
-    }
-
-    public void BeginInlineEdit(string topicId) {
-        this.BeginInlineEditInternal(topicId, null);
-    }
-
-    public void BeginInlineEditWithText(string topicId, string initialText) {
-        this.BeginInlineEditInternal(topicId, initialText);
-    }
-
-    private void BeginInlineEditInternal(string topicId, string? replaceText) {
-        this.CancelLinkMode();
-        MindSheet sheet = this.ActiveSheet();
-        if (sheet == null || topicId == null || topicId.Length == 0) { return; }
-
-        MindTopic? topic = sheet.FindTopic(topicId);
-        if (topic == null) { return; }
-
-        if (this.editingTopicId == topicId && this.inlineEdit.Visible) {
-            this.inlineEdit.Focus();
-            return;
-        }
-        if (this.editingTopicId.Length > 0) {
-            this.CommitInlineEdit();
-            topic = sheet.FindTopic(topicId);
-            if (topic == null) { return; }
-        }
-
-        if (this.layout == null || this.layout.FindNode(topicId) == null) {
-            MindCanvas.ExpandAncestorsOf(sheet.rootTopic, topicId);
-            this.RecomputeLayoutInternal();
-        }
-
-        if (this.selectedTopicId != topicId || this.renderState.additionalSelection.Count > 0) {
-            this.renderState.additionalSelection.Clear();
-            this.selectedTopicId = topicId;
-            this.renderState.selectedTopicId = topicId;
-            this.SelectionChanged.Raise(this);
-        }
-
-        this.EnsureNodeInViewport(topicId);
-
-        this.editingTopicId = topicId;
-        this.renderState.editingTopicId = topicId;
-        this.inlineEditHadFocus = false;
-        this.inlineEdit.Visible = true;
-        if (replaceText != null) {
-            this.inlineEdit.SetText(replaceText);
-        } else {
-            this.inlineEdit.SetText(topic.title != null ? topic.title : "");
-            this.inlineEdit.SelectAll();
-        }
-        this.ArrangeInlineEdit();
-        this.inlineEdit.Focus();
-
-        this.SetStatus("正在编辑主题（Enter 确认 · Tab 续建子主题 · Esc 取消）");
-        this.RequestRedraw();
-    }
-
-    internal void OnInlineEditTextChanged() {
-        if (this.editingTopicId.Length > 0 && this.inlineEdit.Visible) {
-            this.ArrangeInlineEdit();
-            this.RequestRedraw();
-        }
-    }
-
-    public void CommitInlineEdit() {
-        if (this.editingTopicId.Length == 0) { return; }
-
-        string tid = this.editingTopicId;
-        string raw = this.inlineEdit.GetText();
-        string trimmed = raw != null ? raw.Trim() : "";
-
-        this.editingTopicId = "";
-        this.renderState.editingTopicId = "";
-        this.inlineEditHadFocus = false;
-        this.inlineEdit.Visible = false;
-
-        App app = this.FindApp();
-        if (app != null) {
-            this.Focus(app);
-        }
-
-        if (trimmed.Length > 0) {
-            bool changed = MindEditorOps.RenameTopic(this.Workbook(), this.history, tid, trimmed);
-            if (changed) {
-                this.dirty = true;
-                this.RecomputeLayoutInternal();
-                this.DocumentChanged.Raise(this);
-                this.SetStatus("已更新主题：" + trimmed);
-                this.RequestRedraw();
-                return;
-            }
-        }
-
-        this.SetStatus(MindI18n.T("app.ready"));
-        this.RequestRedraw();
-    }
-
-    public void CancelInlineEdit() {
-        if (this.editingTopicId.Length == 0) { return; }
-
-        this.editingTopicId = "";
-        this.renderState.editingTopicId = "";
-        this.inlineEditHadFocus = false;
-        this.inlineEdit.Visible = false;
-
-        App app = this.FindApp();
-        if (app != null) {
-            this.Focus(app);
-        }
-
-        this.SetStatus("已取消编辑");
-        this.RequestRedraw();
-    }
-
-    public void BeginLinkMode() {
-        this.CommitEditIfActive();
-        string srcId = this.EnsureSelectionOrRoot();
-        if (srcId.Length == 0) { return; }
-
-        this.linkMode = true;
-        this.linkSourceId = srcId;
-        this.renderState.linkMode = true;
-        this.renderState.linkSourceId = srcId;
-
-        if (this.layout != null) {
-            MindLayoutNode? n = this.layout.FindNode(srcId);
-            if (n != null) {
-                this.renderState.cursorWorldX = n.x + n.w * 0.5;
-                this.renderState.cursorWorldY = n.y + n.h * 0.5;
-            }
-        }
-
-        this.SetStatus("连线模式：点击目标主题创建联系（Esc 取消）");
-        this.RequestRedraw();
-    }
-
-    public void CancelLinkMode() {
-        if (!this.linkMode) { return; }
-        this.linkMode = false;
-        this.linkSourceId = "";
-        this.renderState.linkMode = false;
-        this.renderState.linkSourceId = "";
-        this.SetStatus("已取消连线");
-        this.RequestRedraw();
-    }
-
-    // ==================== Editing Commands ====================
-
-    public void AddChildToSelected() {
-        this.CommitEditIfActive();
-        this.CancelLinkMode();
-
-        string parentId = this.EnsureSelectionOrRoot();
-        if (parentId.Length == 0) { return; }
-
-        string childId = MindEditorOps.AddChildTopic(this.Workbook(), this.history, parentId, MindI18n.T("topic.branch_default"));
-        if (childId.Length == 0) { return; }
-
-        this.AfterDocumentMutation(childId, true, "已添加子主题");
-        this.BeginInlineEdit(childId);
-    }
-
-    public bool InsertSheet(MindSheet sheet, string label) {
-        if (this.IsEditing() || !MindEditorOps.InsertSheet(this.Workbook(), this.history, this.selectedTopicId, sheet, label)) { return false; }
-        this.dirty = true;
-        this.SwitchSheet(this.Workbook().activeSheetIndex);
-        return true;
-    }
-
-    public bool AppendTopicNote(string topicId, string content) {
-        if (this.IsEditing() || content == null || content.Trim() == "") { return false; }
-        MindTopic? topic = this.ActiveSheet().FindTopic(topicId);
-        if (topic == null) { return false; }
-        string prefix = topic.note == null || topic.note == "" ? "" : topic.note + "\n\n";
-        if (!MindEditorOps.SetTopicNote(this.Workbook(), this.history, topicId, prefix + content)) { return false; }
-        this.AfterDocumentMutation(topicId, false, MindI18n.T("ai.note"));
-        return true;
-    }
-
-    public bool InsertBranch(string parentId, MindTopic branch) {
-        if (this.IsEditing()) { return false; }
-        if (!MindEditorOps.InsertBranch(this.Workbook(), this.history, parentId, branch)) { return false; }
-        this.CancelLinkMode();
-        this.AfterDocumentMutation(parentId, true, "已插入分支");
-        return true;
-    }
-
-    public void AddSiblingToSelected() {
-        this.CommitEditIfActive();
-        this.CancelLinkMode();
-
-        string selId = this.EnsureSelectionOrRoot();
-        if (selId.Length == 0) { return; }
-
-        string sibId = MindEditorOps.AddSiblingTopic(this.Workbook(), this.history, selId, MindI18n.T("topic.branch_default"));
-        if (sibId.Length == 0) { return; }
-
-        this.AfterDocumentMutation(sibId, true, "已添加同级主题");
-        this.BeginInlineEdit(sibId);
-    }
-
-    public void InsertParentForSelected() {
-        this.CommitEditIfActive();
-        this.CancelLinkMode();
-
-        string selId = this.EnsureSelectionOrRoot();
-        if (selId.Length == 0) { return; }
-
-        MindSheet sheet = this.ActiveSheet();
-        if (sheet != null && sheet.rootTopic != null && selId == sheet.rootTopic.id) {
-            this.SetStatus("中心主题无法插入父主题");
-            return;
-        }
-
-        string newId = MindEditorOps.InsertParentTopic(this.Workbook(), this.history, selId, MindI18n.T("topic.parent_default"));
-        if (newId.Length == 0) { return; }
-
-        this.AfterDocumentMutation(newId, true, "已插入父主题");
-        this.BeginInlineEdit(newId);
-    }
-
-    public void DeleteSelected() {
-        this.CommitEditIfActive();
-        this.CancelLinkMode();
-
-        if (this.renderState.selectedAnnotationKind != 0) {
-            this.DeleteSelectedAnnotation();
-            return;
-        }
-
-        MindSheet sheet = this.ActiveSheet();
-        if (sheet == null || sheet.rootTopic == null) { return; }
-
-        List<string> multi = this.SelectedTopicIds();
-        if (multi.Count > 1) {
-            string nextMulti = MindEditorOps.DeleteTopics(this.Workbook(), this.history, this.selectedTopicId, multi);
-            if (nextMulti.Length > 0) {
-                this.renderState.additionalSelection.Clear();
-                string msg = "已删除 " + Convert.ToString(multi.Count) + " 个主题";
-                this.AfterDocumentMutation(nextMulti, false, msg);
-                this.EmitFeedback("undo", msg);
-            }
-            return;
-        }
-
-        string selId = this.EnsureSelectionOrRoot();
-        if (selId.Length == 0 || selId == sheet.rootTopic.id) {
-            this.SetStatus("中心主题不可删除");
-            this.EmitFeedback("warning", "中心主题不可删除");
-            return;
-        }
-
-        MindTopic? doomed = sheet.FindTopic(selId);
-        string doomedName = (doomed != null && doomed.title != null && doomed.title.Length > 0) ? doomed.title : "主题";
-        string nextId = MindEditorOps.DeleteTopic(this.Workbook(), this.history, selId);
-        if (nextId.Length == 0) { return; }
-
-        this.AfterDocumentMutation(nextId, false, "已删除主题：" + doomedName);
-        this.EmitFeedback("undo", "已删除「" + doomedName + "」");
-    }
-
-    public void ToggleFoldSelected() {
-        string selId = this.EnsureSelectionOrRoot();
-        if (selId.Length == 0) { return; }
-        this.ToggleFoldTopic(selId);
-    }
-
-    public void ToggleFoldTopic(string topicId) {
-        this.CommitEditIfActive();
-        if (topicId == null || topicId.Length == 0) { return; }
-
-        MindSheet sheet = this.ActiveSheet();
-        if (sheet == null) { return; }
-
-        bool ok = MindEditorOps.ToggleFold(this.Workbook(), this.history, topicId);
-        if (!ok) { return; }
-
-        string nextSel = this.selectedTopicId;
-        MindTopic? foldedTopic = sheet.FindTopic(topicId);
-        if (foldedTopic != null && foldedTopic.folded && nextSel != topicId && foldedTopic.ContainsDescendant(nextSel)) {
-            nextSel = topicId;
-        }
-
-        this.AfterDocumentMutation(nextSel, false, foldedTopic != null && foldedTopic.folded ? "已折叠分支" : "已展开分支");
-    }
-
-    public void Undo() {
-        this.CancelInlineEdit();
-        this.CancelLinkMode();
-        if (!this.history.CanUndo()) {
-            this.SetStatus("没有可撤销的操作");
-            return;
-        }
-
-        string actionLbl = this.history.UndoLabel();
-        string nextSel = this.history.Undo(this.Workbook(), this.selectedTopicId);
-        MindSheet sheet = this.ActiveSheet();
-        if (sheet != null && (nextSel == null || nextSel.Length == 0 || sheet.FindTopic(nextSel) == null)) {
-            nextSel = sheet.rootTopic != null ? sheet.rootTopic.id : "";
-        }
-
-        string msg = actionLbl != null && actionLbl.Length > 0 ? ("已撤销：" + actionLbl) : "已撤销";
-        this.AfterDocumentMutation(nextSel, false, msg);
-        this.EmitFeedback("info", msg);
-    }
-
-    public void Redo() {
-        this.CancelInlineEdit();
-        this.CancelLinkMode();
-        if (!this.history.CanRedo()) {
-            this.SetStatus("没有可重做的操作");
-            return;
-        }
-
-        string actionLbl = this.history.RedoLabel();
-        string nextSel = this.history.Redo(this.Workbook(), this.selectedTopicId);
-        MindSheet sheet = this.ActiveSheet();
-        if (sheet != null && (nextSel == null || nextSel.Length == 0 || sheet.FindTopic(nextSel) == null)) {
-            nextSel = sheet.rootTopic != null ? sheet.rootTopic.id : "";
-        }
-
-        string msg = actionLbl != null && actionLbl.Length > 0 ? ("已重做：" + actionLbl) : "已重做";
-        this.AfterDocumentMutation(nextSel, false, msg);
-        this.EmitFeedback("info", msg);
-    }
-
-    public void CopySelected() {
-        this.CommitEditIfActive();
-        MindTopic? t = this.SelectedTopic();
-        if (t == null) { return; }
-
-        this.clipboardTopic = t.CloneDeep(true);
-        string title = t.title != null ? t.title : "";
-        Clipboard.SetText(title);
-        string msg = "已复制主题：" + title;
-        this.SetStatus(msg);
-        this.EmitFeedback("info", msg);
-    }
-
-    public void CutSelected() {
-        this.CommitEditIfActive();
-        this.CancelLinkMode();
-
-        MindSheet sheet = this.ActiveSheet();
-        MindTopic? t = this.SelectedTopic();
-        if (t == null || sheet == null || sheet.rootTopic == null) { return; }
-        if (t.id == sheet.rootTopic.id) {
-            this.SetStatus("中心主题不可剪切");
-            this.EmitFeedback("warning", "中心主题不可剪切");
-            return;
-        }
-
-        this.clipboardTopic = t.CloneDeep(true);
-        string title = t.title != null ? t.title : "";
-        Clipboard.SetText(title);
-
-        string nextId = MindEditorOps.DeleteTopic(this.Workbook(), this.history, t.id);
-        string msg = "已剪切主题：" + title;
-        this.AfterDocumentMutation(nextId, false, msg);
-        this.EmitFeedback("undo", msg);
-    }
-
-    public void PasteIntoSelected() {
-        this.CommitEditIfActive();
-        this.CancelLinkMode();
-
-        string parentId = this.EnsureSelectionOrRoot();
-        MindSheet sheet = this.ActiveSheet();
-        if (sheet == null || parentId.Length == 0) { return; }
-
-        MindTopic? parent = sheet.FindTopic(parentId);
-        if (parent == null) { return; }
-
-        string sysText = Clipboard.GetText();
-        string trimmedSys = sysText != null ? sysText.Trim() : "";
-
-        MindTopic? toInsert = null;
-        MindTopic? clipboard = this.clipboardTopic;
-        if (clipboard != null) {
-            string clipTitle = clipboard.title != null ? clipboard.title.Trim() : "";
-            if (trimmedSys.Length == 0 || trimmedSys == clipTitle) {
-                toInsert = clipboard.CloneDeep(true);
-            }
-        }
-        if (toInsert == null) {
-            if (trimmedSys.Length == 0) {
-                this.SetStatus("剪贴板为空");
-                return;
-            }
-            int pasted = MindEditorOps.InsertTopicsFromOutlineText(this.Workbook(), this.history, parent.id, sysText);
-            if (pasted > 0) {
-                string lastChildId = parent.children.Count > 0 ? parent.children[parent.children.Count - 1].id : parent.id;
-                this.AfterDocumentMutation(lastChildId, true, MindI18n.TFmt("status.pasted_outline", Convert.ToString(pasted)));
-            }
-            return;
-        }
-
-        this.history.PushUndo(this.Workbook(), parent.id, "粘贴主题");
-        parent.folded = false;
-        parent.children.Add(toInsert);
-        this.AfterDocumentMutation(toInsert.id, true, "已粘贴主题");
-    }
-
-    public void DuplicateSelected() {
-        this.CommitEditIfActive();
-        this.CancelLinkMode();
-
-        string selId = this.EnsureSelectionOrRoot();
-        if (selId.Length == 0) { return; }
-
-        string dupId = MindEditorOps.DuplicateSubtree(this.Workbook(), this.history, selId);
-        if (dupId.Length == 0) {
-            this.SetStatus("中心主题不可复制副本");
-            return;
-        }
-
-        this.AfterDocumentMutation(dupId, true, "已创建分支副本");
-    }
-
-    public void SetSheetStructure(int structure) {
-        this.CommitEditIfActive();
-        MindStructure st = MindStructure.MindMapBalanced;
-        if (structure == 0) { st = MindStructure.Inherit; }
-        else if (structure == 1) { st = MindStructure.MindMapBalanced; }
-        else if (structure == 2) { st = MindStructure.LogicRight; }
-        else if (structure == 3) { st = MindStructure.LogicLeft; }
-        else if (structure == 4) { st = MindStructure.OrgChartDown; }
-        else if (structure == 5) { st = MindStructure.TimelineHorizontal; }
-        else if (structure == 6) { st = MindStructure.FishboneLeftHeaded; }
-
-        if (MindEditorOps.SetSheetStructure(this.Workbook(), this.history, st)) {
-            this.AfterDocumentMutation(this.selectedTopicId, false, "结构：" + MindEnumCodec.StructureDisplayName(st));
-            this.ApplyFitToView();
-            this.ViewportChanged.Raise(this);
-            this.RequestRedraw();
-        }
-    }
-
-    public void SetSheetTheme(string themeId) {
-        this.CommitEditIfActive();
-        if (MindEditorOps.SetSheetTheme(this.Workbook(), this.history, themeId)) {
-            MindTheme t = MindTheme.ById(themeId);
-            this.AfterDocumentMutation(this.selectedTopicId, false, "主题：" + t.name);
-        }
-    }
-
-    public void SetSelectedShape(int shape) {
-        this.CommitEditIfActive();
-        string selId = this.EnsureSelectionOrRoot();
-        if (selId.Length == 0) { return; }
-
-        List<string> multi = this.SelectedTopicIds();
-        if (multi.Count > 1) {
-            if (MindEditorOps.BatchUpdateTopics(this.Workbook(), this.history, selId, multi, 0, 0, 0, 0, shape, null, null, null, null)) {
-                this.AfterDocumentMutation(selId, false, "已批量更新节点形状");
-            }
-            return;
-        }
-
-        MindNodeShape sh = MindNodeShape.Auto;
-        if (shape == 1) { sh = MindNodeShape.RoundedRect; }
-        else if (shape == 2) { sh = MindNodeShape.Rect; }
-        else if (shape == 3) { sh = MindNodeShape.Capsule; }
-        else if (shape == 4) { sh = MindNodeShape.Underline; }
-        else if (shape == 5) { sh = MindNodeShape.Diamond; }
-
-        if (MindEditorOps.SetTopicShape(this.Workbook(), this.history, selId, sh)) {
-            this.AfterDocumentMutation(selId, false, "已更新节点形状");
-        }
-    }
-
-    public void SetSelectedFillColor(string hexColor) {
-        this.CommitEditIfActive();
-        string selId = this.EnsureSelectionOrRoot();
-        if (selId.Length == 0) { return; }
-
-        string col = hexColor != null ? hexColor : "";
-        List<string> multi = this.SelectedTopicIds();
-        if (multi.Count > 1) {
-            if (MindEditorOps.BatchUpdateTopics(this.Workbook(), this.history, selId, multi, 0, 0, 0, 0, -1, col, null, null, null)) {
-                this.AfterDocumentMutation(selId, false, "已批量更新填充色");
-            }
-            return;
-        }
-        if (MindEditorOps.SetTopicStyleColors(this.Workbook(), this.history, selId, col, null, null)) {
-            this.AfterDocumentMutation(selId, false, "已更新节点填充色");
-        }
-    }
-
-    public void SetSelectedTextColor(string hexColor) {
-        this.CommitEditIfActive();
-        string selId = this.EnsureSelectionOrRoot();
-        if (selId.Length == 0) { return; }
-
-        string col = hexColor != null ? hexColor : "";
-        List<string> multi = this.SelectedTopicIds();
-        if (multi.Count > 1) {
-            if (MindEditorOps.BatchUpdateTopics(this.Workbook(), this.history, selId, multi, 0, 0, 0, 0, -1, null, col, null, null)) {
-                this.AfterDocumentMutation(selId, false, "已批量更新文字颜色");
-            }
-            return;
-        }
-        if (MindEditorOps.SetTopicStyleColors(this.Workbook(), this.history, selId, null, col, null)) {
-            this.AfterDocumentMutation(selId, false, "已更新文字颜色");
-        }
-    }
-
-    public bool EditBranchAnnotation(string ownerId, string id, bool summary, string? title) {
-        if (this.IsEditing()) { return false; }
-        if (!MindEditorOps.EditBranchAnnotation(this.Workbook(), this.history, ownerId, id, summary, title)) { return false; }
-        this.AfterDocumentMutation(this.selectedTopicId, false, title == null ? "已删除注释对象" : "已修改注释标题");
-        return true;
-    }
-
-    public bool EditRelationship(string id, string? title) {
-        if (this.IsEditing()) { return false; }
-        if (!MindEditorOps.EditRelationship(this.Workbook(), this.history, this.selectedTopicId, id, title)) { return false; }
-        this.AfterDocumentMutation(this.selectedTopicId, false, title == null ? "已删除联系线" : "已修改联系线标题");
-        return true;
-    }
-
-    public bool SetBranchAnnotationRange(string ownerId, string id, bool summary, List<string> topicIds) {
-        this.CommitEditIfActive();
-        if (!MindEditorOps.SetBranchAnnotationRange(this.Workbook(), this.history, ownerId, id, summary, topicIds)) { return false; }
-        this.AfterDocumentMutation(this.selectedTopicId, false, "已调整注释范围");
-        return true;
-    }
-
-    public bool SetTopicsBold(List<string> ids, bool bold) {
-        if (this.IsEditing()) { return false; }
-        if (!MindEditorOps.SetTopicsBold(this.Workbook(), this.history, this.selectedTopicId, ids, bold)) { return false; }
-        this.AfterDocumentMutation(this.selectedTopicId, false, "已设置选中主题的粗体样式");
-        return true;
-    }
-
-    public void ToggleSelectedBold() {
-        this.CommitEditIfActive();
-        MindTopic? t = this.SelectedTopic();
-        if (t == null) { return; }
-
-        bool next = !(t.style != null && t.style.fontBold);
-        List<string> multi = this.SelectedTopicIds();
-        if (multi.Count > 1) {
-            if (MindEditorOps.BatchUpdateTopics(this.Workbook(), this.history, t.id, multi, next ? 1 : 2, 0, 0, 0, -1, null, null, null, null)) {
-                this.AfterDocumentMutation(t.id, false, next ? "已批量加粗" : "已批量取消加粗");
-            }
-            return;
-        }
-
-        this.history.PushUndo(this.Workbook(), t.id, "切换加粗");
-        if (t.style == null) { t.style = new MindStyle(); }
-        t.style.fontBold = next;
-        this.AfterDocumentMutation(t.id, false, t.style.fontBold ? "已加粗" : "已取消加粗");
-    }
-
-    public void ToggleSelectedItalic() {
-        this.CommitEditIfActive();
-        MindTopic? t = this.SelectedTopic();
-        if (t == null) { return; }
-
-        bool next = !(t.style != null && t.style.fontItalic);
-        List<string> multi = this.SelectedTopicIds();
-        if (multi.Count > 1) {
-            if (MindEditorOps.BatchUpdateTopics(this.Workbook(), this.history, t.id, multi, 0, next ? 1 : 2, 0, 0, -1, null, null, null, null)) {
-                this.AfterDocumentMutation(t.id, false, next ? "已批量斜体" : "已批量取消斜体");
-            }
-            return;
-        }
-
-        this.history.PushUndo(this.Workbook(), t.id, "切换斜体");
-        if (t.style == null) { t.style = new MindStyle(); }
-        t.style.fontItalic = next;
-        this.AfterDocumentMutation(t.id, false, t.style.fontItalic ? "已斜体" : "已取消斜体");
-    }
-
-    public void ToggleSelectedMarker(string markerId) {
-        this.CommitEditIfActive();
-        string selId = this.EnsureSelectionOrRoot();
-        if (selId.Length == 0) { return; }
-
-        List<string> multi = this.SelectedTopicIds();
-        if (multi.Count > 1) {
-            if (MindEditorOps.BatchUpdateTopics(this.Workbook(), this.history, selId, multi, 0, 0, 0, 0, -1, null, null, null, markerId)) {
-                this.AfterDocumentMutation(selId, false, "已批量更新标记图标");
-            }
-            return;
-        }
-
-        if (MindEditorOps.ToggleMarker(this.Workbook(), this.history, selId, markerId)) {
-            this.AfterDocumentMutation(selId, false, "已更新标记图标");
-        }
-    }
-
-    public void AddLabelToSelected(string label) {
-        this.CommitEditIfActive();
-        string selId = this.EnsureSelectionOrRoot();
-        if (selId.Length == 0) { return; }
-
-        if (MindEditorOps.AddLabel(this.Workbook(), this.history, selId, label)) {
-            this.AfterDocumentMutation(selId, false, "已添加标签：" + label);
-        }
-    }
-
-    public void RemoveLabelFromSelected(string label) {
-        this.CommitEditIfActive();
-        string selId = this.EnsureSelectionOrRoot();
-        if (selId.Length == 0) { return; }
-
-        if (MindEditorOps.RemoveLabel(this.Workbook(), this.history, selId, label)) {
-            this.AfterDocumentMutation(selId, false, "已移除标签：" + label);
-        }
-    }
-
-    public void SetSelectedNote(string note) {
-        this.CommitEditIfActive();
-        string selId = this.EnsureSelectionOrRoot();
-        if (selId.Length == 0) { return; }
-
-        if (MindEditorOps.SetTopicNote(this.Workbook(), this.history, selId, note)) {
-            this.AfterDocumentMutation(selId, false, "已更新备注");
-        }
-    }
-
-    public void SetSelectedHref(string href) {
-        this.CommitEditIfActive();
-        string selId = this.EnsureSelectionOrRoot();
-        if (selId.Length == 0) { return; }
-
-        if (MindEditorOps.SetTopicHref(this.Workbook(), this.history, selId, href)) {
-            this.AfterDocumentMutation(selId, false, "已更新超链接");
-        }
-    }
-
-    public void AddBoundaryToSelected() {
-        this.CommitEditIfActive();
-        string selId = this.EnsureSelectionOrRoot();
-        if (selId.Length == 0) { return; }
-
-        string bid = MindEditorOps.AddBoundaryForTopic(this.Workbook(), this.history, selId, MindI18n.T("topic.boundary_default"));
-        if (bid.Length > 0) {
-            this.AfterDocumentMutation(selId, false, "已添加外框分组");
-        }
-    }
-
-    public void AddSummaryToSelected() {
-        this.CommitEditIfActive();
-        string selId = this.EnsureSelectionOrRoot();
-        if (selId.Length == 0) { return; }
-
-        string sid = MindEditorOps.AddSummaryForTopic(this.Workbook(), this.history, selId, MindI18n.T("topic.summary_default"));
-        if (sid.Length > 0) {
-            this.AfterDocumentMutation(selId, false, "已添加分支概要");
-        }
-    }
-
-    public void AddNewSheet() {
-        this.CommitEditIfActive();
-        this.CancelLinkMode();
-        int idx = MindEditorOps.AddSheet(this.Workbook(), "");
-        if (idx >= 0) {
-            this.dirty = true;
-            this.SwitchSheet(idx);
-        }
-    }
-
-    public void RemoveActiveSheet() {
-        this.CommitEditIfActive();
-        this.CancelLinkMode();
-        MindWorkbook wb = this.Workbook();
-        if (wb.sheets.Count <= 1) {
-            this.SetStatus(MindI18n.T("file.keep_one"));
-            return;
-        }
-        int cur = wb.activeSheetIndex;
-        string removedId = wb.sheets[cur].id;
-        if (MindEditorOps.RemoveSheet(wb, cur)) {
-            this.history.ForgetSheet(removedId);
-            this.dirty = true;
-            this.SwitchSheet(wb.activeSheetIndex);
-        }
-    }
-
-    public void ToggleMinimap() {
-        this.showMinimap = !this.showMinimap;
-        this.renderState.showMinimap = this.showMinimap;
-        this.SetStatus(this.showMinimap ? "已显示迷你导航图" : "已隐藏迷你导航图");
-        this.ViewportChanged.Raise(this);
-        this.RequestRedraw();
-    }
-
-    public void ToggleGrid() {
-        this.showGrid = !this.showGrid;
-        this.renderState.showGrid = this.showGrid;
-        this.SetStatus(this.showGrid ? "已显示点阵网格" : "已隐藏点阵网格");
-        this.ViewportChanged.Raise(this);
-        this.RequestRedraw();
-    }
-
-    // ==================== Right-click Context Menu ====================
-
-    // 右键打开上下文菜单：命中节点先选中再弹菜单（与 XMind 商业版一致）；
-    // 菜单项数据每次重建，动作全部转调已有 public 方法，不新增命令或改模型。
-    private void OpenContextMenu(App app, int screenX, int screenY, MindLayoutNode? hit) {
-        if (app == null || this.contextMenu == null) { return; }
-        if (this.IsEditing()) { this.CommitInlineEdit(); }
-
-        string targetId = hit != null ? hit.topicId : "";
-        bool hasTopic = targetId.Length > 0 && this.Workbook() != null
-            && this.Workbook().ActiveSheet() != null
-            && this.Workbook().ActiveSheet().FindTopic(targetId) != null;
-        if (hasTopic) {
-            // 选中右键命中的节点（保留视图位置，不强制居中）
-            this.SelectTopic(targetId, false);
-        }
-
-        List<MenuItem> items = new List<MenuItem>();
-        string selId = this.selectedTopicId;
-        bool hasSel = selId.Length > 0;
-
-        if (hasTopic) {
-            MindTopic? t = this.Workbook().ActiveSheet().FindTopic(targetId);
-            bool isRoot = this.Workbook().ActiveSheet().rootTopic != null && targetId == this.Workbook().ActiveSheet().rootTopic.id;
-            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.edit"), "", "F2", MindCanvas.CtxEdit));
-            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.add_child"), "list-tree", "Tab", MindCanvas.CtxAddChild));
-            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.add_sibling"), "plus", "Enter", MindCanvas.CtxAddSibling));
-            items.Add(MenuItem.Item(MindI18n.T("ctx.insert_parent"), "box", MindCanvas.CtxInsertParent));
-            items.Add(MenuItem.Item(MindI18n.T("ctx.add_callout"), "message", MindCanvas.CtxAddCallout));
-            items.Add(MenuItem.Separator());
-            items.Add(MenuItem.Shortcut("切换任务状态", "list-check", "Shift+Space", MindCanvas.CtxCycleTask));
-            if (!isRoot) {
-                items.Add(MenuItem.Shortcut("上移分支", "arrow-up", "Alt+↑", MindCanvas.CtxMoveUp));
-                items.Add(MenuItem.Shortcut("下移分支", "arrow-down", "Alt+↓", MindCanvas.CtxMoveDown));
-            }
-            items.Add(MenuItem.Item("创建联系线", "link-plus", MindCanvas.CtxLinkMode));
-            items.Add(MenuItem.Item(MindI18n.T("insp.link_topic"), "link", MindCanvas.CtxLinkTopic));
-            items.Add(MenuItem.Item(MindI18n.T("ctx.edit_note"), "notes", MindCanvas.CtxEditNote));
-            items.Add(MenuItem.Item(MindI18n.T("tb.image"), "photo", MindCanvas.CtxInsertImage));
-            if (t != null && t.href != null && t.href.Length > 0) {
-                items.Add(MenuItem.Item(MindI18n.T("ctx.open_href"), "external-link", MindCanvas.CtxOpenHref));
-            }
-            items.Add(MenuItem.Shortcut(
-                this.focusedTopicId.Length > 0 ? MindI18n.T("ctx.exit_focus") : MindI18n.T("ctx.focus_branch"),
-                "target", "F6", MindCanvas.CtxFocusBranch));
-            items.Add(MenuItem.Separator());
-            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.copy_style"), "palette", "Ctrl+Shift+C", MindCanvas.CtxCopyStyle));
-            if (this.copiedStyle != null) {
-                items.Add(MenuItem.Shortcut(MindI18n.T("ctx.paste_style"), "brush", "Ctrl+Shift+V", MindCanvas.CtxPasteStyle));
-            }
-            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.copy"), "copy", "Ctrl+C", MindCanvas.CtxCopy));
-            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.cut"), "", "Ctrl+X", MindCanvas.CtxCut));
-            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.paste"), "clipboard", "Ctrl+V", MindCanvas.CtxPaste));
-            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.duplicate"), "", "Ctrl+D", MindCanvas.CtxDuplicate));
-            int selCount = this.SelectedTopicIds().Count;
-            string delLabel = selCount > 1 ? MindI18n.TFmt("ctx.delete_selected", Convert.ToString(selCount)) : MindI18n.T("ctx.delete");
-            MenuItem del = MenuItem.Shortcut(delLabel, "trash", "Del", MindCanvas.CtxDelete);
-            del.danger = true;
-            items.Add(del);
-        } else if (this.renderState.selectedAnnotationKind != 0) {
-            items.Add(MenuItem.Item(MindI18n.T("ctx.edit_annotation"), "edit", MindCanvas.CtxEditAnnotation));
-            MenuItem delAnn = MenuItem.Shortcut(MindI18n.T("ctx.delete_annotation"), "trash", "Del", MindCanvas.CtxDeleteAnnotation);
-            delAnn.danger = true;
-            items.Add(delAnn);
-        } else {
-            items.Add(MenuItem.Item(MindI18n.T("ctx.add_floating"), "plus", MindCanvas.CtxAddFloatingHere));
-            items.Add(MenuItem.Separator());
-            items.Add(MenuItem.Shortcut("展开全部分支", "arrows-maximize", "Ctrl+Alt+E", MindCanvas.CtxExpandAll));
-            items.Add(MenuItem.Shortcut("折叠全部分支", "arrows-minimize", "Ctrl+Alt+C", MindCanvas.CtxCollapseAll));
-            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.fit_view"), "maximize", "", MindCanvas.CtxFitView));
-            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.reset_zoom"), "", "Ctrl+0", MindCanvas.CtxResetZoom));
-            if (this.focusedTopicId.Length > 0) {
-                items.Add(MenuItem.Item(MindI18n.T("ctx.exit_focus"), "target", MindCanvas.CtxFocusBranch));
-            }
-            items.Add(MenuItem.Separator());
-            items.Add(MenuItem.Item(this.showMinimap ? MindI18n.T("insp.minimap_on") : MindI18n.T("insp.minimap_off"), "", MindCanvas.CtxToggleMinimap));
-            items.Add(MenuItem.Item(this.showGrid ? MindI18n.T("insp.grid_on") : MindI18n.T("insp.grid_off"), "layout-grid", MindCanvas.CtxToggleGrid));
-            if (hasSel) {
-                items.Add(MenuItem.Separator());
-                items.Add(MenuItem.Shortcut(MindI18n.T("ctx.paste"), "clipboard", "Ctrl+V", MindCanvas.CtxPaste));
-                items.Add(MenuItem.Shortcut(MindI18n.T("ctx.copy"), "copy", "Ctrl+C", MindCanvas.CtxCopy));
-            }
-        }
-
-        this.contextMenu.SetItems(items);
-        this.contextMenu.ShowAt(app, screenX, screenY);
-        this.RequestRedraw();
-    }
-
-    internal void DispatchContextMenuAction(int action) {
-        if (action == MindCanvas.CtxEdit) {
-            if (this.selectedTopicId.Length > 0) {
-                this.BeginInlineEdit(this.selectedTopicId);
-            }
-        } else if (action == MindCanvas.CtxAddChild) {
-            this.AddChildToSelected();
-        } else if (action == MindCanvas.CtxAddSibling) {
-            this.AddSiblingToSelected();
-        } else if (action == MindCanvas.CtxInsertParent) {
-            this.InsertParentForSelected();
-        } else if (action == MindCanvas.CtxDuplicate) {
-            this.DuplicateSelected();
-        } else if (action == MindCanvas.CtxCopy) {
-            this.CopySelected();
-        } else if (action == MindCanvas.CtxCut) {
-            this.CutSelected();
-        } else if (action == MindCanvas.CtxPaste) {
-            this.PasteIntoSelected();
-        } else if (action == MindCanvas.CtxDelete) {
-            this.DeleteSelected();
-        } else if (action == MindCanvas.CtxFitView) {
-            this.FitToView();
-        } else if (action == MindCanvas.CtxResetZoom) {
-            this.ResetZoom();
-        } else if (action == MindCanvas.CtxToggleMinimap) {
-            this.ToggleMinimap();
-        } else if (action == MindCanvas.CtxToggleGrid) {
-            this.ToggleGrid();
-        } else if (action == MindCanvas.CtxAddCallout) {
-            this.AddOrEditCalloutForSelected();
-        } else if (action == MindCanvas.CtxAddFloatingHere) {
-            this.AddFloatingTopicAt(this.lastContextWorldX, this.lastContextWorldY);
-        } else if (action == MindCanvas.CtxEditNote) {
-            this.NoteRequested.Raise(this);
-        } else if (action == MindCanvas.CtxInsertImage) {
-            this.ImageRequested.Raise(this);
-        } else if (action == MindCanvas.CtxOpenHref) {
-            this.OpenSelectedHref();
-        } else if (action == MindCanvas.CtxFocusBranch) {
-            this.ToggleFocusBranch();
-        } else if (action == MindCanvas.CtxCopyStyle) {
-            this.CopySelectedStyle();
-        } else if (action == MindCanvas.CtxPasteStyle) {
-            this.PasteStyleToSelected();
-        } else if (action == MindCanvas.CtxEditAnnotation) {
-            this.AnnotationEditRequested.Raise(this);
-        } else if (action == MindCanvas.CtxDeleteAnnotation) {
-            this.DeleteSelectedAnnotation();
-        } else if (action == MindCanvas.CtxCycleTask) {
-            this.CycleSelectedTaskStatus();
-        } else if (action == MindCanvas.CtxMoveUp) {
-            this.ReorderSelectedSibling(-1);
-        } else if (action == MindCanvas.CtxMoveDown) {
-            this.ReorderSelectedSibling(1);
-        } else if (action == MindCanvas.CtxLinkMode) {
-            this.BeginLinkMode();
-        } else if (action == MindCanvas.CtxLinkTopic) {
-            this.TopicLinkRequested.Raise(this);
-        } else if (action == MindCanvas.CtxExpandAll) {
-            this.ExpandAllTopics();
-        } else if (action == MindCanvas.CtxCollapseAll) {
-            this.CollapseAllTopics();
-        }
-    }
-
-    public bool ExportPng(string path, double scale) {
-        this.CommitEditIfActive();
-        MindSheet sheet = this.ActiveSheet();
-        bool ok = MindPngExporter.ExportSheetToPngWithWorkbook(sheet, this.layout, this.Workbook(), path, scale);
-        this.SetStatus(ok ? ("已导出 PNG：" + path) : "导出 PNG 失败");
-        return ok;
     }
 
     // ==================== Control Layout & Paint ====================
@@ -1495,782 +619,6 @@ public partial class MindCanvas : Control {
             this.layout,
             this.renderState
         );
-    }
-
-    // ==================== Pointer & Wheel & Keyboard Input ====================
-
-    public override void OnPointerDown(RoutedEventArgs e) {
-        base.OnPointerDown(e);
-        if (e == null || e.handled || e.originalSource != this) { return; }
-        if (this.IsDisabled() || !this.StyleVisible()) { return; }
-
-        App app = this.FindApp();
-        if (app == null) { return; }
-        this.Focus(app);
-
-        int btn = app.window != null ? app.window.EventButton() : e.button;
-
-        if (this.IsEditing()) {
-            this.CommitInlineEdit();
-        }
-
-        // Middle mouse button anywhere starts panning
-        if (btn == 2) {
-            this.BeginCanvasPan(app, e.x, e.y);
-            e.Handle();
-            return;
-        }
-
-        // Right mouse button opens the context menu (XMind 商业版右键入口)
-        if (btn == 1) {
-            double mwx = MindCanvasRenderer.ScreenToWorldX(e.x, this.bx, this.renderState.panX, this.renderState.zoom);
-            double mwy = MindCanvasRenderer.ScreenToWorldY(e.y, this.by, this.renderState.panY, this.renderState.zoom);
-            this.lastContextWorldX = mwx;
-            this.lastContextWorldY = mwy;
-            MindLayoutNode? hit = this.layout != null ? this.layout.HitTestNode(mwx, mwy) : null;
-            if (hit == null && this.layout != null) {
-                this.TrySelectAnnotationAt(mwx, mwy);
-            }
-            this.OpenContextMenu(app, e.x, e.y, hit);
-            e.Handle();
-            return;
-        }
-
-        if (btn != 0) {
-            return;
-        }
-
-        // 0. 顶部专注分支退出浮条点击命中
-        if (this.HitFocusBanner(e.x, e.y)) {
-            this.ExitFocusBranch();
-            e.Handle();
-            return;
-        }
-
-        // 0b. 选中节点上方悬浮快捷操作条命中
-        int barAct = this.HitQuickBarAction(e.x, e.y);
-        if (barAct > 0) {
-            this.ExecuteQuickBarAction(barAct);
-            e.Handle();
-            return;
-        }
-
-        // 0c. 节点外侧快捷加号 (+) 按钮命中：一键新建子主题并进入编辑
-        if (this.HitQuickAddButton(e.x, e.y)) {
-            string qaId = this.renderState.quickAddTopicId;
-            if (qaId != null && qaId.Length > 0) {
-                if (this.selectedTopicId != qaId) {
-                    this.SelectTopic(qaId, false);
-                }
-                this.AddChildToSelected();
-            }
-            e.Handle();
-            return;
-        }
-
-        // 1. Minimap click/drag
-        if (this.HitMinimap(e.x, e.y)) {
-            this.dragMode = 2;
-            this.JumpToMinimapPoint(e.x, e.y);
-            app.CapturePointer(this, true);
-            e.Handle();
-            return;
-        }
-
-        double wx = MindCanvasRenderer.ScreenToWorldX(e.x, this.bx, this.renderState.panX, this.renderState.zoom);
-        double wy = MindCanvasRenderer.ScreenToWorldY(e.y, this.by, this.renderState.panY, this.renderState.zoom);
-
-        // 2. Fold button hit
-        if (this.layout != null) {
-            MindLayoutNode? foldNode = this.layout.HitTestFoldButton(wx, wy);
-            if (foldNode != null) {
-                this.ToggleFoldTopic(foldNode.topicId);
-                e.Handle();
-                return;
-            }
-        }
-
-        // 3. Node hit
-        MindLayoutNode? hit = this.layout != null ? this.layout.HitTestNode(wx, wy) : null;
-        if (hit != null) {
-            if (this.linkMode) {
-                string srcId = this.linkSourceId;
-                this.CancelLinkMode();
-                if (srcId.Length > 0 && hit.topicId != srcId) {
-                    string relId = MindEditorOps.AddRelationship(this.Workbook(), this.history, srcId, hit.topicId, MindI18n.T("topic.relationship_default"));
-                    if (relId.Length > 0) {
-                        this.AfterDocumentMutation(hit.topicId, false, "已创建联系线");
-                    }
-                }
-                e.Handle();
-                return;
-            }
-
-            if (MindCanvas.IsSelectionModifier(e.modifiers)) {
-                this.lastClickTopicId = "";
-                this.ToggleSelectedTopic(hit.topicId);
-                e.Handle();
-                return;
-            }
-
-            long nowMs = Environment.TickCount64;
-            bool isDbl = e.isDoubleClick || (this.lastClickTopicId == hit.topicId && (nowMs - this.lastClickMs) <= 350);
-            this.lastClickTopicId = hit.topicId;
-            this.lastClickMs = nowMs;
-
-            if (isDbl) {
-                this.lastClickTopicId = "";
-                this.SelectTopic(hit.topicId, false);
-                this.BeginInlineEdit(hit.topicId);
-                e.Handle();
-                return;
-            }
-
-            this.SelectTopic(hit.topicId, false);
-
-            // 3b. 点击节点右侧备注(N)或超链接(↗)角标直达操作
-            if (this.TryHandleNodeBadgeClick(hit, wx, wy)) {
-                e.Handle();
-                return;
-            }
-
-            MindSheet sheet = this.ActiveSheet();
-            // 自由主题（Detached）支持直接自由拖拽定位
-            if (hit.isDetached) {
-                MindTopic? dt = sheet != null ? sheet.FindTopic(hit.topicId) : null;
-                if (dt != null) {
-                    this.dragMode = 5;
-                    this.pendingDragTopicId = hit.topicId;
-                    this.dragStartX = e.x;
-                    this.dragStartY = e.y;
-                    this.detachedDragOrigX = hit.x;
-                    this.detachedDragOrigY = hit.y;
-                    this.detachedDragOffsetX = wx - hit.x;
-                    this.detachedDragOffsetY = wy - hit.y;
-                    app.CapturePointer(this, true);
-                }
-                e.Handle();
-                return;
-            }
-
-            bool canDrag = sheet != null
-                && sheet.rootTopic != null
-                && hit.topicId != sheet.rootTopic.id
-                && !hit.isSummary
-                && !hit.isCallout
-                && !hit.isDetached;
-
-            if (canDrag) {
-                this.dragMode = 3;
-                this.pendingDragTopicId = hit.topicId;
-                this.dragStartX = e.x;
-                this.dragStartY = e.y;
-                this.renderState.dragTopicId = "";
-                this.renderState.dropTargetId = "";
-                this.renderState.dropMode = 0;
-                app.CapturePointer(this, true);
-            }
-            e.Handle();
-            return;
-        }
-
-        // 3c. 注释对象直接点选与双击编辑（联系线 / 外框 / 概要）
-        if (this.layout != null && this.TrySelectAnnotationAt(wx, wy)) {
-            long nowMs = Environment.TickCount64;
-            string annKey = "ann:" + this.renderState.selectedAnnotationId;
-            bool isDbl = e.isDoubleClick || (this.lastClickTopicId == annKey && (nowMs - this.lastClickMs) <= 350);
-            this.lastClickTopicId = annKey;
-            this.lastClickMs = nowMs;
-            if (isDbl) {
-                this.lastClickTopicId = "";
-                this.AnnotationEditRequested.Raise(this);
-            }
-            this.RequestRedraw();
-            e.Handle();
-            return;
-        }
-
-        // 4. Empty canvas click: Shift+左键启动橡皮筋框选，双击新建自由主题，单击拖拽平移画布
-        if (this.linkMode) {
-            this.CancelLinkMode();
-        }
-        this.ClearAnnotationSelection();
-        this.lastClickTopicId = "";
-        if (Modifiers.HasShift(e.modifiers)) {
-            this.lastEmptyClickMs = 0;
-            this.dragMode = 4;
-            this.renderState.marqueeActive = true;
-            this.renderState.marqueeX0 = wx;
-            this.renderState.marqueeY0 = wy;
-            this.renderState.marqueeX1 = wx;
-            this.renderState.marqueeY1 = wy;
-            app.CapturePointer(this, true);
-            this.RequestRedraw();
-        } else {
-            long nowEmptyMs = Environment.TickCount64;
-            int edx = e.x - this.lastEmptyClickX;
-            int edy = e.y - this.lastEmptyClickY;
-            bool isEmptyDbl = e.isDoubleClick
-                || (this.lastEmptyClickMs > 0 && (nowEmptyMs - this.lastEmptyClickMs) <= 360 && (edx * edx + edy * edy) <= 144);
-            if (isEmptyDbl) {
-                this.lastEmptyClickMs = 0;
-                this.AddFloatingTopicAt(wx, wy);
-                e.Handle();
-                return;
-            }
-            this.lastEmptyClickMs = nowEmptyMs;
-            this.lastEmptyClickX = e.x;
-            this.lastEmptyClickY = e.y;
-            this.BeginCanvasPan(app, e.x, e.y);
-        }
-        e.Handle();
-    }
-
-    private static bool IsSelectionModifier(int modifiers) {
-#if MACOS
-        return (modifiers & 8) != 0;
-#else
-        return Modifiers.HasCtrl(modifiers);
-#endif
-    }
-
-    public override void OnClick(RoutedEventArgs e) {
-        base.OnClick(e);
-        if (e == null || e.handled || e.originalSource != this) { return; }
-        if (!e.isDoubleClick || this.IsEditing() || MindCanvas.IsSelectionModifier(e.modifiers)) { return; }
-
-        double wx = MindCanvasRenderer.ScreenToWorldX(e.x, this.bx, this.renderState.panX, this.renderState.zoom);
-        double wy = MindCanvasRenderer.ScreenToWorldY(e.y, this.by, this.renderState.panY, this.renderState.zoom);
-        MindLayoutNode? hit = this.layout != null ? this.layout.HitTestNode(wx, wy) : null;
-        if (hit != null) {
-            this.lastClickTopicId = "";
-            this.SelectTopic(hit.topicId, false);
-            this.BeginInlineEdit(hit.topicId);
-            e.Handle();
-        }
-    }
-
-    public override void OnPointerMove(RoutedEventArgs e) {
-        base.OnPointerMove(e);
-        if (e == null) { return; }
-        App app = this.FindApp();
-
-        if (this.dragMode != 0 && app != null && app.GetCapturedPointer() == this) {
-            if (this.dragMode == 1) {
-                double z = this.renderState.zoom > 0.05 ? this.renderState.zoom : 1.0;
-                this.renderState.panX = this.panStartX + (double)(e.x - this.dragStartX) / z;
-                this.renderState.panY = this.panStartY + (double)(e.y - this.dragStartY) / z;
-                this.ViewportChanged.Raise(this);
-                this.RequestRedraw();
-                e.Handle();
-                return;
-            }
-            if (this.dragMode == 2) {
-                this.JumpToMinimapPoint(e.x, e.y);
-                e.Handle();
-                return;
-            }
-            if (this.dragMode == 3) {
-                int dx = e.x - this.dragStartX;
-                int dy = e.y - this.dragStartY;
-                if (this.renderState.dragTopicId.Length == 0) {
-                    if (dx * dx + dy * dy > 49) {
-                        this.renderState.dragTopicId = this.pendingDragTopicId;
-                    }
-                }
-                if (this.renderState.dragTopicId.Length > 0) {
-                    this.UpdateNodeDragHover(e.x, e.y);
-                    this.RequestRedraw();
-                }
-                e.Handle();
-                return;
-            }
-            if (this.dragMode == 4) {
-                this.renderState.marqueeX1 = MindCanvasRenderer.ScreenToWorldX(e.x, this.bx, this.renderState.panX, this.renderState.zoom);
-                this.renderState.marqueeY1 = MindCanvasRenderer.ScreenToWorldY(e.y, this.by, this.renderState.panY, this.renderState.zoom);
-                this.RequestRedraw();
-                e.Handle();
-                return;
-            }
-            if (this.dragMode == 5) {
-                int dx = e.x - this.dragStartX;
-                int dy = e.y - this.dragStartY;
-                if (this.renderState.dragTopicId.Length == 0 && (dx * dx + dy * dy > 25)) {
-                    this.renderState.dragTopicId = this.pendingDragTopicId;
-                }
-                if (this.renderState.dragTopicId.Length > 0) {
-                    this.renderState.dragWorldX = MindCanvasRenderer.ScreenToWorldX(e.x, this.bx, this.renderState.panX, this.renderState.zoom);
-                    this.renderState.dragWorldY = MindCanvasRenderer.ScreenToWorldY(e.y, this.by, this.renderState.panY, this.renderState.zoom);
-                    this.RequestRedraw();
-                }
-                e.Handle();
-                return;
-            }
-        }
-
-        // Hover & Link preview tracking
-        bool overMinimap = this.HitMinimap(e.x, e.y);
-        bool overFocus = this.HitFocusBanner(e.x, e.y);
-        int nextBarAct = (!overMinimap && !overFocus) ? this.HitQuickBarAction(e.x, e.y) : 0;
-        bool nextQaHover = (!overMinimap && !overFocus && nextBarAct == 0) && this.HitQuickAddButton(e.x, e.y);
-
-        double wx = MindCanvasRenderer.ScreenToWorldX(e.x, this.bx, this.renderState.panX, this.renderState.zoom);
-        double wy = MindCanvasRenderer.ScreenToWorldY(e.y, this.by, this.renderState.panY, this.renderState.zoom);
-
-        string nextHoverFold = "";
-        string nextHoverNode = "";
-        string nextBadgeId = "";
-        int nextBadgeKind = 0;
-
-        if (nextQaHover && this.renderState.quickAddTopicId != null && this.renderState.quickAddTopicId.Length > 0) {
-            // 鼠标滑到快捷 + 按钮上时保持所属节点悬停，防止按钮消失
-            nextHoverNode = this.renderState.quickAddTopicId;
-        } else if (!overMinimap && !overFocus && nextBarAct == 0 && this.layout != null) {
-            MindLayoutNode? fn = this.layout.HitTestFoldButton(wx, wy);
-            if (fn != null) {
-                nextHoverFold = fn.topicId;
-            } else {
-                MindLayoutNode? hn = this.layout.HitTestNode(wx, wy);
-                if (hn != null) {
-                    nextHoverNode = hn.topicId;
-                    int bk = this.HitTestNodeBadgeKind(hn, wx, wy);
-                    if (bk > 0) {
-                        nextBadgeId = hn.topicId;
-                        nextBadgeKind = bk;
-                    }
-                }
-            }
-        }
-
-        bool changed = nextHoverFold != this.hoverFoldTopicId
-            || nextHoverNode != this.hoverTopicId
-            || nextBarAct != this.renderState.hoverQuickBarAct
-            || nextQaHover != this.renderState.hoverQuickAdd
-            || overFocus != this.hoverFocusBanner
-            || overMinimap != this.hoverMinimap
-            || nextBadgeId != this.renderState.hoverBadgeTopicId
-            || nextBadgeKind != this.renderState.hoverBadgeKind;
-
-        this.hoverFoldTopicId = nextHoverFold;
-        this.hoverTopicId = nextHoverNode;
-        this.hoverFocusBanner = overFocus;
-        this.hoverMinimap = overMinimap;
-        this.renderState.hoverQuickBarAct = nextBarAct;
-        this.renderState.hoverQuickAdd = nextQaHover;
-        this.renderState.hoverBadgeTopicId = nextBadgeId;
-        this.renderState.hoverBadgeKind = nextBadgeKind;
-
-        if (this.linkMode) {
-            this.renderState.cursorWorldX = wx;
-            this.renderState.cursorWorldY = wy;
-            changed = true;
-        }
-
-        if (changed) {
-            this.RequestRedraw();
-        }
-    }
-
-    public override void OnPointerUp(RoutedEventArgs e) {
-        base.OnPointerUp(e);
-        if (e == null) { return; }
-
-        App app = this.FindApp();
-        if (this.dragMode == 0) { return; }
-
-        int activeMode = this.dragMode;
-        string draggedId = this.renderState.dragTopicId;
-        string dropId = this.renderState.dropTargetId;
-        int dropKind = this.renderState.dropMode;
-
-        if (activeMode == 1 && app != null && app.GetCapturedPointer() == this) {
-            double z = this.renderState.zoom > 0.05 ? this.renderState.zoom : 1.0;
-            this.renderState.panX = this.panStartX + (double)(e.x - this.dragStartX) / z;
-            this.renderState.panY = this.panStartY + (double)(e.y - this.dragStartY) / z;
-            this.ViewportChanged.Raise(this);
-        } else if (activeMode == 2) {
-            this.JumpToMinimapPoint(e.x, e.y);
-        }
-
-        this.ClearDragState();
-        if (app != null && app.GetCapturedPointer() == this) {
-            app.ReleasePointerCapture();
-        }
-
-        if (activeMode == 4) {
-            double mx0 = this.renderState.marqueeX0;
-            double my0 = this.renderState.marqueeY0;
-            double mx1 = MindCanvasRenderer.ScreenToWorldX(e.x, this.bx, this.renderState.panX, this.renderState.zoom);
-            double my1 = MindCanvasRenderer.ScreenToWorldY(e.y, this.by, this.renderState.panY, this.renderState.zoom);
-            this.renderState.marqueeActive = false;
-            this.FinishMarqueeSelection(mx0, my0, mx1, my1);
-            e.Handle();
-            return;
-        }
-
-        if (activeMode == 5 && draggedId.Length > 0) {
-            double wx = MindCanvasRenderer.ScreenToWorldX(e.x, this.bx, this.renderState.panX, this.renderState.zoom);
-            double wy = MindCanvasRenderer.ScreenToWorldY(e.y, this.by, this.renderState.panY, this.renderState.zoom);
-            double newX = wx - this.detachedDragOffsetX;
-            double newY = wy - this.detachedDragOffsetY;
-            if (MindEditorOps.MoveDetachedTopic(this.Workbook(), this.history, draggedId, newX, newY)) {
-                this.AfterDocumentMutation(draggedId, false, MindI18n.T("topic.floating_default"));
-            } else {
-                this.RequestRedraw();
-            }
-            e.Handle();
-            return;
-        }
-
-        if (activeMode == 3 && draggedId.Length > 0) {
-            if (dropId.Length > 0 && dropKind > 0) {
-                this.ExecuteDrop(draggedId, dropId, dropKind);
-            } else {
-                this.RequestRedraw();
-            }
-            e.Handle();
-            return;
-        }
-
-        if (activeMode == 1 || activeMode == 2) {
-            this.RequestRedraw();
-            e.Handle();
-        }
-    }
-
-    public override void OnPointerCancel(RoutedEventArgs e) {
-        this.ClearDragState();
-        App app = this.FindApp();
-        if (app != null && app.GetCapturedPointer() == this) {
-            app.ReleasePointerCapture();
-        }
-        this.RequestRedraw();
-        base.OnPointerCancel(e);
-    }
-
-    public override void OnPointerLeave(RoutedEventArgs e) {
-        base.OnPointerLeave(e);
-        if (this.hoverTopicId.Length > 0 || this.hoverFoldTopicId.Length > 0
-            || this.renderState.hoverQuickBarAct > 0 || this.renderState.hoverQuickAdd
-            || this.renderState.hoverBadgeKind > 0 || this.hoverFocusBanner || this.hoverMinimap) {
-            this.hoverTopicId = "";
-            this.hoverFoldTopicId = "";
-            this.hoverFocusBanner = false;
-            this.hoverMinimap = false;
-            this.renderState.hoverQuickBarAct = 0;
-            this.renderState.hoverQuickAdd = false;
-            this.renderState.hoverBadgeTopicId = "";
-            this.renderState.hoverBadgeKind = 0;
-            this.RequestRedraw();
-        }
-    }
-
-    public override void OnWheel(RoutedEventArgs e) {
-        if (e == null || e.delta == 0) { return; }
-        double steps = (double)e.delta / 120.0;
-        if (steps > 3.0) { steps = 3.0; }
-        if (steps < -3.0) { steps = -3.0; }
-        if (steps == 0.0) { return; }
-
-        double z = this.renderState.zoom > 0.05 ? this.renderState.zoom : 1.0;
-        double dpi = this.DpiScaleFactor();
-        if (Modifiers.HasShift(e.modifiers) && !Modifiers.HasCtrl(e.modifiers)) {
-            this.renderState.panX = this.renderState.panX + (steps * 72.0 * dpi) / z;
-            if (this.IsEditing()) { this.ArrangeInlineEdit(); }
-            this.ViewportChanged.Raise(this);
-            this.RequestRedraw();
-            e.Handle();
-            return;
-        }
-        if (Modifiers.HasAlt(e.modifiers) && !Modifiers.HasCtrl(e.modifiers)) {
-            this.renderState.panY = this.renderState.panY + (steps * 72.0 * dpi) / z;
-            if (this.IsEditing()) { this.ArrangeInlineEdit(); }
-            this.ViewportChanged.Raise(this);
-            this.RequestRedraw();
-            e.Handle();
-            return;
-        }
-
-        double factor = steps >= 0.0 ? (1.0 + steps * 0.12) : (1.0 / (1.0 - steps * 0.12));
-        this.ZoomAtScreenPoint(e.x, e.y, factor);
-        e.Handle();
-    }
-
-    // 隧道拦截：原位编辑时在 Input 消费前处理 Esc 取消 / Tab 续建子主题 / Ctrl+Enter 续建同级
-    public override void OnPreviewRoutedEvent(RoutedEventArgs e) {
-        base.OnPreviewRoutedEvent(e);
-        if (e == null || e.handled || !this.IsEditing()) { return; }
-        if (e.eventName == "KeyDown") {
-            bool ctrl = Modifiers.HasCtrl(e.modifiers);
-            bool alt = Modifiers.HasAlt(e.modifiers);
-            bool shift = Modifiers.HasShift(e.modifiers);
-            if (e.keyCode == 27) {
-                this.CancelInlineEdit();
-                e.Handle();
-                return;
-            }
-            if (e.keyCode == 9 && !ctrl && !alt) {
-                this.CommitInlineEdit();
-                this.AddChildToSelected();
-                e.Handle();
-                return;
-            }
-            if (e.keyCode == 13 && ctrl && !alt) {
-                this.CommitInlineEdit();
-                this.AddSiblingToSelected();
-                e.Handle();
-                return;
-            }
-            if (e.keyCode == 13 && shift && !ctrl && !alt) {
-                this.CommitInlineEdit();
-                this.InsertParentForSelected();
-                e.Handle();
-                return;
-            }
-        }
-    }
-
-    // 选中即打字（Type-to-Edit）：直接输入中英文/数字立即进入原位编辑
-    public override void OnTextInput(RoutedEventArgs e) {
-        base.OnTextInput(e);
-        if (e == null || e.handled || this.IsEditing() || this.IsDisabled()) { return; }
-        if (Modifiers.HasCtrl(e.modifiers) || Modifiers.HasAlt(e.modifiers)) { return; }
-        if (e.keyCode <= 32 || e.keyCode == 127) { return; }
-        string ch = Zan.Gui.Text.CharStr(e.keyCode);
-        if (ch == null || ch.Length == 0) { return; }
-        string selId = this.EnsureSelectionOrRoot();
-        if (selId.Length == 0) { return; }
-        this.BeginInlineEditWithText(selId, ch);
-        e.Handle();
-    }
-
-    public override void OnKeyDown(RoutedEventArgs e) {
-        if (e == null || e.handled) { return; }
-
-        if (this.IsEditing()) {
-            if (e.keyCode == 27) {
-                this.CancelInlineEdit();
-                e.Handle();
-            } else if (e.keyCode == 13 || e.keyCode == 9) {
-                this.CommitInlineEdit();
-                e.Handle();
-            }
-            return;
-        }
-
-        bool ctrl = Modifiers.HasCtrl(e.modifiers);
-        bool shift = Modifiers.HasShift(e.modifiers);
-        bool alt = Modifiers.HasAlt(e.modifiers);
-
-        if (e.keyCode == 27) {
-            if (this.linkMode) {
-                this.CancelLinkMode();
-                e.Handle();
-                return;
-            }
-            if (this.focusedTopicId.Length > 0) {
-                this.ExitFocusBranch();
-                e.Handle();
-                return;
-            }
-            if (this.IsSpotlightActive()) {
-                this.ClearSpotlightFilter();
-                e.Handle();
-                return;
-            }
-            if (this.renderState.selectedAnnotationKind != 0) {
-                this.ClearAnnotationSelection();
-                this.RequestRedraw();
-                e.Handle();
-                return;
-            }
-            if (this.renderState.additionalSelection.Count > 0) {
-                this.renderState.additionalSelection.Clear();
-                this.SelectionChanged.Raise(this);
-                this.RequestRedraw();
-                e.Handle();
-                return;
-            }
-            return;
-        }
-
-        if (e.keyCode == 117) { // F6: 分支专注开关
-            this.ToggleFocusBranch();
-            e.Handle();
-            return;
-        }
-
-        // Alt+↑ / Alt+↓: 同级分支快速上下排序
-        if (alt && !ctrl) {
-            if (e.keyCode == 38) {
-                this.ReorderSelectedSibling(-1);
-                e.Handle();
-                return;
-            }
-            if (e.keyCode == 40) {
-                this.ReorderSelectedSibling(1);
-                e.Handle();
-                return;
-            }
-        }
-
-        if (ctrl) {
-            if (alt) {
-                if (e.keyCode == 69) { // Ctrl+Alt+E: 展开全部
-                    this.ExpandAllTopics();
-                    e.Handle();
-                    return;
-                }
-                if (e.keyCode == 67) { // Ctrl+Alt+C: 折叠全部
-                    this.CollapseAllTopics();
-                    e.Handle();
-                    return;
-                }
-            }
-            if (e.keyCode == 32 && shift) {
-                this.CycleSelectedTaskStatus();
-                e.Handle();
-                return;
-            }
-            if (e.keyCode == 67 && shift) {
-                this.CopySelectedStyle();
-                e.Handle();
-                return;
-            }
-            if (e.keyCode == 86 && shift) {
-                this.PasteStyleToSelected();
-                e.Handle();
-                return;
-            }
-            if (e.keyCode == 65 && !shift) { // Ctrl+A: 全选画布主题
-                this.SelectAllTopics();
-                e.Handle();
-                return;
-            }
-            if (e.keyCode == 66 && !shift) { // Ctrl+B: 加粗
-                this.ToggleSelectedBold();
-                e.Handle();
-                return;
-            }
-            if (e.keyCode == 73 && !shift) { // Ctrl+I: 斜体
-                this.ToggleSelectedItalic();
-                e.Handle();
-                return;
-            }
-            if (!shift && e.keyCode >= 49 && e.keyCode <= 53) { // Ctrl+1..5: 优先级 P1~P5
-                this.ToggleSelectedPriority(e.keyCode - 48);
-                e.Handle();
-                return;
-            }
-            if (e.keyCode == 90) {
-                if (shift) { this.Redo(); } else { this.Undo(); }
-                e.Handle();
-                return;
-            }
-            if (e.keyCode == 89) {
-                this.Redo();
-                e.Handle();
-                return;
-            }
-            if (e.keyCode == 67) {
-                this.CopySelected();
-                e.Handle();
-                return;
-            }
-            if (e.keyCode == 88) {
-                this.CutSelected();
-                e.Handle();
-                return;
-            }
-            if (e.keyCode == 86) {
-                this.PasteIntoSelected();
-                e.Handle();
-                return;
-            }
-            if (e.keyCode == 68) {
-                this.DuplicateSelected();
-                e.Handle();
-                return;
-            }
-            if (e.keyCode == 187 || e.keyCode == 61 || e.keyCode == 107) {
-                this.ZoomBy(1.15);
-                e.Handle();
-                return;
-            }
-            if (e.keyCode == 189 || e.keyCode == 45 || e.keyCode == 109) {
-                this.ZoomBy(1.0 / 1.15);
-                e.Handle();
-                return;
-            }
-            if (e.keyCode == 48 || e.keyCode == 96) {
-                this.ResetZoom();
-                e.Handle();
-                return;
-            }
-            return;
-        }
-
-        if (e.keyCode == 36) { // Home: 定位回中心主题
-            this.SelectRootAndCenter();
-            e.Handle();
-            return;
-        }
-        if (e.keyCode == 9) {
-            this.AddChildToSelected();
-            e.Handle();
-            return;
-        }
-        if (e.keyCode == 13) {
-            if (shift) {
-                this.InsertParentForSelected();
-            } else {
-                this.AddSiblingToSelected();
-            }
-            e.Handle();
-            return;
-        }
-        if (e.keyCode == 46 || e.keyCode == 8) {
-            this.DeleteSelected();
-            e.Handle();
-            return;
-        }
-        if (e.keyCode == 113) {
-            string selId = this.EnsureSelectionOrRoot();
-            if (selId.Length > 0) {
-                this.BeginInlineEdit(selId);
-            }
-            e.Handle();
-            return;
-        }
-        if (e.keyCode == 32) {
-            if (shift) {
-                this.CycleSelectedTaskStatus();
-            } else {
-                this.ToggleFoldSelected();
-            }
-            e.Handle();
-            return;
-        }
-
-        if (e.keyCode == 37 || e.keyCode == 38 || e.keyCode == 39 || e.keyCode == 40) {
-            int dx = 0;
-            int dy = 0;
-            if (e.keyCode == 37) { dx = -1; }
-            else if (e.keyCode == 39) { dx = 1; }
-            else if (e.keyCode == 38) { dy = -1; }
-            else if (e.keyCode == 40) { dy = 1; }
-
-            string curId = this.EnsureSelectionOrRoot();
-            if (curId.Length > 0 && this.layout != null) {
-                string nextId = this.layout.FindSpatialNeighbor(curId, dx, dy);
-                if (nextId != null && nextId.Length > 0) {
-                    this.SelectTopic(nextId, false);
-                    this.EnsureNodeInViewport(nextId);
-                }
-            }
-            e.Handle();
-            return;
-        }
     }
 
     // ==================== Private Helpers ====================
@@ -2359,6 +707,7 @@ public partial class MindCanvas : Control {
 
     private void ApplyFitToView() {
         double dpi = this.DpiScaleFactor();
+        if (dpi != dpi || dpi <= 0.05) { dpi = 1.0; }
         double viewW = this.bw > 0 ? (double)this.bw : (960.0 * dpi);
         double viewH = this.bh > 0 ? (double)this.bh : (640.0 * dpi);
 
@@ -2373,6 +722,12 @@ public partial class MindCanvas : Control {
         double minY = this.layout.minY;
         double maxX = this.layout.maxX;
         double maxY = this.layout.maxY;
+        if (minX != minX || minY != minY || maxX != maxX || maxY != maxY) {
+            this.renderState.zoom = dpi;
+            this.renderState.panX = (viewW * 0.5) / dpi;
+            this.renderState.panY = (viewH * 0.5) / dpi;
+            return;
+        }
         double cw = maxX - minX;
         double ch = maxY - minY;
         if (cw < 40.0) { cw = 40.0; }
@@ -2390,8 +745,8 @@ public partial class MindCanvas : Control {
         double z = zx < zy ? zx : zy;
         double maxZ = 1.15 * dpi;
         double minZ = 0.2 * dpi;
+        if (z != z || z < minZ) { z = minZ; }
         if (z > maxZ) { z = maxZ; }
-        if (z < minZ) { z = minZ; }
 
         this.renderState.zoom = z;
         double worldCx = (minX + maxX) * 0.5;
@@ -2404,11 +759,14 @@ public partial class MindCanvas : Control {
     }
 
     private void ZoomAtScreenPoint(int sx, int sy, double factor) {
+        if (factor != factor || factor <= 0.0) { return; }
         double dpi = this.DpiScaleFactor();
+        if (dpi != dpi || dpi <= 0.05) { dpi = 1.0; }
         double oldZ = this.renderState.zoom > 0.05 ? this.renderState.zoom : dpi;
         double newZ = oldZ * factor;
         double minZ = 0.2 * dpi;
         double maxZ = 3.5 * dpi;
+        if (newZ != newZ) { return; }
         if (newZ < minZ) { newZ = minZ; }
         if (newZ > maxZ) { newZ = maxZ; }
         if (newZ == oldZ) { return; }
@@ -2531,6 +889,7 @@ public partial class MindCanvas : Control {
         this.renderState.dragTopicId = "";
         this.renderState.dropTargetId = "";
         this.renderState.dropMode = 0;
+        this.renderState.marqueeActive = false;
     }
 
     private bool HitMinimap(int sx, int sy) {
@@ -2545,6 +904,10 @@ public partial class MindCanvas : Control {
 
     private void JumpToMinimapPoint(int sx, int sy) {
         if (this.layout == null || this.renderState.minimapW <= 20 || this.renderState.minimapH <= 20) {
+            return;
+        }
+        if (this.layout.minX != this.layout.minX || this.layout.minY != this.layout.minY
+            || this.layout.maxX != this.layout.maxX || this.layout.maxY != this.layout.maxY) {
             return;
         }
         double bwWorld = this.layout.maxX - this.layout.minX;
@@ -2615,7 +978,8 @@ public partial class MindCanvas : Control {
 
         MindSheet sheet = this.ActiveSheet();
         if (sheet == null) { return; }
-        MindTopic? dragTopic = sheet.FindTopic(dragId);
+        MindTopic? dragTopic = this.layout.FindTopic(dragId);
+        if (dragTopic == null) { dragTopic = sheet.FindTopic(dragId); }
         if (dragTopic == null || dragTopic.ContainsDescendant(target.topicId)) {
             return;
         }
@@ -2656,29 +1020,29 @@ public partial class MindCanvas : Control {
         }
 
         if (moved) {
-            this.AfterDocumentMutation(dragId, false, "已移动主题节点");
+            this.AfterDocumentMutation(dragId, false, MindI18n.T("status.topic_moved"));
         } else {
             this.RequestRedraw();
         }
     }
 
     private static bool ExpandAncestorsOf(MindTopic cur, string targetId) {
-        if (cur == null || targetId == null || targetId.Length == 0) { return false; }
-        if (cur.id == targetId) { return false; }
+        return MindCanvas.ExpandAncestorsInternal(cur, targetId, 0) == 2;
+    }
+
+    private static int ExpandAncestorsInternal(MindTopic cur, string targetId, int depth) {
+        if (cur == null || targetId == null || targetId.Length == 0 || depth > 256) { return 0; }
+        if (cur.id == targetId) { return 1; }
         for (int i = 0; i < cur.children.Count; i = i + 1) {
-            MindTopic ch = cur.children[i];
-            if (ch.id == targetId || ch.ContainsDescendant(targetId)) {
-                bool changed = false;
+            int res = MindCanvas.ExpandAncestorsInternal(cur.children[i], targetId, depth + 1);
+            if (res != 0) {
                 if (cur.folded) {
                     cur.folded = false;
-                    changed = true;
+                    return 2;
                 }
-                if (MindCanvas.ExpandAncestorsOf(ch, targetId)) {
-                    changed = true;
-                }
-                return changed;
+                return res;
             }
         }
-        return false;
+        return 0;
     }
 }

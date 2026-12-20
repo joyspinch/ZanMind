@@ -66,24 +66,29 @@ internal class MindOutlineRelay {
 
 // 商业级可复用思维导图大纲导航面板（虚拟化滚动 + 搜索路径过滤 + 折叠联动）
 public class MindOutlineView : Control {
-    private weak MindCanvas canvas;
+    private const int MaxDepth = 256;
+    private weak MindCanvas? canvas;
     private Input filterInput;
     private string filterQuery;
     private List<OutlineRow> rows;
+    private Dict<string, int> rowIndexMap;
     private int scrollY;
     private int hoverRowIndex;
     private bool hoverOnChevron;
     private bool syncingFilter;
     private int totalTopicCount;
-    private Dict<string, MindTaskRollup> taskRollups;
+    private Dict<string, MindTaskRollup>? taskRollups;
     private Action docChangedHandler;
     private Action selChangedHandler;
 
     public MindOutlineView() {
         this.InitControl("mindoutline");
         this.wiresOwnEvents = true;
+        this.canvas = null;
+        this.taskRollups = null;
         this.filterQuery = "";
         this.rows = new List<OutlineRow>();
+        this.rowIndexMap = new Dict<string, int>();
         this.scrollY = 0;
         this.hoverRowIndex = -1;
         this.hoverOnChevron = false;
@@ -132,7 +137,7 @@ public class MindOutlineView : Control {
     }
 
     public void BindCanvas(MindCanvas target) {
-        MindCanvas oldCv = this.canvas;
+        MindCanvas? oldCv = this.canvas;
         if (oldCv != null) {
             if (this.docChangedHandler != null) {
                 oldCv.DocumentChanged.Remove(this.docChangedHandler);
@@ -190,10 +195,11 @@ public class MindOutlineView : Control {
     }
 
     public void Refresh() {
-        this.rows = new List<OutlineRow>();
+        this.rows.Clear();
+        this.rowIndexMap.Clear();
         this.totalTopicCount = 0;
 
-        MindCanvas cv = this.canvas;
+        MindCanvas? cv = this.canvas;
         if (cv == null) {
             this.hoverRowIndex = -1;
             this.Invalidate();
@@ -230,6 +236,13 @@ public class MindOutlineView : Control {
             }
         }
 
+        for (int i = 0; i < this.rows.Count; i = i + 1) {
+            string tid = this.rows[i].topicId;
+            if (tid.Length > 0 && !this.rowIndexMap.ContainsKey(tid)) {
+                this.rowIndexMap[tid] = i;
+            }
+        }
+
         if (this.hoverRowIndex >= this.rows.Count) {
             this.hoverRowIndex = -1;
             this.hoverOnChevron = false;
@@ -244,7 +257,7 @@ public class MindOutlineView : Control {
         return text != null && text.ToLower().IndexOf(qLower, 0) >= 0;
     }
 
-    private bool SubtreeMatchesQuery(MindTopic topic, string qLower) {
+    private static bool TopicMatchesQuery(MindTopic topic, string qLower) {
         if (topic == null) { return false; }
         if (qLower == null || qLower.Length == 0) { return true; }
         if (MindOutlineView.SearchTextMatches(topic.title, qLower)
@@ -255,21 +268,16 @@ public class MindOutlineView : Control {
                 if (MindOutlineView.SearchTextMatches(topic.labels[i], qLower)) { return true; }
             }
         }
-        if (topic.children != null) {
-            for (int i = 0; i < topic.children.Count; i = i + 1) {
-                if (this.SubtreeMatchesQuery(topic.children[i], qLower)) { return true; }
-            }
-        }
         return false;
     }
 
-    private void CollectTopic(
+    private bool CollectTopic(
         MindTopic topic, int depth, bool isDetached,
         int inheritedColorArgb, int fallbackLineArgb,
         MindTheme theme, string qLower) {
-        if (topic == null) { return; }
+        if (topic == null || depth > MindOutlineView.MaxDepth) { return false; }
         bool filtering = qLower != null && qLower.Length > 0;
-        if (filtering && !this.SubtreeMatchesQuery(topic, qLower)) { return; }
+        bool selfMatch = !filtering || MindOutlineView.TopicMatchesQuery(topic, qLower);
 
         int nodeColor = inheritedColorArgb;
         if (topic.style != null && topic.style.lineColor != null && topic.style.lineColor.Length > 0) {
@@ -290,24 +298,36 @@ public class MindOutlineView : Control {
         row.hasHref = topic.href != null && topic.href.Length > 0;
         row.labelCount = topic.labels != null ? topic.labels.Count : 0;
         row.taskPercent = MindAnalytics.TopicTaskPercent(topic);
-        MindTaskRollup tr;
-        if (this.taskRollups != null && this.taskRollups.TryGetValue(row.topicId, out tr) && tr != null && tr.totalCount > 0) {
-            row.rollupBadge = tr.BadgeText();
+        Dict<string, MindTaskRollup>? rollups = this.taskRollups;
+        if (rollups != null) {
+            MindTaskRollup tr;
+            if (rollups.TryGetValue(row.topicId, out tr) && tr != null && tr.totalCount > 0) {
+                row.rollupBadge = tr.BadgeText();
+            }
         }
+        int rowIdx = this.rows.Count;
         this.rows.Add(row);
 
-        if (childCount == 0) { return; }
-        if (!filtering && topic.folded) { return; }
-
-        for (int i = 0; i < childCount; i = i + 1) {
-            MindTopic child = topic.children[i];
-            if (child == null) { continue; }
-            int childColor = nodeColor;
-            if (depth == 0 && !isDetached && theme != null) {
-                childColor = MindTheme.ParseHexArgb(theme.BranchColorAt(i), fallbackLineArgb);
+        bool childMatched = false;
+        if (childCount > 0 && (filtering || !topic.folded) && depth < MindOutlineView.MaxDepth) {
+            for (int i = 0; i < childCount; i = i + 1) {
+                MindTopic child = topic.children[i];
+                if (child == null) { continue; }
+                int childColor = nodeColor;
+                if (depth == 0 && !isDetached && theme != null) {
+                    childColor = MindTheme.ParseHexArgb(theme.BranchColorAt(i), fallbackLineArgb);
+                }
+                if (this.CollectTopic(child, depth + 1, isDetached, childColor, fallbackLineArgb, theme, qLower)) {
+                    childMatched = true;
+                }
             }
-            this.CollectTopic(child, depth + 1, isDetached, childColor, fallbackLineArgb, theme, qLower);
         }
+
+        if (filtering && !selfMatch && !childMatched) {
+            this.rows.RemoveAt(rowIdx);
+            return false;
+        }
+        return true;
     }
 
     private int HeaderHeight(App app) {
@@ -345,27 +365,28 @@ public class MindOutlineView : Control {
     }
 
     private void EnsureSelectedVisible() {
-        MindCanvas cv = this.canvas;
+        MindCanvas? cv = this.canvas;
         if (cv == null || this.rows.Count == 0) { return; }
         string selId = cv.SelectedTopicId();
         if (selId == null || selId.Length == 0) { return; }
+        int idx = -1;
+        if (this.rowIndexMap != null) {
+            int foundIdx;
+            if (this.rowIndexMap.TryGetValue(selId, out foundIdx)) { idx = foundIdx; }
+        }
+        if (idx < 0 || idx >= this.rows.Count) { return; }
         App app = this.ResolveApp(null);
         int viewH = this.ListViewportHeight(app);
         if (viewH <= 0) { return; }
         int rowH = this.RowHeightPx(app);
-        for (int i = 0; i < this.rows.Count; i = i + 1) {
-            if (this.rows[i].topicId == selId) {
-                int rTop = i * rowH;
-                int rBot = rTop + rowH;
-                if (rTop < this.scrollY) {
-                    this.scrollY = rTop;
-                } else if (rBot > this.scrollY + viewH) {
-                    this.scrollY = rBot - viewH;
-                }
-                this.ClampScroll();
-                return;
-            }
+        int rTop = idx * rowH;
+        int rBot = rTop + rowH;
+        if (rTop < this.scrollY) {
+            this.scrollY = rTop;
+        } else if (rBot > this.scrollY + viewH) {
+            this.scrollY = rBot - viewH;
         }
+        this.ClampScroll();
     }
 
     public override void OnMeasure(App app) {
@@ -459,7 +480,7 @@ public class MindOutlineView : Control {
         if (idx < 0 || idx >= this.rows.Count) { return; }
 
         OutlineRow row = this.rows[idx];
-        MindCanvas cv = this.canvas;
+        MindCanvas? cv = this.canvas;
         if (cv == null || row.topicId.Length == 0) { return; }
 
         if (onChev && row.hasChildren) {
@@ -473,12 +494,15 @@ public class MindOutlineView : Control {
 
     public override void OnKeyDown(RoutedEventArgs e) {
         if (e == null || e.handled || this.IsDisabled()) { return; }
-        MindCanvas cv = this.canvas;
+        MindCanvas? cv = this.canvas;
         if (cv == null || cv.IsEditing() || this.rows.Count == 0) { return; }
         string selId = cv.SelectedTopicId();
         int selIdx = -1;
-        for (int i = 0; i < this.rows.Count; i = i + 1) {
-            if (this.rows[i].topicId == selId) { selIdx = i; break; }
+        if (this.rowIndexMap != null && selId != null && selId.Length > 0) {
+            int foundIdx;
+            if (this.rowIndexMap.TryGetValue(selId, out foundIdx) && foundIdx >= 0 && foundIdx < this.rows.Count) {
+                selIdx = foundIdx;
+            }
         }
         if (e.keyCode == 38) { // Up
             int next = selIdx > 0 ? (selIdx - 1) : 0;
@@ -553,7 +577,7 @@ public class MindOutlineView : Control {
         int idx = this.RowHitAt(app, e.x, e.y, out onChev);
         if (idx < 0 || idx >= this.rows.Count || onChev) { return; }
         OutlineRow row = this.rows[idx];
-        MindCanvas cv = this.canvas;
+        MindCanvas? cv = this.canvas;
         if (cv != null && row.topicId.Length > 0) {
             cv.BeginInlineEdit(row.topicId);
             e.Handle();
@@ -589,7 +613,7 @@ public class MindOutlineView : Control {
         if (app == null || app.canvas == null || this.bw <= 0 || this.bh <= 0) { return; }
         Canvas c = app.canvas;
 
-        MindCanvas cv = this.canvas;
+        MindCanvas? cv = this.canvas;
         MindSheet sheet = cv != null ? cv.ActiveSheet() : null;
         MindTheme theme = sheet != null ? sheet.ResolveTheme() : null;
         bool isDark = theme != null ? theme.isDark : app.isDark;
@@ -799,12 +823,12 @@ public class MindOutlineView : Control {
             if (contentH > listH && listH > 16) {
                 int barW = Math.Max(3, app.Scale(4));
                 int barX = this.bx + this.bw - barW - app.Scale(3);
-                int thumbH = listH * listH / contentH;
+                int thumbH = (int)((long)listH * (long)listH / (long)contentH);
                 if (thumbH < app.Scale(24)) { thumbH = app.Scale(24); }
                 if (thumbH > listH) { thumbH = listH; }
                 int maxScroll = contentH - listH;
                 int travel = listH - thumbH;
-                int thumbY = listY + (maxScroll > 0 ? (this.scrollY * travel / maxScroll) : 0);
+                int thumbY = listY + (maxScroll > 0 ? (int)((long)this.scrollY * (long)travel / (long)maxScroll) : 0);
                 c.FillRoundRect(barX, thumbY, barW, thumbH, barW / 2,
                     MindCanvasRenderer.WithAlpha(textSecondary, 90));
             }

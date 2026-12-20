@@ -62,33 +62,36 @@ public class MindPngExporter {
         double minY = hasNodes ? activeLayout.minY : 0.0;
         double contentW = hasNodes ? (activeLayout.maxX - activeLayout.minX) : 200.0;
         double contentH = hasNodes ? (activeLayout.maxY - activeLayout.minY) : 120.0;
-        if (contentW < 1.0) { contentW = 1.0; }
-        if (contentH < 1.0) { contentH = 1.0; }
+        if (minX != minX) { minX = 0.0; }
+        if (minY != minY) { minY = 0.0; }
+        if (contentW != contentW || contentW < 1.0) { contentW = 1.0; }
+        if (contentH != contentH || contentH < 1.0) { contentH = 1.0; }
 
         double pad = 48.0;
         double worldW = contentW + pad * 2.0;
         double worldH = contentH + pad * 2.0;
 
-        double useScale = scale > 0.0 ? scale : 1.0;
+        double useScale = (scale == scale && scale > 0.0) ? scale : 1.0;
         if (useScale < 0.1) { useScale = 0.1; }
+        if (useScale > 8.0) { useScale = 8.0; }
 
-        int imgW = (int)(worldW * useScale + 0.5);
-        int imgH = (int)(worldH * useScale + 0.5);
-
-        // 安全上限 4096x4096：若超限则等比缩小缩放倍率
-        if (imgW > 4096 || imgH > 4096) {
+        // 先在 double 域做 4096x4096 安全上限缩放，避免 (int) 强转发生 32 位整型溢出
+        double scaledW = worldW * useScale;
+        double scaledH = worldH * useScale;
+        if (scaledW > 4096.0 || scaledH > 4096.0) {
             double sx = 4096.0 / worldW;
             double sy = 4096.0 / worldH;
             double fitScale = sx < sy ? sx : sy;
             if (fitScale < useScale) {
                 useScale = fitScale;
                 if (useScale < 0.05) { useScale = 0.05; }
-                imgW = (int)(worldW * useScale + 0.5);
-                imgH = (int)(worldH * useScale + 0.5);
+                scaledW = worldW * useScale;
+                scaledH = worldH * useScale;
             }
-            if (imgW > 4096) { imgW = 4096; }
-            if (imgH > 4096) { imgH = 4096; }
         }
+
+        int imgW = scaledW > 4096.0 ? 4096 : (int)(scaledW + 0.5);
+        int imgH = scaledH > 4096.0 ? 4096 : (int)(scaledH + 0.5);
 
         if (imgW < 200) { imgW = 200; }
         if (imgH < 150) { imgH = 150; }
@@ -102,16 +105,26 @@ public class MindPngExporter {
             return false;
         }
 
+        string gid = Guid.New();
+        if (gid == "") { return false; }
+        string tmpPath = "";
+        try {
+            string? fullDir = Path.GetDirectoryName(Path.GetFullPath(path));
+            if (fullDir == null || fullDir.Length == 0) { return false; }
+            tmpPath = Path.Combine(fullDir, ".zanmind-" + gid + ".zpx1.tmp");
+        } catch (Exception) {
+            return false;
+        }
+
         Canvas off = new Canvas(imgW, imgH);
         if (off.Width() <= 0 || off.Height() <= 0) {
             off.Destroy();
             return false;
         }
 
-        string tmpPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)), ".zanmind-" + Guid.New() + ".zpx1.tmp");
         try {
-            MindTheme theme = sheet.ResolveTheme();
-            int bgArgb = MindTheme.ParseHexArgb(theme.canvasBg, 0xFFF8FAFC);
+            MindTheme? theme = sheet.ResolveTheme();
+            int bgArgb = MindTheme.ParseHexArgb(theme != null ? theme.canvasBg : "#F8FAFC", 0xFFF8FAFC);
             off.Clear(bgArgb);
 
             double extraWorldX = (((double)imgW / useScale) - worldW) * 0.5;

@@ -11,11 +11,43 @@ public class MindFile {
     public const string SavePermissions = "无法写入或保留文件权限，请另存为";
     public const string SaveMetadata = "无法保留硬链接或文件附加信息，请另存为新文件";
 
+    private static bool IsWindowsReservedName(string stem) {
+        if (stem == null || stem.Length == 0) { return false; }
+        int dot = stem.IndexOf(".", 0);
+        string head = (dot >= 0 ? stem.Substring(0, dot) : stem).Trim().ToUpper();
+        if (head == "CON" || head == "PRN" || head == "AUX" || head == "NUL") { return true; }
+        if (head.Length == 4 && (head.StartsWith("COM") || head.StartsWith("LPT"))) {
+            int digit = head[3] & 255;
+            return digit >= 49 && digit <= 57; // '1'..'9'
+        }
+        return false;
+    }
+
     // Keep the existing 48-byte budget for suggested names. Never split a UTF-8
     // sequence or leave a trailing dot/space that Windows would strip.
     public static string SuggestedStem(string raw) {
         if (raw == null) { return "思维导图"; }
-        string s = raw.Replace("\r", " ").Replace("\n", " ").Trim();
+        bool hasCtrl = false;
+        for (int i = 0; i < raw.Length; i = i + 1) {
+            int b = raw[i] & 255;
+            if (b < 32 || b == 127) { hasCtrl = true; break; }
+        }
+        string s = raw;
+        if (hasCtrl) {
+            StringBuilder sb = new StringBuilder();
+            int segStart = 0;
+            for (int i = 0; i < raw.Length; i = i + 1) {
+                int b = raw[i] & 255;
+                if (b < 32 || b == 127) {
+                    if (i > segStart) { sb.Append(raw.Substring(segStart, i - segStart)); }
+                    sb.Append(" ");
+                    segStart = i + 1;
+                }
+            }
+            if (segStart < raw.Length) { sb.Append(raw.Substring(segStart, raw.Length - segStart)); }
+            s = sb.ToString();
+        }
+        s = s.Trim();
         s = s.Replace("/", "_").Replace("\\", "_").Replace(":", "_");
         s = s.Replace("*", "_").Replace("?", "_").Replace("\"", "_");
         s = s.Replace("<", "_").Replace(">", "_").Replace("|", "_");
@@ -25,7 +57,16 @@ public class MindFile {
             s = s.Substring(0, end).Trim();
         }
         while (s.EndsWith(".")) { s = s.Substring(0, s.Length - 1).Trim(); }
-        return s == "" ? "思维导图" : s;
+        if (s == "") { return "思维导图"; }
+        if (MindFile.IsWindowsReservedName(s)) {
+            s = "_" + s;
+            if (s.Length > 48) {
+                int end = 48;
+                while (end > 0 && (s[end] & 192) == 128) { end = end - 1; }
+                s = s.Substring(0, end).Trim();
+            }
+        }
+        return s;
     }
 
     public static void WriteText(string path, string text) {
@@ -80,10 +121,11 @@ public class MindFile {
     }
 
     internal static void WriteBytesChecked(string path, byte[] bytes, Func<string, bool> unchanged, bool overwrite) {
+        if (path == null || path.Length == 0) { throw new IOException("Empty file path"); }
         if (bytes == null) { throw new ArgumentNullException("bytes"); }
         string destination = Path.GetFullPath(path);
         string dir = Path.GetDirectoryName(destination);
-        if (!Directory.Exists(dir)) {
+        if (dir != null && dir.Length > 0 && !Directory.Exists(dir)) {
             Directory.CreateDirectoryRecursive(dir);
         }
 
@@ -115,7 +157,7 @@ public class MindFile {
         MindFile.CheckDestination(destination);
         // Keep edited bytes unnamed while waiting for the version callback.
         bool existing = overwrite && File.Exists(destination);
-        AnonymousFileStage fresh;
+        AnonymousFileStage? fresh = null;
         try { fresh = AnonymousFileStage.TryWrite(destination, bytes, existing); }
         catch (FileMetadataException) { throw new IOException(MindFile.SaveMetadata); }
         catch (FilePermissionException) { throw new IOException(MindFile.SavePermissions); }
@@ -148,6 +190,8 @@ public class MindFile {
     // Select this path only if protected staging was unavailable
     // before writing. Never retry an ambiguous publication here.
     internal static void WriteNamedBytesChecked(string path, byte[] bytes, Func<string, bool> unchanged, bool overwrite) {
+        if (path == null || path.Length == 0) { throw new IOException("Empty file path"); }
+        if (bytes == null) { throw new ArgumentNullException("bytes"); }
         string destination = Path.GetFullPath(path);
         string dir = Path.GetDirectoryName(destination);
         MindFile.CheckDestination(destination);

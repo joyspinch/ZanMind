@@ -1,0 +1,797 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using Zan.Gui;
+using Zan.Gui.Backend;
+using Zan.Gui.Widget;
+using MindMap;
+using MindMap.Models;
+using MindMap.Layout;
+using MindMap.Commands;
+
+namespace Gui.MindMap;
+
+// 指针、滚轮、键盘与原位文本输入交互
+public partial class MindCanvas : Control {
+    // ==================== Pointer & Wheel & Keyboard Input ====================
+
+    public override void OnPointerDown(RoutedEventArgs e) {
+        base.OnPointerDown(e);
+        if (e == null || e.handled || e.originalSource != this) { return; }
+        if (this.IsDisabled() || !this.StyleVisible()) { return; }
+
+        App app = this.FindApp();
+        if (app == null) { return; }
+        this.Focus(app);
+
+        int btn = app.window != null ? app.window.EventButton() : e.button;
+
+        if (this.IsEditing()) {
+            this.CommitInlineEdit();
+        }
+
+        // Middle mouse button anywhere starts panning
+        if (btn == 2) {
+            this.BeginCanvasPan(app, e.x, e.y);
+            e.Handle();
+            return;
+        }
+
+        // Right mouse button opens the context menu (XMind 商业版右键入口)
+        if (btn == 1) {
+            double mwx = MindCanvasRenderer.ScreenToWorldX(e.x, this.bx, this.renderState.panX, this.renderState.zoom);
+            double mwy = MindCanvasRenderer.ScreenToWorldY(e.y, this.by, this.renderState.panY, this.renderState.zoom);
+            this.lastContextWorldX = mwx;
+            this.lastContextWorldY = mwy;
+            MindLayoutNode? hit = this.layout != null ? this.layout.HitTestNode(mwx, mwy) : null;
+            if (hit == null && this.layout != null) {
+                this.TrySelectAnnotationAt(mwx, mwy);
+            }
+            this.OpenContextMenu(app, e.x, e.y, hit);
+            e.Handle();
+            return;
+        }
+
+        if (btn != 0) {
+            return;
+        }
+
+        // 0. 顶部专注分支退出浮条点击命中
+        if (this.HitFocusBanner(e.x, e.y)) {
+            this.ExitFocusBranch();
+            e.Handle();
+            return;
+        }
+
+        // 0b. 选中节点上方悬浮快捷操作条命中
+        int barAct = this.HitQuickBarAction(e.x, e.y);
+        if (barAct > 0) {
+            this.ExecuteQuickBarAction(barAct);
+            e.Handle();
+            return;
+        }
+
+        // 0c. 节点外侧快捷加号 (+) 按钮命中：一键新建子主题并进入编辑
+        if (this.HitQuickAddButton(e.x, e.y)) {
+            string qaId = this.renderState.quickAddTopicId;
+            if (qaId != null && qaId.Length > 0) {
+                if (this.selectedTopicId != qaId) {
+                    this.SelectTopic(qaId, false);
+                }
+                this.AddChildToSelected();
+            }
+            e.Handle();
+            return;
+        }
+
+        // 1. Minimap click/drag
+        if (this.HitMinimap(e.x, e.y)) {
+            this.dragMode = 2;
+            this.JumpToMinimapPoint(e.x, e.y);
+            app.CapturePointer(this, true);
+            e.Handle();
+            return;
+        }
+
+        double wx = MindCanvasRenderer.ScreenToWorldX(e.x, this.bx, this.renderState.panX, this.renderState.zoom);
+        double wy = MindCanvasRenderer.ScreenToWorldY(e.y, this.by, this.renderState.panY, this.renderState.zoom);
+
+        // 2. Fold button hit
+        if (this.layout != null) {
+            MindLayoutNode? foldNode = this.layout.HitTestFoldButton(wx, wy);
+            if (foldNode != null) {
+                this.ToggleFoldTopic(foldNode.topicId);
+                e.Handle();
+                return;
+            }
+        }
+
+        // 3. Node hit
+        MindLayoutNode? hit = this.layout != null ? this.layout.HitTestNode(wx, wy) : null;
+        if (hit != null) {
+            if (this.linkMode) {
+                string srcId = this.linkSourceId;
+                this.CancelLinkMode();
+                if (srcId.Length > 0 && hit.topicId != null && hit.topicId.Length > 0 && hit.topicId != srcId) {
+                    string relId = MindEditorOps.AddRelationship(this.Workbook(), this.history, srcId, hit.topicId, MindI18n.T("topic.relationship_default"));
+                    if (relId.Length > 0) {
+                        this.AfterDocumentMutation(hit.topicId, false, MindI18n.T("status.relationship_added"));
+                    }
+                }
+                e.Handle();
+                return;
+            }
+
+            if (MindCanvas.IsSelectionModifier(e.modifiers)) {
+                this.lastClickTopicId = "";
+                this.ToggleSelectedTopic(hit.topicId);
+                e.Handle();
+                return;
+            }
+
+            long nowMs = Environment.TickCount64;
+            bool isDbl = e.isDoubleClick || (this.lastClickTopicId == hit.topicId && (nowMs - this.lastClickMs) <= 350);
+            this.lastClickTopicId = hit.topicId;
+            this.lastClickMs = nowMs;
+
+            if (isDbl) {
+                this.lastClickTopicId = "";
+                this.SelectTopic(hit.topicId, false);
+                this.BeginInlineEdit(hit.topicId);
+                e.Handle();
+                return;
+            }
+
+            this.SelectTopic(hit.topicId, false);
+
+            // 3b. 点击节点右侧备注(N)或超链接(↗)角标直达操作
+            if (this.TryHandleNodeBadgeClick(hit, wx, wy)) {
+                e.Handle();
+                return;
+            }
+
+            MindSheet sheet = this.ActiveSheet();
+            // 自由主题（Detached）支持直接自由拖拽定位
+            if (hit.isDetached) {
+                MindTopic? dt = sheet != null ? sheet.FindTopic(hit.topicId) : null;
+                if (dt != null) {
+                    this.dragMode = 5;
+                    this.pendingDragTopicId = hit.topicId;
+                    this.dragStartX = e.x;
+                    this.dragStartY = e.y;
+                    this.detachedDragOrigX = hit.x;
+                    this.detachedDragOrigY = hit.y;
+                    this.detachedDragOffsetX = wx - hit.x;
+                    this.detachedDragOffsetY = wy - hit.y;
+                    app.CapturePointer(this, true);
+                }
+                e.Handle();
+                return;
+            }
+
+            bool canDrag = sheet != null
+                && sheet.rootTopic != null
+                && hit.topicId != sheet.rootTopic.id
+                && !hit.isSummary
+                && !hit.isCallout
+                && !hit.isDetached;
+
+            if (canDrag) {
+                this.dragMode = 3;
+                this.pendingDragTopicId = hit.topicId;
+                this.dragStartX = e.x;
+                this.dragStartY = e.y;
+                this.renderState.dragTopicId = "";
+                this.renderState.dropTargetId = "";
+                this.renderState.dropMode = 0;
+                app.CapturePointer(this, true);
+            }
+            e.Handle();
+            return;
+        }
+
+        // 3c. 注释对象直接点选与双击编辑（联系线 / 外框 / 概要）
+        if (this.layout != null && this.TrySelectAnnotationAt(wx, wy)) {
+            long nowMs = Environment.TickCount64;
+            string annKey = "ann:" + (this.renderState.selectedAnnotationId ?? "");
+            bool isDbl = e.isDoubleClick || (this.lastClickTopicId == annKey && (nowMs - this.lastClickMs) <= 350);
+            this.lastClickTopicId = annKey;
+            this.lastClickMs = nowMs;
+            if (isDbl) {
+                this.lastClickTopicId = "";
+                this.AnnotationEditRequested.Raise(this);
+            }
+            this.RequestRedraw();
+            e.Handle();
+            return;
+        }
+
+        // 4. Empty canvas click: Shift+左键启动橡皮筋框选，双击新建自由主题，单击拖拽平移画布
+        if (this.linkMode) {
+            this.CancelLinkMode();
+        }
+        this.ClearAnnotationSelection();
+        this.lastClickTopicId = "";
+        if (Modifiers.HasShift(e.modifiers)) {
+            this.lastEmptyClickMs = 0;
+            this.dragMode = 4;
+            this.renderState.marqueeActive = true;
+            this.renderState.marqueeX0 = wx;
+            this.renderState.marqueeY0 = wy;
+            this.renderState.marqueeX1 = wx;
+            this.renderState.marqueeY1 = wy;
+            app.CapturePointer(this, true);
+            this.RequestRedraw();
+        } else {
+            long nowEmptyMs = Environment.TickCount64;
+            int edx = e.x - this.lastEmptyClickX;
+            int edy = e.y - this.lastEmptyClickY;
+            bool isEmptyDbl = e.isDoubleClick
+                || (this.lastEmptyClickMs > 0 && (nowEmptyMs - this.lastEmptyClickMs) <= 360 && (edx * edx + edy * edy) <= 144);
+            if (isEmptyDbl) {
+                this.lastEmptyClickMs = 0;
+                this.AddFloatingTopicAt(wx, wy);
+                e.Handle();
+                return;
+            }
+            this.lastEmptyClickMs = nowEmptyMs;
+            this.lastEmptyClickX = e.x;
+            this.lastEmptyClickY = e.y;
+            this.BeginCanvasPan(app, e.x, e.y);
+        }
+        e.Handle();
+    }
+
+    private static bool IsSelectionModifier(int modifiers) {
+#if MACOS
+        return (modifiers & 8) != 0;
+#else
+        return Modifiers.HasCtrl(modifiers);
+#endif
+    }
+
+    public override void OnClick(RoutedEventArgs e) {
+        base.OnClick(e);
+        if (e == null || e.handled || e.originalSource != this) { return; }
+        if (!e.isDoubleClick || this.IsEditing() || MindCanvas.IsSelectionModifier(e.modifiers)) { return; }
+
+        double wx = MindCanvasRenderer.ScreenToWorldX(e.x, this.bx, this.renderState.panX, this.renderState.zoom);
+        double wy = MindCanvasRenderer.ScreenToWorldY(e.y, this.by, this.renderState.panY, this.renderState.zoom);
+        MindLayoutNode? hit = this.layout != null ? this.layout.HitTestNode(wx, wy) : null;
+        if (hit != null) {
+            this.lastClickTopicId = "";
+            this.SelectTopic(hit.topicId, false);
+            this.BeginInlineEdit(hit.topicId);
+            e.Handle();
+        }
+    }
+
+    public override void OnPointerMove(RoutedEventArgs e) {
+        base.OnPointerMove(e);
+        if (e == null) { return; }
+        App app = this.FindApp();
+
+        if (this.dragMode != 0 && app != null && app.GetCapturedPointer() == this) {
+            if (this.dragMode == 1) {
+                int pdx = e.x - this.dragStartX;
+                int pdy = e.y - this.dragStartY;
+                if (pdx * pdx + pdy * pdy > 16) {
+                    this.lastEmptyClickMs = 0;
+                }
+                double z = this.renderState.zoom > 0.05 ? this.renderState.zoom : 1.0;
+                this.renderState.panX = this.panStartX + (double)pdx / z;
+                this.renderState.panY = this.panStartY + (double)pdy / z;
+                this.ViewportChanged.Raise(this);
+                this.RequestRedraw();
+                e.Handle();
+                return;
+            }
+            if (this.dragMode == 2) {
+                this.JumpToMinimapPoint(e.x, e.y);
+                e.Handle();
+                return;
+            }
+            if (this.dragMode == 3) {
+                int dx = e.x - this.dragStartX;
+                int dy = e.y - this.dragStartY;
+                if (this.renderState.dragTopicId.Length == 0) {
+                    if (dx * dx + dy * dy > 49) {
+                        this.renderState.dragTopicId = this.pendingDragTopicId;
+                    }
+                }
+                if (this.renderState.dragTopicId.Length > 0) {
+                    this.UpdateNodeDragHover(e.x, e.y);
+                    this.RequestRedraw();
+                }
+                e.Handle();
+                return;
+            }
+            if (this.dragMode == 4) {
+                this.renderState.marqueeX1 = MindCanvasRenderer.ScreenToWorldX(e.x, this.bx, this.renderState.panX, this.renderState.zoom);
+                this.renderState.marqueeY1 = MindCanvasRenderer.ScreenToWorldY(e.y, this.by, this.renderState.panY, this.renderState.zoom);
+                this.RequestRedraw();
+                e.Handle();
+                return;
+            }
+            if (this.dragMode == 5) {
+                int dx = e.x - this.dragStartX;
+                int dy = e.y - this.dragStartY;
+                if (this.renderState.dragTopicId.Length == 0 && (dx * dx + dy * dy > 25)) {
+                    this.renderState.dragTopicId = this.pendingDragTopicId;
+                }
+                if (this.renderState.dragTopicId.Length > 0) {
+                    this.renderState.dragWorldX = MindCanvasRenderer.ScreenToWorldX(e.x, this.bx, this.renderState.panX, this.renderState.zoom);
+                    this.renderState.dragWorldY = MindCanvasRenderer.ScreenToWorldY(e.y, this.by, this.renderState.panY, this.renderState.zoom);
+                    this.RequestRedraw();
+                }
+                e.Handle();
+                return;
+            }
+        }
+
+        // Hover & Link preview tracking
+        bool overMinimap = this.HitMinimap(e.x, e.y);
+        bool overFocus = this.HitFocusBanner(e.x, e.y);
+        int nextBarAct = (!overMinimap && !overFocus) ? this.HitQuickBarAction(e.x, e.y) : 0;
+        bool nextQaHover = (!overMinimap && !overFocus && nextBarAct == 0) && this.HitQuickAddButton(e.x, e.y);
+
+        double wx = MindCanvasRenderer.ScreenToWorldX(e.x, this.bx, this.renderState.panX, this.renderState.zoom);
+        double wy = MindCanvasRenderer.ScreenToWorldY(e.y, this.by, this.renderState.panY, this.renderState.zoom);
+
+        string nextHoverFold = "";
+        string nextHoverNode = "";
+        string nextBadgeId = "";
+        int nextBadgeKind = 0;
+
+        if (nextQaHover && this.renderState.quickAddTopicId != null && this.renderState.quickAddTopicId.Length > 0) {
+            // 鼠标滑到快捷 + 按钮上时保持所属节点悬停，防止按钮消失
+            nextHoverNode = this.renderState.quickAddTopicId;
+        } else if (!overMinimap && !overFocus && nextBarAct == 0 && this.layout != null) {
+            MindLayoutNode? fn = this.layout.HitTestFoldButton(wx, wy);
+            if (fn != null) {
+                nextHoverFold = fn.topicId;
+            } else {
+                MindLayoutNode? hn = this.layout.HitTestNode(wx, wy);
+                if (hn != null) {
+                    nextHoverNode = hn.topicId;
+                    int bk = this.HitTestNodeBadgeKind(hn, wx, wy);
+                    if (bk > 0) {
+                        nextBadgeId = hn.topicId;
+                        nextBadgeKind = bk;
+                    }
+                }
+            }
+        }
+
+        bool changed = nextHoverFold != this.hoverFoldTopicId
+            || nextHoverNode != this.hoverTopicId
+            || nextBarAct != this.renderState.hoverQuickBarAct
+            || nextQaHover != this.renderState.hoverQuickAdd
+            || overFocus != this.hoverFocusBanner
+            || overMinimap != this.hoverMinimap
+            || nextBadgeId != this.renderState.hoverBadgeTopicId
+            || nextBadgeKind != this.renderState.hoverBadgeKind;
+
+        this.hoverFoldTopicId = nextHoverFold;
+        this.hoverTopicId = nextHoverNode;
+        this.hoverFocusBanner = overFocus;
+        this.hoverMinimap = overMinimap;
+        this.renderState.hoverQuickBarAct = nextBarAct;
+        this.renderState.hoverQuickAdd = nextQaHover;
+        this.renderState.hoverBadgeTopicId = nextBadgeId;
+        this.renderState.hoverBadgeKind = nextBadgeKind;
+
+        if (this.linkMode) {
+            this.renderState.cursorWorldX = wx;
+            this.renderState.cursorWorldY = wy;
+            changed = true;
+        }
+
+        if (changed) {
+            this.RequestRedraw();
+        }
+    }
+
+    public override void OnPointerUp(RoutedEventArgs e) {
+        base.OnPointerUp(e);
+        if (e == null) { return; }
+
+        App app = this.FindApp();
+        if (this.dragMode == 0) { return; }
+
+        int activeMode = this.dragMode;
+        string draggedId = this.renderState.dragTopicId;
+        string dropId = this.renderState.dropTargetId;
+        int dropKind = this.renderState.dropMode;
+
+        if (activeMode == 1 && app != null && app.GetCapturedPointer() == this) {
+            double z = this.renderState.zoom > 0.05 ? this.renderState.zoom : 1.0;
+            this.renderState.panX = this.panStartX + (double)(e.x - this.dragStartX) / z;
+            this.renderState.panY = this.panStartY + (double)(e.y - this.dragStartY) / z;
+            this.ViewportChanged.Raise(this);
+        } else if (activeMode == 2) {
+            this.JumpToMinimapPoint(e.x, e.y);
+        }
+
+        this.ClearDragState();
+        if (app != null && app.GetCapturedPointer() == this) {
+            app.ReleasePointerCapture();
+        }
+
+        if (activeMode == 4) {
+            double mx0 = this.renderState.marqueeX0;
+            double my0 = this.renderState.marqueeY0;
+            double mx1 = MindCanvasRenderer.ScreenToWorldX(e.x, this.bx, this.renderState.panX, this.renderState.zoom);
+            double my1 = MindCanvasRenderer.ScreenToWorldY(e.y, this.by, this.renderState.panY, this.renderState.zoom);
+            this.renderState.marqueeActive = false;
+            this.FinishMarqueeSelection(mx0, my0, mx1, my1);
+            e.Handle();
+            return;
+        }
+
+        if (activeMode == 5 && draggedId.Length > 0) {
+            double wx = MindCanvasRenderer.ScreenToWorldX(e.x, this.bx, this.renderState.panX, this.renderState.zoom);
+            double wy = MindCanvasRenderer.ScreenToWorldY(e.y, this.by, this.renderState.panY, this.renderState.zoom);
+            double newX = wx - this.detachedDragOffsetX;
+            double newY = wy - this.detachedDragOffsetY;
+            if (MindEditorOps.MoveDetachedTopic(this.Workbook(), this.history, draggedId, newX, newY)) {
+                this.AfterDocumentMutation(draggedId, false, MindI18n.T("topic.floating_default"));
+            } else {
+                this.RequestRedraw();
+            }
+            e.Handle();
+            return;
+        }
+
+        if (activeMode == 3 && draggedId.Length > 0) {
+            if (dropId.Length > 0 && dropKind > 0) {
+                this.ExecuteDrop(draggedId, dropId, dropKind);
+            } else {
+                this.RequestRedraw();
+            }
+            e.Handle();
+            return;
+        }
+
+        if (activeMode == 1 || activeMode == 2) {
+            this.RequestRedraw();
+            e.Handle();
+        }
+    }
+
+    public override void OnPointerCancel(RoutedEventArgs e) {
+        this.ClearDragState();
+        App app = this.FindApp();
+        if (app != null && app.GetCapturedPointer() == this) {
+            app.ReleasePointerCapture();
+        }
+        this.RequestRedraw();
+        base.OnPointerCancel(e);
+    }
+
+    public override void OnPointerLeave(RoutedEventArgs e) {
+        base.OnPointerLeave(e);
+        if (this.hoverTopicId.Length > 0 || this.hoverFoldTopicId.Length > 0
+            || this.renderState.hoverQuickBarAct > 0 || this.renderState.hoverQuickAdd
+            || this.renderState.hoverBadgeKind > 0 || this.hoverFocusBanner || this.hoverMinimap) {
+            this.hoverTopicId = "";
+            this.hoverFoldTopicId = "";
+            this.hoverFocusBanner = false;
+            this.hoverMinimap = false;
+            this.renderState.hoverQuickBarAct = 0;
+            this.renderState.hoverQuickAdd = false;
+            this.renderState.hoverBadgeTopicId = "";
+            this.renderState.hoverBadgeKind = 0;
+            this.RequestRedraw();
+        }
+    }
+
+    public override void OnWheel(RoutedEventArgs e) {
+        if (e == null || e.delta == 0) { return; }
+        double steps = (double)e.delta / 120.0;
+        if (steps > 3.0) { steps = 3.0; }
+        if (steps < -3.0) { steps = -3.0; }
+        if (steps == 0.0) { return; }
+
+        double z = this.renderState.zoom > 0.05 ? this.renderState.zoom : 1.0;
+        double dpi = this.DpiScaleFactor();
+        if (Modifiers.HasShift(e.modifiers) && !Modifiers.HasCtrl(e.modifiers)) {
+            this.renderState.panX = this.renderState.panX + (steps * 72.0 * dpi) / z;
+            if (this.IsEditing()) { this.ArrangeInlineEdit(); }
+            this.ViewportChanged.Raise(this);
+            this.RequestRedraw();
+            e.Handle();
+            return;
+        }
+        if (Modifiers.HasAlt(e.modifiers) && !Modifiers.HasCtrl(e.modifiers)) {
+            this.renderState.panY = this.renderState.panY + (steps * 72.0 * dpi) / z;
+            if (this.IsEditing()) { this.ArrangeInlineEdit(); }
+            this.ViewportChanged.Raise(this);
+            this.RequestRedraw();
+            e.Handle();
+            return;
+        }
+
+        double factor = steps >= 0.0 ? (1.0 + steps * 0.12) : (1.0 / (1.0 - steps * 0.12));
+        this.ZoomAtScreenPoint(e.x, e.y, factor);
+        e.Handle();
+    }
+
+    // 隧道拦截：原位编辑时在 Input 消费前处理 Esc 取消 / Tab 续建子主题 / Ctrl+Enter 续建同级
+    public override void OnPreviewRoutedEvent(RoutedEventArgs e) {
+        base.OnPreviewRoutedEvent(e);
+        if (e == null || e.handled || !this.IsEditing()) { return; }
+        if (e.eventName == "KeyDown") {
+            bool ctrl = Modifiers.HasCtrl(e.modifiers);
+            bool alt = Modifiers.HasAlt(e.modifiers);
+            bool shift = Modifiers.HasShift(e.modifiers);
+            if (e.keyCode == 27) {
+                this.CancelInlineEdit();
+                e.Handle();
+                return;
+            }
+            if (e.keyCode == 9 && !ctrl && !alt) {
+                this.CommitInlineEdit();
+                this.AddChildToSelected();
+                e.Handle();
+                return;
+            }
+            if (e.keyCode == 13 && ctrl && !alt) {
+                this.CommitInlineEdit();
+                this.AddSiblingToSelected();
+                e.Handle();
+                return;
+            }
+            if (e.keyCode == 13 && shift && !ctrl && !alt) {
+                this.CommitInlineEdit();
+                this.InsertParentForSelected();
+                e.Handle();
+                return;
+            }
+        }
+    }
+
+    // 选中即打字（Type-to-Edit）：直接输入中英文/数字立即进入原位编辑
+    public override void OnTextInput(RoutedEventArgs e) {
+        base.OnTextInput(e);
+        if (e == null || e.handled || this.IsEditing() || this.IsDisabled()) { return; }
+        if (Modifiers.HasCtrl(e.modifiers) || Modifiers.HasAlt(e.modifiers)) { return; }
+        if (e.keyCode <= 32 || e.keyCode == 127) { return; }
+        string ch = Zan.Gui.Text.CharStr(e.keyCode);
+        if (ch == null || ch.Length == 0) { return; }
+        string selId = this.EnsureSelectionOrRoot();
+        if (selId.Length == 0) { return; }
+        this.BeginInlineEditWithText(selId, ch);
+        e.Handle();
+    }
+
+    public override void OnKeyDown(RoutedEventArgs e) {
+        if (e == null || e.handled) { return; }
+
+        if (this.IsEditing()) {
+            if (e.keyCode == 27) {
+                this.CancelInlineEdit();
+                e.Handle();
+            } else if (e.keyCode == 13 || e.keyCode == 9) {
+                this.CommitInlineEdit();
+                e.Handle();
+            }
+            return;
+        }
+
+        bool ctrl = Modifiers.HasCtrl(e.modifiers);
+        bool shift = Modifiers.HasShift(e.modifiers);
+        bool alt = Modifiers.HasAlt(e.modifiers);
+
+        if (e.keyCode == 27) {
+            if (this.linkMode) {
+                this.CancelLinkMode();
+                e.Handle();
+                return;
+            }
+            if (this.focusedTopicId.Length > 0) {
+                this.ExitFocusBranch();
+                e.Handle();
+                return;
+            }
+            if (this.IsSpotlightActive()) {
+                this.ClearSpotlightFilter();
+                e.Handle();
+                return;
+            }
+            if (this.renderState.selectedAnnotationKind != 0) {
+                this.ClearAnnotationSelection();
+                this.RequestRedraw();
+                e.Handle();
+                return;
+            }
+            if (this.renderState.additionalSelection.Count > 0) {
+                this.renderState.additionalSelection.Clear();
+                this.SelectionChanged.Raise(this);
+                this.RequestRedraw();
+                e.Handle();
+                return;
+            }
+            return;
+        }
+
+        if (e.keyCode == 117) { // F6: 分支专注开关
+            this.ToggleFocusBranch();
+            e.Handle();
+            return;
+        }
+
+        // Alt+↑ / Alt+↓: 同级分支快速上下排序
+        if (alt && !ctrl) {
+            if (e.keyCode == 38) {
+                this.ReorderSelectedSibling(-1);
+                e.Handle();
+                return;
+            }
+            if (e.keyCode == 40) {
+                this.ReorderSelectedSibling(1);
+                e.Handle();
+                return;
+            }
+        }
+
+        if (ctrl) {
+            if (alt) {
+                if (e.keyCode == 69) { // Ctrl+Alt+E: 展开全部
+                    this.ExpandAllTopics();
+                    e.Handle();
+                    return;
+                }
+                if (e.keyCode == 67) { // Ctrl+Alt+C: 折叠全部
+                    this.CollapseAllTopics();
+                    e.Handle();
+                    return;
+                }
+            }
+            if (e.keyCode == 32 && shift) {
+                this.CycleSelectedTaskStatus();
+                e.Handle();
+                return;
+            }
+            if (e.keyCode == 67 && shift) {
+                this.CopySelectedStyle();
+                e.Handle();
+                return;
+            }
+            if (e.keyCode == 86 && shift) {
+                this.PasteStyleToSelected();
+                e.Handle();
+                return;
+            }
+            if (e.keyCode == 65 && !shift) { // Ctrl+A: 全选画布主题
+                this.SelectAllTopics();
+                e.Handle();
+                return;
+            }
+            if (e.keyCode == 66 && !shift) { // Ctrl+B: 加粗
+                this.ToggleSelectedBold();
+                e.Handle();
+                return;
+            }
+            if (e.keyCode == 73 && !shift) { // Ctrl+I: 斜体
+                this.ToggleSelectedItalic();
+                e.Handle();
+                return;
+            }
+            if (!shift && e.keyCode >= 49 && e.keyCode <= 53) { // Ctrl+1..5: 优先级 P1~P5
+                this.ToggleSelectedPriority(e.keyCode - 48);
+                e.Handle();
+                return;
+            }
+            if (e.keyCode == 90) {
+                if (shift) { this.Redo(); } else { this.Undo(); }
+                e.Handle();
+                return;
+            }
+            if (e.keyCode == 89) {
+                this.Redo();
+                e.Handle();
+                return;
+            }
+            if (e.keyCode == 67) {
+                this.CopySelected();
+                e.Handle();
+                return;
+            }
+            if (e.keyCode == 88) {
+                this.CutSelected();
+                e.Handle();
+                return;
+            }
+            if (e.keyCode == 86) {
+                this.PasteIntoSelected();
+                e.Handle();
+                return;
+            }
+            if (e.keyCode == 68) {
+                this.DuplicateSelected();
+                e.Handle();
+                return;
+            }
+            if (e.keyCode == 187 || e.keyCode == 61 || e.keyCode == 107) {
+                this.ZoomBy(1.15);
+                e.Handle();
+                return;
+            }
+            if (e.keyCode == 189 || e.keyCode == 45 || e.keyCode == 109) {
+                this.ZoomBy(1.0 / 1.15);
+                e.Handle();
+                return;
+            }
+            if (e.keyCode == 48 || e.keyCode == 96) {
+                this.ResetZoom();
+                e.Handle();
+                return;
+            }
+            return;
+        }
+
+        if (e.keyCode == 36) { // Home: 定位回中心主题
+            this.SelectRootAndCenter();
+            e.Handle();
+            return;
+        }
+        if (e.keyCode == 9) {
+            this.AddChildToSelected();
+            e.Handle();
+            return;
+        }
+        if (e.keyCode == 13) {
+            if (shift) {
+                this.InsertParentForSelected();
+            } else {
+                this.AddSiblingToSelected();
+            }
+            e.Handle();
+            return;
+        }
+        if (e.keyCode == 46 || e.keyCode == 8) {
+            this.DeleteSelected();
+            e.Handle();
+            return;
+        }
+        if (e.keyCode == 113) {
+            string selId = this.EnsureSelectionOrRoot();
+            if (selId.Length > 0) {
+                this.BeginInlineEdit(selId);
+            }
+            e.Handle();
+            return;
+        }
+        if (e.keyCode == 32) {
+            if (shift) {
+                this.CycleSelectedTaskStatus();
+            } else {
+                this.ToggleFoldSelected();
+            }
+            e.Handle();
+            return;
+        }
+
+        if (e.keyCode == 37 || e.keyCode == 38 || e.keyCode == 39 || e.keyCode == 40) {
+            int dx = 0;
+            int dy = 0;
+            if (e.keyCode == 37) { dx = -1; }
+            else if (e.keyCode == 39) { dx = 1; }
+            else if (e.keyCode == 38) { dy = -1; }
+            else if (e.keyCode == 40) { dy = 1; }
+
+            string curId = this.EnsureSelectionOrRoot();
+            if (curId.Length > 0 && this.layout != null) {
+                string nextId = this.layout.FindSpatialNeighbor(curId, dx, dy);
+                if (nextId != null && nextId.Length > 0) {
+                    this.SelectTopic(nextId, false);
+                    this.EnsureNodeInViewport(nextId);
+                }
+            }
+            e.Handle();
+            return;
+        }
+    }
+
+}

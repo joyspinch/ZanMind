@@ -989,6 +989,7 @@ public class MindMapTests {
             MindLayoutResult res = MindLayoutEngine.Compute(sheet, meas);
             MindMapTests.Assert(res.nodes.Count >= 16, "layout nodes count for " + MindEnumCodec.StructureDisplayName(st));
             MindMapTests.Assert(res.edges.Count >= 15, "layout edges count for " + MindEnumCodec.StructureDisplayName(st));
+            MindMapTests.Assert(res.nodes[0].fillArgb != 0 && res.nodes[0].textArgb != 0 && res.nodes[0].branchArgb != 0 && res.edges[0].colorArgb != 0, "layout pre-parses ARGB colors for " + MindEnumCodec.StructureDisplayName(st));
 
             MindMapTests.CheckConnectors(res, MindEnumCodec.StructureDisplayName(st));
             if (st == MindStructure.FishboneLeftHeaded) {
@@ -1441,6 +1442,64 @@ public class MindMapTests {
         MindWorkbook roadmap = MindTemplates.Create("roadmap");
         MindMapTests.Assert(roadmap.ActiveSheet().EffectiveStructure() == MindStructure.TimelineHorizontal, "Roadmap uses timeline");
 
+        List<string> canvasKeys = new List<string> {
+            "canvas.edit_placeholder", "drag.move_topic", "drag.as_child", "drag.insert_above", "drag.insert_below",
+            "badge.note_edit", "badge.internal_link", "badge.hyperlink_open",
+            "ctx.cycle_task", "ctx.move_up", "ctx.move_down", "ctx.create_relationship", "ctx.expand_all", "ctx.collapse_all",
+            "status.sheet_prefix", "status.editing_topic", "status.topic_updated", "status.edit_cancelled",
+            "status.link_mode", "status.link_cancelled", "status.child_added", "status.branch_inserted",
+            "status.sibling_added", "status.root_no_parent", "status.parent_inserted", "status.deleted_multi",
+            "status.root_no_delete", "status.topic_fallback", "status.deleted_topic", "status.deleted_topic_toast",
+            "status.branch_folded", "status.branch_expanded", "status.nothing_to_undo", "status.undone_fmt",
+            "status.undone", "status.nothing_to_redo", "status.redone_fmt", "status.redone",
+            "status.copied_topic", "status.root_no_cut", "status.cut_topic", "status.clipboard_empty",
+            "status.pasted_topic", "status.root_no_duplicate", "status.duplicated_branch",
+            "status.structure_set", "status.theme_set", "status.batch_shape_updated", "status.shape_updated",
+            "status.batch_fill_updated", "status.fill_updated", "status.batch_text_color_updated", "status.text_color_updated",
+            "status.annotation_deleted", "status.annotation_renamed", "status.relationship_deleted", "status.relationship_renamed",
+            "status.annotation_range_updated", "status.batch_bold_updated", "status.batch_bold_on", "status.batch_bold_off",
+            "status.bold_on", "status.bold_off", "status.batch_italic_on", "status.batch_italic_off",
+            "status.italic_on", "status.italic_off", "status.batch_marker_updated", "status.marker_updated",
+            "status.label_added", "status.label_removed", "status.note_updated", "status.href_updated",
+            "status.boundary_added", "status.summary_added", "status.minimap_shown", "status.minimap_hidden",
+            "status.grid_shown", "status.grid_hidden", "status.png_exported", "status.png_export_failed",
+            "status.relationship_added", "status.topic_moved", "status.branch_moved_up", "status.branch_moved_down",
+            "status.all_expanded", "status.all_collapsed", "status.priority_updated", "status.selected_all",
+            "status.centered_root", "undo.paste_topic", "undo.toggle_bold", "undo.toggle_italic", "undo.rename_sheet",
+            "topic.branch_numbered", "undo.add_child", "undo.insert_branch", "undo.add_sibling", "undo.insert_parent",
+            "undo.rename_topic", "undo.edit_note", "undo.edit_href", "undo.expand_branch", "undo.collapse_branch",
+            "undo.delete_topic", "undo.delete_floating", "undo.delete_summary", "undo.move_topic", "undo.reorder_topic",
+            "undo.set_colors", "undo.batch_bold", "undo.set_shape", "undo.toggle_marker", "undo.add_label",
+            "undo.remove_label", "undo.add_boundary", "undo.add_summary", "undo.rename_summary", "undo.delete_boundary",
+            "undo.rename_boundary", "undo.resize_summary", "undo.resize_boundary", "undo.add_relationship",
+            "undo.delete_relationship", "undo.rename_relationship", "undo.set_structure", "undo.set_theme",
+            "undo.duplicate_branch", "undo.add_floating", "undo.move_floating", "undo.edit_callout", "undo.add_callout",
+            "undo.delete_callout", "undo.insert_image", "undo.remove_image", "undo.set_branch_structure",
+            "undo.set_font_size", "undo.toggle_strike", "undo.set_line_style", "undo.paste_style", "undo.batch_edit",
+            "undo.batch_delete", "undo.paste_outline", "undo.find_replace", "undo.update_task", "undo.batch_update_task",
+            "undo.move_sibling_up", "undo.move_sibling_down", "undo.collapse_all", "undo.expand_all",
+            "undo.clear_priority", "undo.set_priority",
+            "cat.view", "cat.edit", "cat.file", "cat.help", "act.pomo_stop", "act.pomo_start",
+            "act.jump_root", "act.expand_all", "act.collapse_all", "act.branch_up", "act.branch_down",
+            "act.select_all", "act.cycle_task", "keys.wheel", "keys.edit_topic", "keys.add_child_suffix",
+            "keys.ctrl_enter", "keys.dblclick_blank", "keys.shift_drag", "keys.marquee_select",
+            "keys.zoom_pointer", "keys.pan_h", "keys.pan_v", "keys.toggle_fold", "keys.toggle_priority",
+            "keys.toggle_bold", "keys.toggle_italic", "annot.title", "annot.missing_topic", "annot.title_hint",
+            "annot.apply_range", "annot.empty", "annot.stale", "annot.range_invalid", "annot.unchanged",
+            "collab.local_only", "collab.notice", "collab.role_viewer", "collab.role_editor",
+            "collab.client_prefix", "collab.title_hint", "collab.refresh", "collab.revision",
+            "collab.conflict", "collab.empty_title"
+        };
+        List<string> langs = MindI18n.SupportedLanguages();
+        for (int li = 0; li < langs.Count; li = li + 1) {
+            MindI18n.SetLanguage(langs[li]);
+            for (int ki = 0; ki < canvasKeys.Count; ki = ki + 1) {
+                string k = canvasKeys[ki];
+                string v = MindI18n.T(k);
+                MindMapTests.Assert(v != null && v.Length > 0 && v != k, "i18n " + langs[li] + " has " + k);
+            }
+        }
+
         MindI18n.SetLanguage(prev);
     }
 
@@ -1715,8 +1774,537 @@ public class MindMapTests {
         generatedIds.Clear();
     }
 
+    private static void TestExportSecurityHardening() {
+        MindWorkbook wb = MindWorkbook.CreateBlank("Security 'Check'");
+        MindSheet sheet = wb.ActiveSheet();
+        sheet.rootTopic.children.Clear();
+        MindTopic safeNode = sheet.rootTopic.AddChild("Safe Link");
+        safeNode.href = "https://example.com/docs";
+        MindTopic jsNode = sheet.rootTopic.AddChild("JS Payload");
+        jsNode.href = "javascript:alert(1)";
+        MindTopic dataNode = sheet.rootTopic.AddChild("Data Payload");
+        dataNode.href = "data:text/html,<script>alert(1)</script>";
+        MindTopic internalNode = sheet.rootTopic.AddChild("Internal");
+        internalNode.href = "xmind:#topic-1";
+        MindTopic formulaEq = sheet.rootTopic.AddChild("=cmd|' /C calc'!A0");
+        MindTopic formulaPlus = sheet.rootTopic.AddChild("+SUM(1,2)");
+        MindTopic formulaAt = sheet.rootTopic.AddChild("@HYPERLINK(\"http://evil\")");
+        MindTopic formulaMinus = sheet.rootTopic.AddChild("-2+3+cmd|' /C calc'!A0");
+        MindTopic negNum = sheet.rootTopic.AddChild("-42.5");
+        MindTopic detached = new MindTopic(MindIdGen.Next(), "Detached Outline Item");
+        sheet.rootTopic.detachedChildren.Add(detached);
+
+        MindLayoutResult lay = MindLayoutEngine.Compute(sheet, new ApproxTextMeasurer());
+        string html = MindHtmlExporter.ExportSheet(sheet, lay, wb);
+        MindMapTests.Assert(html.IndexOf("href=\"https://example.com/docs\" target=\"_blank\" rel=\"noopener noreferrer\"", 0) >= 0,
+            "HTML allows https href with noopener noreferrer");
+        MindMapTests.Assert(html.IndexOf("javascript:alert(1)", 0) < 0 && html.IndexOf("data:text/html", 0) < 0,
+            "HTML strips javascript: and data: href schemes");
+        MindMapTests.Assert(html.IndexOf("href=\"xmind:#topic-1\"", 0) < 0,
+            "HTML does not emit broken xmind:# anchor href");
+        MindMapTests.Assert(html.IndexOf("&#39;Check&#39;", 0) >= 0,
+            "HTML escapes single quotes");
+        MindMapTests.Assert(html.IndexOf("Detached Outline Item", 0) >= 0,
+            "HTML outline includes detached topics");
+
+        string csv = MindMermaidCodec.ExportCsv(sheet);
+        MindMapTests.Assert(csv.IndexOf("\"'=cmd|", 0) >= 0 || csv.IndexOf(",'=cmd|", 0) >= 0,
+            "CSV neutralizes leading = formula injection");
+        MindMapTests.Assert(csv.IndexOf(",'+SUM(1,2)", 0) >= 0 || csv.IndexOf("\"'+SUM(1,2)", 0) >= 0,
+            "CSV neutralizes leading + formula injection");
+        MindMapTests.Assert(csv.IndexOf(",'@HYPERLINK", 0) >= 0 || csv.IndexOf("\"'@HYPERLINK", 0) >= 0,
+            "CSV neutralizes leading @ formula injection");
+        MindMapTests.Assert(csv.IndexOf(",'-2+3+cmd|", 0) >= 0 || csv.IndexOf("\"'-2+3+cmd|", 0) >= 0,
+            "CSV neutralizes non-numeric leading - formula injection");
+        MindMapTests.Assert(csv.IndexOf(",-42.5,", 0) >= 0 && csv.IndexOf("'-42.5", 0) < 0,
+            "CSV preserves pure negative numeric values without prefix");
+
+        string craftedMm = "<map version=\"1.0.1\"><node ID=\"dup\" TEXT=\"Root\" BACKGROUND_COLOR=\"#2563EB\" COLOR=\"red;expression(1)\">"
+            + "<node ID=\"dup\" TEXT=\"Child A\"/><node ID=\"dup\" TEXT=\"Child B\"/></node></map>";
+        MindSheet mmSheet = MindFreeMindCodec.Import(craftedMm, "Crafted");
+        MindMapTests.Assert(mmSheet.rootTopic.id == "dup"
+            && mmSheet.rootTopic.children.Count == 2
+            && mmSheet.rootTopic.children[0].id != "dup"
+            && mmSheet.rootTopic.children[1].id != "dup"
+            && mmSheet.rootTopic.children[0].id != mmSheet.rootTopic.children[1].id,
+            "FreeMind import deduplicates colliding node IDs");
+        MindMapTests.Assert(mmSheet.rootTopic.style.fillColor == "#2563EB"
+            && mmSheet.rootTopic.style.textColor == "",
+            "FreeMind import accepts valid hex color and rejects injected color");
+
+        string dupZen = "[{\"id\":\"s1\",\"rootTopic\":{\"id\":\"same\",\"title\":\"R\","
+            + "\"boundaries\":[{\"id\":\"b1\",\"range\":\"(-3,2)\",\"title\":\"B\"}],"
+            + "\"children\":{\"attached\":[{\"id\":\"same\",\"title\":\"A\"},{\"id\":\"same\",\"title\":\"B\"}]}}}]";
+        MindWorkbook zenWb = XMindZenCodec.ParseContentJson(dupZen);
+        MindTopic zr = zenWb.ActiveSheet().rootTopic;
+        MindMapTests.Assert(zr.id == "same" && zr.children[0].id != "same" && zr.children[1].id != "same"
+            && zr.children[0].id != zr.children[1].id,
+            "XMind Zen import deduplicates colliding topic IDs");
+        MindMapTests.Assert(zr.boundaries.Count == 1 && zr.boundaries[0].rangeStart == 0 && zr.boundaries[0].rangeEnd == 2,
+            "XMind Zen ParseRange clamps negative start to 0");
+
+        string legacyMulti = "<xmap-content version=\"2.0\"><sheet id=\"s1\"><topic id=\"dup\"><title>Root</title>"
+            + "<children><topics type=\"attached\"><topic id=\"dup\"><title>C1</title></topic></topics>"
+            + "<topics type=\"callout\"><topic id=\"c1\"><title>Call1</title></topic><topic id=\"c2\"><title>Call2</title></topic></topics>"
+            + "</children></topic></sheet></xmap-content>";
+        MindWorkbook legWb = XMindLegacyXmlCodec.ParseContentXml(legacyMulti);
+        MindTopic lr = legWb.ActiveSheet().rootTopic;
+        MindMapTests.Assert(lr.id == "dup" && lr.children.Count == 1 && lr.children[0].id != "dup",
+            "XMind 8 legacy XML deduplicates colliding topic IDs");
+        MindTopic? legCallout = lr.callout;
+        MindMapTests.Assert(legCallout != null && legCallout.title == "Call1"
+            && lr.additionalCallouts != null && lr.additionalCallouts.Count == 1 && lr.additionalCallouts[0].title == "Call2",
+            "XMind 8 legacy XML preserves additional callouts");
+
+        StringBuilder deepMmd = new StringBuilder();
+        deepMmd.Append("mindmap\n  root((Deep))\n");
+        StringBuilder deepMd = new StringBuilder();
+        deepMd.Append("# Deep\n");
+        string pad = "  ";
+        for (int i = 0; i < 290; i = i + 1) {
+            pad = pad + " ";
+            deepMmd.Append(pad);
+            deepMmd.Append("N");
+            deepMmd.Append(Convert.ToString(i));
+            deepMmd.Append("\n");
+            deepMd.Append(pad);
+            deepMd.Append("- M");
+            deepMd.Append(Convert.ToString(i));
+            deepMd.Append("\n");
+        }
+        MindSheet mmdDeepSheet = MindMermaidCodec.ImportMermaid(deepMmd.ToString(), "DeepMmd");
+        MindSheet mdDeepSheet = MindMarkdownExporter.ImportMarkdown(deepMd.ToString(), "DeepMd");
+        int mmdDepth = 0;
+        MindTopic curM = mmdDeepSheet.rootTopic;
+        while (curM.children.Count > 0) { curM = curM.children[0]; mmdDepth = mmdDepth + 1; }
+        int mdDepth = 0;
+        MindTopic curD = mdDeepSheet.rootTopic;
+        while (curD.children.Count > 0) { curD = curD.children[0]; mdDepth = mdDepth + 1; }
+        MindMapTests.Assert(mmdDepth <= 256 && MindMermaidCodec.ExportMermaid(mmdDeepSheet).Length > 0
+            && MindMermaidCodec.ExportCsv(mmdDeepSheet).Length > 0,
+            "Mermaid import/export caps pathological nesting depth <= 256");
+        MindMapTests.Assert(mdDepth <= 256 && MindMarkdownExporter.ExportSheet(mdDeepSheet).Length > 0,
+            "Markdown import/export caps pathological nesting depth <= 256");
+
+        // SVG color injection & HTML outline depth guard
+        MindWorkbook svgWb = MindWorkbook.CreateBlank("SVG Guard");
+        MindSheet svgSheet = svgWb.ActiveSheet();
+        svgSheet.rootTopic.style.fillColor = "url(https://evil.example/a#b)";
+        svgSheet.rootTopic.style.borderColor = "javascript:alert(1)";
+        svgSheet.rootTopic.style.textColor = "expression(1)";
+        MindRelationship svgRel = new MindRelationship();
+        svgRel.id = MindIdGen.Next();
+        svgRel.end1Id = svgSheet.rootTopic.id;
+        svgRel.end2Id = svgSheet.rootTopic.children[0].id;
+        svgRel.lineColor = "url(https://evil.example/rel#x)";
+        svgSheet.relationships.Add(svgRel);
+        MindLayoutResult svgLay = MindLayoutEngine.Compute(svgSheet, new ApproxTextMeasurer());
+        string safeSvg = MindSvgExporter.ExportSheetWithWorkbook(svgSheet, svgLay, 24.0, svgWb);
+        MindMapTests.Assert(safeSvg.IndexOf("url(https://evil.example", 0) < 0
+            && safeSvg.IndexOf("javascript:alert", 0) < 0
+            && safeSvg.IndexOf("expression(1)", 0) < 0,
+            "SVG exporter rejects url()/javascript:/expression() color injections");
+        string deepHtml = MindHtmlExporter.ExportSheet(mdDeepSheet, MindLayoutEngine.Compute(mdDeepSheet, new ApproxTextMeasurer()), svgWb);
+        MindMapTests.Assert(deepHtml.IndexOf("<!doctype html>", 0) >= 0,
+            "HTML exporter handles 256-level deep tree safely");
+
+        // Analytics depth guard & metric FormatValue bounds
+        MindMetricRollup hugeMetric = new MindMetricRollup();
+        hugeMetric.sumValue = 1e20;
+        hugeMetric.count = 1;
+        MindMapTests.Assert(hugeMetric.FormatValue() == "0",
+            "MindMetricRollup.FormatValue guards against extreme overflow values");
+        MindFilterCriteria deepFlt = new MindFilterCriteria();
+        deepFlt.query = "m100";
+        MindSpotlightResult deepSp = MindAnalytics.ComputeSpotlight(mdDeepSheet, deepFlt);
+        MindMapTests.Assert(deepSp.orderedMatchIds.Count >= 1
+            && MindAnalytics.ComputeTaskRollups(mdDeepSheet) != null
+            && MindAnalytics.ComputeMetricRollups(mdDeepSheet) != null
+            && MindAnalytics.CollectBoardItems(mdDeepSheet, false).Count > 0,
+            "MindAnalytics handles 256-level deep tree safely");
+
+        // Round 18: SetTopicImage path traversal, deep-tree model/layout cap, outline paste cap, additionalCallouts relationship cleanup
+        byte[] dummyImg = new byte[] { 0x89, 80, 78, 71 };
+        MindMapTests.Assert(!MindEditorOps.SetTopicImage(svgWb, null, svgSheet.rootTopic.id, "../escape.png", dummyImg, 10, 10)
+            && !MindEditorOps.SetTopicImage(svgWb, null, svgSheet.rootTopic.id, "a\nb.png", dummyImg, 10, 10),
+            "SetTopicImage rejects path traversal and control characters");
+
+        MindWorkbook deepWb = MindWorkbook.CreateBlank("Deep300");
+        MindSheet deepSheet = deepWb.ActiveSheet();
+        deepSheet.rootTopic.children.Clear();
+        MindTopic cur300 = deepSheet.rootTopic;
+        for (int i = 0; i < 300; i = i + 1) {
+            cur300 = cur300.AddChild("L" + Convert.ToString(i));
+        }
+        MindLayoutResult deepLayout = MindLayoutEngine.Compute(deepSheet, new ApproxTextMeasurer());
+        MindMapTests.Assert(deepSheet.rootTopic.CountSubtree() <= 257
+            && deepSheet.rootTopic.CloneDeep(false).CountSubtree() <= 257
+            && deepLayout.nodes.Count <= 257,
+            "MindTopic and MindLayoutEngine cap 300-level deep tree safely");
+
+        StringBuilder hugePaste = new StringBuilder();
+        for (int i = 0; i < 2500; i = i + 1) {
+            hugePaste.Append("- Item ");
+            hugePaste.Append(Convert.ToString(i));
+            hugePaste.Append("\n");
+        }
+        MindWorkbook pasteWb = MindWorkbook.CreateBlank("PasteCap");
+        int pasted = MindEditorOps.InsertTopicsFromOutlineText(pasteWb, null, pasteWb.ActiveSheet().rootTopic.id, hugePaste.ToString());
+        MindMapTests.Assert(pasted == 2000, "InsertTopicsFromOutlineText caps oversized paste at 2000 nodes");
+
+        MindWorkbook calloutWb = MindWorkbook.CreateBlank("CalloutRel");
+        MindSheet calloutSheet = calloutWb.ActiveSheet();
+        MindTopic host = calloutSheet.rootTopic.children[0];
+        MindTopic extraCallout = new MindTopic(MindIdGen.Next(), "ExtraCallout");
+        host.additionalCallouts = new List<MindTopic>();
+        host.additionalCallouts.Add(extraCallout);
+        MindEditorOps.AddRelationship(calloutWb, null, extraCallout.id, calloutSheet.rootTopic.children[1].id, "ExtraLink");
+        MindMapTests.Assert(calloutSheet.relationships.Count == 1, "relationship to additionalCallout created");
+        MindEditorOps.DeleteTopic(calloutWb, null, host.id);
+        MindMapTests.Assert(calloutSheet.relationships.Count == 0, "deleting host cleans up relationship to additionalCallout");
+
+        // Round 19: archive entry-count & control-char path guards, Windows reserved stem names, layout coordinate sanitization
+        List<ZipEntry> ctrlZip = new List<ZipEntry>();
+        ctrlZip.Add(new ZipEntry("content\n.json", Encoding.GetBytes("[{\"id\":\"s\",\"rootTopic\":{\"id\":\"r\",\"title\":\"x\"}}]")));
+        bool ctrlRejected = false;
+        try { XMindArchiveCodec.LoadFromBytes(Zip.Create(ctrlZip, 0), "ctrl.xmind"); }
+        catch (IOException) { ctrlRejected = true; }
+        MindMapTests.Assert(ctrlRejected, "XMindArchiveCodec rejects ZIP entry names containing control characters");
+
+        List<ZipEntry> manyZip = new List<ZipEntry>();
+        byte[] emptyPayload = new byte[0];
+        for (int i = 0; i < 4100; i = i + 1) {
+            manyZip.Add(new ZipEntry("r/" + Convert.ToString(i) + ".txt", emptyPayload));
+        }
+        bool countRejected = false;
+        try { XMindArchiveCodec.LoadFromBytes(Zip.Create(manyZip, 0), "many.xmind"); }
+        catch (IOException) { countRejected = true; }
+        MindMapTests.Assert(countRejected, "XMindArchiveCodec rejects ZIP exceeding 4096 entries");
+
+        MindMapTests.Assert(MindFile.SuggestedStem("CON") == "_CON"
+            && MindFile.SuggestedStem("nul") == "_nul"
+            && MindFile.SuggestedStem("LPT1.bak") == "_LPT1.bak"
+            && MindFile.SuggestedStem("Plan\t2026") == "Plan 2026",
+            "MindFile.SuggestedStem guards Windows reserved names and strips control chars");
+
+        MindWorkbook coordWb = MindWorkbook.CreateBlank("CoordGuard");
+        MindSheet coordSheet = coordWb.ActiveSheet();
+        MindTopic badFloat = new MindTopic(MindIdGen.Next(), "BadFloat");
+        badFloat.hasCustomPos = true;
+        badFloat.posX = 1e20;
+        badFloat.posY = 0.0 / 0.0;
+        coordSheet.rootTopic.detachedChildren.Add(badFloat);
+        MindRelationship badRel = new MindRelationship();
+        badRel.id = MindIdGen.Next();
+        badRel.end1Id = coordSheet.rootTopic.id;
+        badRel.end2Id = coordSheet.rootTopic.children[0].id;
+        badRel.hasControlPoints = true;
+        badRel.ctrl1Dx = 1e20;
+        badRel.ctrl1Dy = 0.0 / 0.0;
+        coordSheet.relationships.Add(badRel);
+        MindLayoutResult coordLay = MindLayoutEngine.Compute(coordSheet, new ApproxTextMeasurer());
+        MindMapTests.Assert(coordLay.minX > -1000000.0 && coordLay.maxX < 1000000.0
+            && coordLay.minY > -1000000.0 && coordLay.maxY < 1000000.0,
+            "MindLayoutEngine sanitizes NaN and extreme detached/relationship coordinates");
+
+        // Round 20: MindLayoutResult null snapshot & mismatched/NaN sample bounds guard
+        MindLayoutResult nullSnap = coordLay.WithSnapshotTopics(null);
+        MindMapTests.Assert(nullSnap != null && nullSnap.topicMap.Count == 0,
+            "WithSnapshotTopics handles null sheet safely");
+        MindLayoutRelationship unevenRel = new MindLayoutRelationship();
+        unevenRel.labelHalfWidth = 20.0;
+        unevenRel.labelX = 0.0 / 0.0;
+        unevenRel.labelY = 0.0 / 0.0;
+        unevenRel.sampleX.Add(10.0);
+        unevenRel.sampleX.Add(20.0);
+        unevenRel.sampleY.Add(5.0);
+        coordLay.relationships.Add(unevenRel);
+        coordLay.RecomputeBounds();
+        MindMapTests.Assert(coordLay.HitTestRelationship(10.0, 5.0, 4.0) == null
+            && coordLay.minX == coordLay.minX && coordLay.maxX == coordLay.maxX,
+            "MindLayoutResult guards mismatched sample arrays and NaN bounds");
+
+        // Round 32: single-select callout delete, no-op SetTopicStyleColors, batch strikeMode set/clear
+        MindWorkbook r32Wb = MindWorkbook.CreateBlank("R32");
+        MindHistory r32Hist = new MindHistory();
+        MindSheet r32Sheet = r32Wb.ActiveSheet();
+        MindTopic r32A = r32Sheet.rootTopic.children[0];
+        MindTopic r32B = r32Sheet.rootTopic.children[1];
+        string r32CalloutId = MindEditorOps.SetTopicCallout(r32Wb, r32Hist, r32A.id, "Bubble");
+        MindEditorOps.AddRelationship(r32Wb, r32Hist, r32CalloutId, r32B.id, "FromBubble");
+        string delBack = MindEditorOps.DeleteTopic(r32Wb, r32Hist, r32CalloutId);
+        MindMapTests.Assert(delBack == r32A.id && r32A.callout == null && r32Sheet.relationships.Count == 0,
+            "DeleteTopic deletes selected callout and cleans dangling relationships");
+        r32Hist.Undo(r32Wb, r32A.id);
+        MindTopic? restoredR32A = r32Wb.ActiveSheet().FindTopic(r32A.id);
+        MindMapTests.Assert(restoredR32A != null && restoredR32A.callout != null && r32Wb.ActiveSheet().relationships.Count == 1,
+            "Undo restores deleted callout and its relationship");
+        r32Wb.dirty = false;
+        MindMapTests.Assert(!MindEditorOps.SetTopicStyleColors(r32Wb, r32Hist, r32A.id, "", "", "") && !r32Wb.dirty && r32Hist.CanRedo(),
+            "SetTopicStyleColors no-op preserves clean state and redo stack");
+        List<string> r32Ids = new List<string> { r32A.id, r32B.id };
+        MindMapTests.Assert(MindEditorOps.BatchUpdateTopics(r32Wb, r32Hist, r32A.id, r32Ids, 0, 0, 3, 0, -1, null, null, null, null)
+            && MindMapTests.RequireTopic(r32Wb.ActiveSheet().FindTopic(r32A.id), "r32A").style.strikeThrough
+            && MindMapTests.RequireTopic(r32Wb.ActiveSheet().FindTopic(r32B.id), "r32B").style.strikeThrough,
+            "BatchUpdateTopics strikeMode=3 sets strikethrough on all selected topics");
+        MindMapTests.Assert(MindEditorOps.BatchUpdateTopics(r32Wb, r32Hist, r32A.id, r32Ids, 0, 0, 2, 0, -1, null, null, null, null)
+            && !MindMapTests.RequireTopic(r32Wb.ActiveSheet().FindTopic(r32A.id), "r32A").style.strikeThrough
+            && !MindMapTests.RequireTopic(r32Wb.ActiveSheet().FindTopic(r32B.id), "r32B").style.strikeThrough,
+            "BatchUpdateTopics strikeMode=2 clears strikethrough on all selected topics");
+
+        // Round 34: SaveNewFile null/empty validation, SaveToBytes entry-count cap, MindTopic null guards
+        bool saveNewNullWb = false;
+        try { XMindArchiveCodec.SaveNewFile(null, "build/test_artifacts/unused.xmind"); } catch (ArgumentException) { saveNewNullWb = true; }
+        bool saveNewEmptyPath = false;
+        try { XMindArchiveCodec.SaveNewFile(r32Wb, ""); } catch (ArgumentException) { saveNewEmptyPath = true; }
+        MindMapTests.Assert(saveNewNullWb && saveNewEmptyPath,
+            "SaveNewFile rejects null workbook and empty path");
+        MindWorkbook manyResWb = MindWorkbook.CreateBlank("ManyRes");
+        byte[] oneByte = new byte[] { 1 };
+        for (int i = 0; i < 4096; i = i + 1) {
+            manyResWb.PutResource("r/" + Convert.ToString(i) + ".bin", oneByte);
+        }
+        bool saveCountRejected = false;
+        try { XMindArchiveCodec.SaveToBytes(manyResWb); } catch (IOException) { saveCountRejected = true; }
+        MindMapTests.Assert(saveCountRejected,
+            "SaveToBytes rejects archives exceeding 4096 entries symmetrically with LoadFromBytes");
+        MindTopic nullSafeTopic = new MindTopic(null, null);
+        MindMapTests.Assert(nullSafeTopic.id == "" && nullSafeTopic.title == "" && nullSafeTopic.IndexOfChild(null) == -1,
+            "MindTopic constructor and IndexOfChild guard null inputs");
+
+        // Round 35: MindAiDraft multi-line note sanitization, SystemPrompt null language, BranchSelection.Update(null)
+        MindWorkbook r35Wb = MindWorkbook.CreateBlank("AI Note");
+        MindTopic r35Child = r35Wb.ActiveSheet().rootTopic.children[0];
+        r35Child.note = "line1\n# Injected Heading\r\nline2";
+        string? r35Ctx = MindAiDraft.Context(r35Wb.ActiveSheet(), r35Child, new List<string> { r35Child.id }, MindAiDraft.Selection, true);
+        MindMapTests.Assert(r35Ctx != null && r35Ctx.IndexOf("\n# Injected", 0) < 0 && r35Ctx.IndexOf("> line1 # Injected Heading", 0) >= 0,
+            "MindAiDraft.Context sanitizes newlines inside topic notes");
+        MindAiBranchSelection r35Sel = new MindAiBranchSelection();
+        MindMapTests.Assert(!r35Sel.Update(null) && MindAiDraft.SystemPrompt(MindAiDraft.Text, null).Contains("English"),
+            "MindAiDraft guards null branch selection and null language");
+
+        // Round 36: MindSheet null-safe constructor & SnapshotActiveSheet deduplicated resources
+        MindSheet r36NullSheet = new MindSheet(null, null, null);
+        MindMapTests.Assert(r36NullSheet.id == "" && r36NullSheet.title == "" && r36NullSheet.rootTopic.title == "",
+            "MindSheet constructor guards null id/title/rootTitle");
+        MindWorkbook r36Wb = MindWorkbook.CreateBlank("SnapDedup");
+        byte[] r36Img = new byte[] { 1, 2, 3, 4 };
+        r36Wb.PutResource("resources/shared.png", r36Img);
+        MindImageRef ref1 = new MindImageRef();
+        ref1.src = "xap:resources/shared.png";
+        MindImageRef ref2 = new MindImageRef();
+        ref2.src = "xap:resources/shared.png";
+        r36Wb.ActiveSheet().rootTopic.children[0].image = ref1;
+        r36Wb.ActiveSheet().rootTopic.children[1].image = ref2;
+        MindWorkbook r36Snap = r36Wb.SnapshotActiveSheet();
+        MindMapTests.Assert(r36Snap.resourceOrder.Count == 1 && r36Snap.GetResource("resources/shared.png") != null,
+            "SnapshotActiveSheet deduplicates shared image resources");
+
+        // Round 37: MindTheme.BranchColorAt int.MinValue overflow safety & DisplayName null safety
+        MindTheme r37Theme = MindTheme.ClassicLight();
+        string cMin = r37Theme.BranchColorAt(-2147483648);
+        string cNeg = r37Theme.BranchColorAt(-1);
+        MindTheme r37NullTheme = new MindTheme();
+        r37NullTheme.id = "custom-unknown-theme";
+        r37NullTheme.name = null;
+        MindMapTests.Assert(cMin != null && cMin.StartsWith("#") && cNeg != null && cNeg.StartsWith("#")
+            && r37NullTheme.DisplayName() == "",
+            "MindTheme.BranchColorAt handles int.MinValue/negative indices and DisplayName guards null name");
+
+        // Round 40: MindEnumCodec.FormatLineStyle <-> ParseLineStyle round-trip & MindTemplateInfo null safety
+        MindMapTests.Assert(
+            MindEnumCodec.ParseLineStyle(MindEnumCodec.FormatLineStyle(MindLineStyle.Bezier)) == MindLineStyle.Bezier
+            && MindEnumCodec.ParseLineStyle(MindEnumCodec.FormatLineStyle(MindLineStyle.CurvedTapered)) == MindLineStyle.CurvedTapered
+            && MindEnumCodec.ParseLineStyle(MindEnumCodec.FormatLineStyle(MindLineStyle.Orthogonal)) == MindLineStyle.Orthogonal
+            && MindEnumCodec.ParseLineStyle(MindEnumCodec.FormatLineStyle(MindLineStyle.Straight)) == MindLineStyle.Straight
+            && MindEnumCodec.ParseLineStyle(MindEnumCodec.FormatLineStyle(MindLineStyle.RoundedElbow)) == MindLineStyle.RoundedElbow,
+            "MindEnumCodec line style round-trips all 5 non-Auto styles without loss or mutation");
+        MindTemplateInfo r40Tpl = new MindTemplateInfo(null, null, null, MindStructure.MindMapBalanced, null);
+        MindMapTests.Assert(r40Tpl.id == "" && r40Tpl.title == "" && r40Tpl.subtitle == "" && r40Tpl.themeId == "",
+            "MindTemplateInfo constructor guards null metadata fields");
+
+        // Round 42: NaN detached coords, Search/Replace on summaryTopics & additionalCallouts, DeleteTopic(additionalCallout)
+        MindWorkbook r42Wb = MindWorkbook.CreateBlank("R42");
+        MindSheet r42Sheet = r42Wb.ActiveSheet();
+        MindTopic r42Root = r42Sheet.rootTopic;
+        double nanVal = 0.0 / 0.0;
+        MindMapTests.Assert(MindEditorOps.AddDetachedTopic(r42Wb, null, "Bad", nanVal, 10.0) == "",
+            "AddDetachedTopic rejects NaN coordinates");
+        string r42Float = MindEditorOps.AddDetachedTopic(r42Wb, null, "Good", 10.0, 20.0);
+        MindMapTests.Assert(!MindEditorOps.MoveDetachedTopic(r42Wb, null, r42Float, 15.0, nanVal),
+            "MoveDetachedTopic rejects NaN coordinates");
+        MindEditorOps.AddSummaryForTopic(r42Wb, null, r42Root.children[0].id, "NeedleSum");
+        MindTopic r42Extra = new MindTopic(MindIdGen.Next(), "NeedleCall");
+        r42Root.additionalCallouts = new List<MindTopic>();
+        r42Root.additionalCallouts.Add(r42Extra);
+        MindEditorOps.AddRelationship(r42Wb, null, r42Extra.id, r42Root.children[0].id, "ExtraRel");
+        MindMapTests.Assert(MindEditorOps.SearchWorkbook(r42Wb, "Needle", false).Count == 2
+            && MindEditorOps.ReplaceInSheet(r42Wb, null, r42Root.id, "Needle", "Fixed", "") == 2
+            && r42Root.summaryTopics[0].title == "FixedSum"
+            && r42Extra.title == "FixedCall",
+            "SearchWorkbook and ReplaceInSheet cover summaryTopics and additionalCallouts");
+        MindMapTests.Assert(MindEditorOps.DeleteTopic(r42Wb, null, r42Extra.id) == r42Root.id
+            && r42Root.additionalCallouts.Count == 0
+            && r42Sheet.relationships.Count == 0,
+            "DeleteTopic deletes additionalCallout and cleans dangling relationship");
+    }
+
+    private static void TestNullSafetyRounds51to57() {
+        // Round 51: XMindZenCodec null safety (rejects empty/null content.json with IOException)
+        bool r51Rejected = false;
+        try { XMindZenCodec.ParseContentJson(null); } catch (IOException) { r51Rejected = true; }
+        MindMapTests.Assert(r51Rejected,
+            "XMindZenCodec.ParseContentJson rejects null content.json");
+
+        // Round 52: MindAnalytics & MindAiDraft null collection safety
+        MindSheet r52Sheet = new MindSheet("r52", "R52", "Root");
+        r52Sheet.rootTopic.detachedChildren = null;
+        r52Sheet.rootTopic.summaryTopics = null;
+        r52Sheet.rootTopic.children = null;
+        r52Sheet.rootTopic.labels = null;
+        MindFilterCriteria r52Flt = new MindFilterCriteria();
+        r52Flt.query = "root";
+        MindMapTests.Assert(MindAnalytics.ComputeTaskRollups(r52Sheet) != null
+            && MindAnalytics.ComputeMetricRollups(r52Sheet) != null
+            && MindAnalytics.ComputeSpotlight(r52Sheet, r52Flt) != null,
+            "MindAnalytics handles null topic collections safely");
+        MindAiBranchSelection r52Sel = new MindAiBranchSelection();
+        MindMapTests.Assert(r52Sel.ParseSelected(null, 0) == null,
+            "MindAiBranchSelection.ParseSelected handles null input safely");
+
+        // Round 54: MindSvgExporter NaN / null bounds safety
+        MindSheet r54Sheet = new MindSheet("r54", "R54", "SVG");
+        MindLayoutResult r54Lay = MindLayoutEngine.Compute(r54Sheet, new ApproxTextMeasurer());
+        r54Lay.minX = 0.0 / 0.0;
+        r54Lay.maxX = 0.0 / 0.0;
+        r54Lay.minY = 0.0 / 0.0;
+        r54Lay.maxY = 0.0 / 0.0;
+        r54Lay.boundaries = null;
+        r54Lay.edges = null;
+        r54Lay.summaries = null;
+        r54Lay.relationships = null;
+        string r54Svg = MindSvgExporter.ExportSheet(r54Sheet, r54Lay, 20.0);
+        MindMapTests.Assert(r54Svg.IndexOf("<svg", 0) >= 0 && r54Svg.IndexOf("NaN", 0) < 0,
+            "MindSvgExporter guards NaN bounds and null layout lists");
+
+        // Round 55: Mermaid / Markdown / FreeMind / OPML null safety
+        bool opmlRejected = false;
+        try { MindOpmlImporter.Import(null, "opml"); } catch (Exception) { opmlRejected = true; }
+        MindMapTests.Assert(MindMermaidCodec.ImportMermaid(null, "m") != null
+            && MindMarkdownExporter.ImportMarkdown(null, "md") != null
+            && MindFreeMindCodec.Import(null, "mm") != null
+            && opmlRejected,
+            "Text/XML importers handle null input safely");
+
+        // Round 56: MindStyle / MindTopic / MindSheet null safety
+        MindStyle r56Style = new MindStyle();
+        r56Style.fillColor = null;
+        r56Style.textColor = null;
+        r56Style.borderColor = null;
+        r56Style.lineColor = null;
+        r56Style.fontFamily = null;
+        MindMapTests.Assert(r56Style.IsEmpty(),
+            "MindStyle.IsEmpty guards null string fields");
+
+        MindSheet r56Sheet = new MindSheet("r56", "R56", "Root");
+        r56Sheet.rootTopic.boundaries = null;
+        r56Sheet.rootTopic.summaries = null;
+        MindRelationship r56BadRel = new MindRelationship();
+        r56BadRel.id = "bad-rel";
+        r56BadRel.end1Id = null;
+        r56BadRel.end2Id = null;
+        r56Sheet.relationships.Add(null);
+        r56Sheet.relationships.Add(r56BadRel);
+        MindSheet r56Copy = r56Sheet.CloneAsNew();
+        MindMapTests.Assert(r56Copy != null && r56Copy.relationships.Count == 0,
+            "MindSheet.CloneAsNew/CloneDeep and RegenerateIds skip null relationships and collections");
+        List<MindTopic> r56Found = r56Sheet.FindTopics(new List<string> { r56Sheet.rootTopic.id }, false);
+        MindMapTests.Assert(r56Found.Count == 1 && r56Found[0] == r56Sheet.rootTopic,
+            "MindSheet.FindTopics returns matching topic cleanly");
+
+        // Round 57: MindI18n null safety
+        MindMapTests.Assert(MindI18n.T(null) == ""
+            && MindI18n.T("") == ""
+            && MindI18n.NormalizeLanguage(null) == MindI18n.LangZh
+            && MindI18n.TFmt(null, null) == ""
+            && MindI18n.TFmt2(null, null, null) == "",
+            "MindI18n guards null keys and format arguments");
+
+        // Round 59: MindTopic traversal methods with null collections
+        MindTopic r59NullTopic = new MindTopic("r59", "R59");
+        r59NullTopic.children = null;
+        r59NullTopic.detachedChildren = null;
+        r59NullTopic.summaryTopics = null;
+        r59NullTopic.additionalCallouts = null;
+        int r59Visited = 0;
+        r59NullTopic.VisitTopics((MindTopic t) => { r59Visited = r59Visited + 1; });
+        MindMapTests.Assert(r59NullTopic.FindById("missing") == null
+            && r59NullTopic.FindParentOf("missing") == null
+            && r59NullTopic.IndexOfChild("missing") == -1
+            && r59NullTopic.CountSubtree() == 1
+            && r59Visited == 1,
+            "MindTopic traversal methods handle null collections safely");
+
+        // Round 60: BatchUpdateTopics / SearchWorkbook / ReplaceInSheet with null collections
+        MindWorkbook r60Wb = new MindWorkbook();
+        MindSheet r60Sheet = new MindSheet("r60", "R60", "NeedleR60");
+        r60Sheet.rootTopic.labels = null;
+        r60Sheet.rootTopic.markers = null;
+        r60Sheet.rootTopic.children = null;
+        r60Sheet.rootTopic.detachedChildren = null;
+        r60Sheet.rootTopic.summaryTopics = null;
+        r60Wb.sheets.Add(r60Sheet);
+        MindMapTests.Assert(MindEditorOps.BatchUpdateTopics(r60Wb, null, r60Sheet.rootTopic.id,
+                new List<string> { r60Sheet.rootTopic.id }, 0, 0, 0, 0, -1, null, null, "lbl", "flag")
+            && r60Sheet.rootTopic.labels != null && r60Sheet.rootTopic.labels.Contains("lbl")
+            && r60Sheet.rootTopic.markers != null && r60Sheet.rootTopic.markers.Contains("flag")
+            && MindEditorOps.SearchWorkbook(r60Wb, "NeedleR60", true).Count == 1
+            && MindEditorOps.ReplaceInSheet(r60Wb, null, r60Sheet.rootTopic.id, "NeedleR60", "DoneR60", "") == 1,
+            "BatchUpdateTopics, SearchWorkbook and ReplaceInSheet handle null collections safely");
+    }
+
+    private static void TestUndoableRemoveSheet() {
+        MindWorkbook wb = MindWorkbook.CreateBlank("Sheet A");
+        MindHistory history = new MindHistory();
+        MindSheet sheetA = wb.ActiveSheet();
+        string rootA = sheetA.rootTopic.id;
+        MindEditorOps.AddSheet(wb, "Sheet B");
+        MindSheet sheetB = wb.ActiveSheet();
+        string idB = sheetB.id;
+        MindTopic childB = sheetB.rootTopic.AddChild("Keep Me");
+        MindEditorOps.AddSheet(wb, "Sheet C");
+        string idC = wb.ActiveSheet().id;
+
+        // Remove middle sheet B with Undo support
+        wb.activeSheetIndex = 1;
+        MindMapTests.Assert(MindEditorOps.RemoveSheet(wb, history, childB.id, 1, "Remove Sheet B"),
+            "undoable RemoveSheet succeeds");
+        MindMapTests.Assert(wb.sheets.Count == 2 && wb.sheets[0].id == sheetA.id && wb.sheets[1].id == idC,
+            "removed sheet is gone and remaining sheets keep order");
+        MindMapTests.Assert(history.CanUndo(), "RemoveSheet records undo entry");
+
+        // Undo restores sheet B at index 1 with its content and selection
+        string restoredSel = history.Undo(wb, rootA);
+        MindMapTests.Assert(wb.sheets.Count == 3 && wb.activeSheetIndex == 1 && wb.ActiveSheet().id == idB,
+            "undo restores removed sheet at original index");
+        MindMapTests.Assert(wb.ActiveSheet().FindTopic(childB.id) != null && restoredSel == childB.id,
+            "undo restores removed sheet topics and selection");
+
+        // Redo removes sheet B again
+        history.Redo(wb, restoredSel);
+        MindMapTests.Assert(wb.sheets.Count == 2 && wb.sheets[1].id == idC,
+            "redo removes sheet again");
+
+        // Cannot remove the last remaining sheet
+        MindMapTests.Assert(MindEditorOps.RemoveSheet(wb, history, rootA, 1, "Remove C"), "remove second-to-last sheet");
+        MindMapTests.Assert(!MindEditorOps.RemoveSheet(wb, history, rootA, 0, "Remove A"), "cannot remove last sheet");
+    }
+
     private static int RunTests() {
+        MindMapTests.TestUndoableRemoveSheet();
         MindMapTests.TestConcurrentIds();
+        MindMapTests.TestExportSecurityHardening();
+        MindMapTests.TestNullSafetyRounds51to57();
         MindMapTests.TestLongContentLayout();
         MindMapTests.TestAiDraft();
         MindMapTests.TestI18nAndTemplates();
