@@ -135,7 +135,7 @@ internal class MindSlideStage : Control {
                 if (sc > 1.5) { sc = 1.5; }
                 double dw = rw * sc;
                 double dh = rh * sc;
-                if (dw > 0 && dh > 0) {
+                if (sc == sc && dw > 0.0 && dh > 0.0) {
                     MindImageCache.DrawTopicImage(c, this.workbook, picture.src, (double)innerX, (double)curY, dw, dh, 8.0);
                     curY = curY + (int)dh + app.Scale(14);
                 }

@@ -18,16 +18,16 @@ internal class AnnotationEntry {
     public AnnotationEntry(MindRelationship link, string sourceTitle, string targetTitle) {
         this.link = link;
         this.ownerId = "";
-        this.id = link.id;
-        this.sourceTitle = sourceTitle;
-        this.targetTitle = targetTitle;
-        this.draft = link.title != null ? link.title : "";
+        this.id = link != null && link.id != null ? link.id : "";
+        this.sourceTitle = sourceTitle != null ? sourceTitle : "";
+        this.targetTitle = targetTitle != null ? targetTitle : "";
+        this.draft = link != null && link.title != null ? link.title : "";
     }
 
     public AnnotationEntry(MindTopic owner, string id, bool summary, string title) {
-        this.ownerId = owner.id;
-        this.ownerTitle = owner.title;
-        this.id = id;
+        this.ownerId = owner != null && owner.id != null ? owner.id : "";
+        this.ownerTitle = owner != null && owner.title != null ? owner.title : "";
+        this.id = id != null ? id : "";
         this.summary = summary;
         this.draft = title != null ? title : "";
     }
@@ -124,12 +124,15 @@ partial class ZanMindApp {
     }
 
     static void AddBranchAnnotations(List<AnnotationEntry> entries, MindTopic owner) {
+        if (entries == null || owner == null) { return; }
         for (int i = 0; i < owner.boundaries.Count; i = i + 1) {
             MindBoundary item = owner.boundaries[i];
+            if (item == null) { continue; }
             entries.Add(new AnnotationEntry(owner, item.id, false, item.title));
         }
         for (int i = 0; i < owner.summaries.Count; i = i + 1) {
             MindSummary item = owner.summaries[i];
+            if (item == null) { continue; }
             entries.Add(new AnnotationEntry(owner, item.id, true, item.title));
         }
     }
@@ -145,17 +148,19 @@ partial class ZanMindApp {
         int fs = app != null ? app.Scale(15) : 15;
         string caption = "";
         string full = "";
-        MindRelationship? link = entry.link;
+        MindRelationship? link = entry != null ? entry.link : null;
         if (link != null) {
             // Fit each endpoint independently so even a very long source cannot hide the target.
-            string source = entry.sourceTitle;
-            string target = entry.targetTitle;
+            string source = entry.sourceTitle != null ? entry.sourceTitle : "";
+            string target = entry.targetTitle != null ? entry.targetTitle : "";
             int width = app != null ? app.Scale(270) : 270;
             caption = Ellipsis.Fit(source.Replace("\n", " ").Replace("\r", " "), width, fs) + " → "
                 + Ellipsis.Fit(target.Replace("\n", " ").Replace("\r", " "), width, fs);
             full = source + " → " + target;
         } else {
-            full = MindI18n.T(entry.summary ? "tb.summary" : "tb.boundary") + " · " + entry.ownerTitle;
+            string ownerTitle = entry != null && entry.ownerTitle != null ? entry.ownerTitle : "";
+            bool isSum = entry != null && entry.summary;
+            full = MindI18n.T(isSum ? "tb.summary" : "tb.boundary") + " · " + ownerTitle;
             caption = Ellipsis.Fit(full.Replace("\n", " ").Replace("\r", " "), app != null ? app.Scale(570) : 570, fs);
         }
         Label label = new Label(caption);

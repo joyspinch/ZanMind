@@ -67,9 +67,11 @@ partial class ZanMindApp {
         int edit = docEditSeq;
         string id = Guid.New();
         if (id == "") { ReportRecoveryError(); return; }
+        MindWorkbook wb = canvas.Workbook();
+        if (wb == null) { return; }
         MindTransfer<MindWorkbook> recoveryCopy;
         try {
-            recoveryCopy = new MindTransfer<MindWorkbook>(CloneWorkbookForSave(canvas.Workbook()));
+            recoveryCopy = new MindTransfer<MindWorkbook>(CloneWorkbookForSave(wb));
         } catch (Exception) {
             ReportRecoveryError();
             return;
@@ -139,11 +141,15 @@ partial class ZanMindApp {
     // Ordinary Save As uses a separate persistent sibling lock (MindFile).
     // A draft can become a user document even while we hold its recovery lock.
     static bool HasDocumentLock(string path) {
-        return File.Exists(Path.Combine(Path.GetDirectoryName(path), ".zanmind-" + Path.GetFileName(path) + ".lock"));
+        if (path == null || path == "") { return false; }
+        string dir = Path.GetDirectoryName(path);
+        string name = Path.GetFileName(path);
+        if (dir == null || dir == "" || name == null || name == "") { return false; }
+        return File.Exists(Path.Combine(dir, ".zanmind-" + name + ".lock"));
     }
 
     static bool IsCurrentDocument(string path) {
-        if (currentFilePath == "") { return false; }
+        if (currentFilePath == null || currentFilePath == "" || path == null || path == "") { return false; }
         string active = Path.GetFullPath(currentFilePath);
         string candidate = Path.GetFullPath(path);
 #if WINDOWS
@@ -167,7 +173,9 @@ partial class ZanMindApp {
 
     // Do not claim arbitrary maps saved or copied into this directory.
     static bool IsRecoveryArchive(string path) {
+        if (path == null || path == "") { return false; }
         string stem = Path.GetFileNameWithoutExtension(path);
+        if (stem == null || stem == "") { return false; }
         int dash = stem.IndexOf("-", 0);
         if (dash <= 0 || stem.Length != dash + 1 + 36) { return false; }
         for (int i = 0; i < dash; i = i + 1) {
