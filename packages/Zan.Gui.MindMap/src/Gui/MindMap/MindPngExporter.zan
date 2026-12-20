@@ -62,8 +62,10 @@ public class MindPngExporter {
         double minY = hasNodes ? activeLayout.minY : 0.0;
         double contentW = hasNodes ? (activeLayout.maxX - activeLayout.minX) : 200.0;
         double contentH = hasNodes ? (activeLayout.maxY - activeLayout.minY) : 120.0;
-        if (contentW < 1.0) { contentW = 1.0; }
-        if (contentH < 1.0) { contentH = 1.0; }
+        if (minX != minX) { minX = 0.0; }
+        if (minY != minY) { minY = 0.0; }
+        if (contentW != contentW || contentW < 1.0) { contentW = 1.0; }
+        if (contentH != contentH || contentH < 1.0) { contentH = 1.0; }
 
         double pad = 48.0;
         double worldW = contentW + pad * 2.0;
@@ -103,16 +105,26 @@ public class MindPngExporter {
             return false;
         }
 
+        string gid = Guid.New();
+        if (gid == "") { return false; }
+        string tmpPath = "";
+        try {
+            string? fullDir = Path.GetDirectoryName(Path.GetFullPath(path));
+            if (fullDir == null || fullDir.Length == 0) { return false; }
+            tmpPath = Path.Combine(fullDir, ".zanmind-" + gid + ".zpx1.tmp");
+        } catch (Exception) {
+            return false;
+        }
+
         Canvas off = new Canvas(imgW, imgH);
         if (off.Width() <= 0 || off.Height() <= 0) {
             off.Destroy();
             return false;
         }
 
-        string tmpPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)), ".zanmind-" + Guid.New() + ".zpx1.tmp");
         try {
-            MindTheme theme = sheet.ResolveTheme();
-            int bgArgb = MindTheme.ParseHexArgb(theme.canvasBg, 0xFFF8FAFC);
+            MindTheme? theme = sheet.ResolveTheme();
+            int bgArgb = MindTheme.ParseHexArgb(theme != null ? theme.canvasBg : "#F8FAFC", 0xFFF8FAFC);
             off.Clear(bgArgb);
 
             double extraWorldX = (((double)imgW / useScale) - worldW) * 0.5;

@@ -346,6 +346,7 @@ public partial class MindInspector : Control {
     }
 
     public override void OnPointerMove(RoutedEventArgs e) {
+        if (e == null) { return; }
         base.OnPointerMove(e);
         if (this.IsDisabled()) { return; }
         App app = this.ResolveApp(null);
@@ -376,6 +377,7 @@ public partial class MindInspector : Control {
     }
 
     public override void OnPointerDown(RoutedEventArgs e) {
+        if (e == null) { return; }
         base.OnPointerDown(e);
         if (e.handled || this.IsDisabled() || e.originalSource != this) { return; }
         App app = this.ResolveApp(null);
@@ -476,7 +478,7 @@ public partial class MindInspector : Control {
     }
 
     public override void OnWheel(RoutedEventArgs e) {
-        if (e.handled || this.IsDisabled() || e.delta == 0) { return; }
+        if (e == null || e.handled || this.IsDisabled() || e.delta == 0) { return; }
         App app = this.ResolveApp(null);
         int viewH = this.ViewportHeight(app);
         if (this.contentHeight <= viewH) { return; }
