@@ -18,6 +18,15 @@ partial class ZanMindApp {
     static string SelectTopicsLabel() { return MindI18n.T("act.select_all"); }
     static string CycleTaskLabel() { return MindI18n.T("act.cycle_task"); }
 
+    static string FormatShortcut(string keys) {
+        if (keys == null || keys.Length == 0) { return ""; }
+#if MACOS
+        return keys.Replace("Ctrl+", "Cmd+").Replace("Alt+", "Opt+");
+#else
+        return keys;
+#endif
+    }
+
     static List<ShortcutEntry> ShortcutEntries() {
         string wheel = MindI18n.T("keys.wheel");
         return new List<ShortcutEntry> {
@@ -25,39 +34,39 @@ partial class ZanMindApp {
             new ShortcutEntry("Tab", MindI18n.T("ctx.add_child") + MindI18n.T("keys.add_child_suffix")),
             new ShortcutEntry("Enter", MindI18n.T("ctx.add_sibling")),
             new ShortcutEntry("Shift+Enter", MindI18n.T("ctx.insert_parent")),
-            new ShortcutEntry("Ctrl+Enter", MindI18n.T("keys.ctrl_enter")),
-            new ShortcutEntry("Alt+↑", BranchUpLabel()),
-            new ShortcutEntry("Alt+↓", BranchDownLabel()),
+            new ShortcutEntry(FormatShortcut("Ctrl+Enter"), MindI18n.T("keys.ctrl_enter")),
+            new ShortcutEntry(FormatShortcut("Alt+↑"), BranchUpLabel()),
+            new ShortcutEntry(FormatShortcut("Alt+↓"), BranchDownLabel()),
             new ShortcutEntry(MindI18n.T("keys.dblclick_blank"), MindI18n.T("ctx.add_floating")),
             new ShortcutEntry(MindI18n.T("keys.shift_drag"), MindI18n.T("keys.marquee_select")),
 
             new ShortcutEntry(wheel, MindI18n.T("keys.zoom_pointer")),
             new ShortcutEntry("Shift+" + wheel, MindI18n.T("keys.pan_h")),
-            new ShortcutEntry("Alt+" + wheel, MindI18n.T("keys.pan_v")),
+            new ShortcutEntry(FormatShortcut("Alt+" + wheel), MindI18n.T("keys.pan_v")),
             new ShortcutEntry("Home", JumpRootLabel()),
-            new ShortcutEntry("Ctrl+Alt+E", ExpandAllLabel()),
-            new ShortcutEntry("Ctrl+Alt+C", CollapseAllLabel()),
-            new ShortcutEntry("Ctrl+A", SelectTopicsLabel()),
+            new ShortcutEntry(FormatShortcut("Ctrl+Alt+E"), ExpandAllLabel()),
+            new ShortcutEntry(FormatShortcut("Ctrl+Alt+C"), CollapseAllLabel()),
+            new ShortcutEntry(FormatShortcut("Ctrl+A"), SelectTopicsLabel()),
             new ShortcutEntry("Space", MindI18n.T("keys.toggle_fold")),
             new ShortcutEntry("F6", MindI18n.T("ctx.focus_branch")),
 
             new ShortcutEntry("Shift+Space", CycleTaskLabel()),
-            new ShortcutEntry("Ctrl+1–5", MindI18n.T("keys.toggle_priority")),
-            new ShortcutEntry("Ctrl+B", MindI18n.T("keys.toggle_bold")),
-            new ShortcutEntry("Ctrl+I", MindI18n.T("keys.toggle_italic")),
-            new ShortcutEntry("Ctrl+Shift+C", MindI18n.T("ctx.copy_style")),
-            new ShortcutEntry("Ctrl+Shift+V", MindI18n.T("ctx.paste_style")),
-            new ShortcutEntry("Ctrl+Z", MindI18n.T("tb.undo")),
-            new ShortcutEntry("Ctrl+Y", MindI18n.T("tb.redo")),
+            new ShortcutEntry(FormatShortcut("Ctrl+1–5"), MindI18n.T("keys.toggle_priority")),
+            new ShortcutEntry(FormatShortcut("Ctrl+B"), MindI18n.T("keys.toggle_bold")),
+            new ShortcutEntry(FormatShortcut("Ctrl+I"), MindI18n.T("keys.toggle_italic")),
+            new ShortcutEntry(FormatShortcut("Ctrl+Shift+C"), MindI18n.T("ctx.copy_style")),
+            new ShortcutEntry(FormatShortcut("Ctrl+Shift+V"), MindI18n.T("ctx.paste_style")),
+            new ShortcutEntry(FormatShortcut("Ctrl+Z"), MindI18n.T("tb.undo")),
+            new ShortcutEntry(FormatShortcut("Ctrl+Y"), MindI18n.T("tb.redo")),
             new ShortcutEntry("Esc", MindI18n.T("dlg.cancel")),
 
-            new ShortcutEntry("Ctrl+C", MindI18n.T("ctx.copy")),
-            new ShortcutEntry("Ctrl+V", MindI18n.T("ctx.paste")),
-            new ShortcutEntry("Ctrl+D", MindI18n.T("ctx.duplicate")),
-            new ShortcutEntry("Ctrl+K", ActionTitle("cmd.title", "Ctrl+K")),
-            new ShortcutEntry("Ctrl+F / Ctrl+H", MindI18n.T("dlg.search_title")),
-            new ShortcutEntry("Ctrl+Shift+F", ActionTitle("flt.title", "Ctrl+Shift+F")),
-            new ShortcutEntry("Ctrl+Shift+A", MindI18n.T("bar.ai")),
+            new ShortcutEntry(FormatShortcut("Ctrl+C"), MindI18n.T("ctx.copy")),
+            new ShortcutEntry(FormatShortcut("Ctrl+V"), MindI18n.T("ctx.paste")),
+            new ShortcutEntry(FormatShortcut("Ctrl+D"), MindI18n.T("ctx.duplicate")),
+            new ShortcutEntry(FormatShortcut("Ctrl+K"), ActionTitle("cmd.title", "Ctrl+K")),
+            new ShortcutEntry(FormatShortcut("Ctrl+F / Ctrl+H"), MindI18n.T("dlg.search_title")),
+            new ShortcutEntry(FormatShortcut("Ctrl+Shift+F"), ActionTitle("flt.title", "Ctrl+Shift+F")),
+            new ShortcutEntry(FormatShortcut("Ctrl+Shift+A"), MindI18n.T("bar.ai")),
             new ShortcutEntry("F5", MindI18n.T("bar.present")),
             new ShortcutEntry("F11", MindI18n.T("bar.zen"))
         };

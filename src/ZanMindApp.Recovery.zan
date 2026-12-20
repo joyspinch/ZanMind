@@ -28,24 +28,29 @@ partial class ZanMindApp {
     }
 
     static void StartRecovery(App app, bool offerRestore) {
-        string directory = "";
+        string portable = PortableDataDir();
+        if (portable != "") {
+            recoveryDirectory = Path.Combine(portable, "recovery");
+        } else {
+            string directory = "";
 #if WINDOWS
-        directory = Environment.GetEnvironmentVariable("LOCALAPPDATA");
+            directory = Environment.GetEnvironmentVariable("LOCALAPPDATA");
 #elif MACOS
-        string home = Environment.GetEnvironmentVariable("HOME");
-        if (home != null && home != "") { directory = Path.Combine(home, "Library/Application Support"); }
-#else
-        directory = Environment.GetEnvironmentVariable("XDG_STATE_HOME");
-        if (directory == null || !Path.IsPathRooted(directory)) {
             string home = Environment.GetEnvironmentVariable("HOME");
-            if (home != null && home != "") { directory = Path.Combine(home, ".local/state"); }
-        }
+            if (home != null && home != "") { directory = Path.Combine(home, "Library/Application Support"); }
+#else
+            directory = Environment.GetEnvironmentVariable("XDG_STATE_HOME");
+            if (directory == null || !Path.IsPathRooted(directory)) {
+                string home = Environment.GetEnvironmentVariable("HOME");
+                if (home != null && home != "") { directory = Path.Combine(home, ".local/state"); }
+            }
 #endif
-        if (directory == null || directory == "" || !Path.IsPathRooted(directory)) {
-            ReportRecoveryError();
-            return;
+            if (directory == null || directory == "" || !Path.IsPathRooted(directory)) {
+                ReportRecoveryError();
+                return;
+            }
+            recoveryDirectory = Path.Combine(directory, "ZanMind/recovery");
         }
-        recoveryDirectory = Path.Combine(directory, "ZanMind/recovery");
         StopRecoveryTimer();
         Timer timer = new Timer(5000, () => { app.Post(WriteRecoveryDraft); });
         recoveryTimer = timer;
@@ -274,7 +279,8 @@ partial class ZanMindApp {
         keep.ControlId = "RecoveryLater";
         restore.ClassName = "primary small";
         keep.ClassName = "secondary small";
-        restore.Click.Add(() => {
+        MindUiScope scope = new MindUiScope();
+        scope.OnClick(restore, () => {
             if (canvas == null || documentPrompt != dialog || !CanOfferRecovery(generation, load)) { dialog.Hide(); return; }
             accepted = true;
             dialog.Hide();
@@ -285,20 +291,14 @@ partial class ZanMindApp {
             RefreshWindowTitle();
             RefreshStatusBar();
         });
-        keep.Click.Add(() => { dialog.Hide(); });
-        next.Click.Add(() => {
+        scope.OnClick(keep, () => { dialog.Hide(); });
+        scope.OnClick(next, () => {
             dialog.Hide();
             if (CanOfferRecovery(generation, load)) { FindRecoveryDraft(app, path); }
         });
-        dialog.Close.Add(() => {
+        scope.BindModal(dialog, app, () => {
             if (!accepted) { ReleaseRecoveryLock(path, draftLock); }
             documentPrompt = null;
-            app.Post(() => {
-                restore.Click.Clear();
-                keep.Click.Clear();
-                next.Click.Clear();
-                dialog.Close.Clear();
-            });
         });
         List<Control> actions = new List<Control> { keep };
         if (hasNext) { actions.Add(next); }

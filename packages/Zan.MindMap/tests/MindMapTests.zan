@@ -2263,7 +2263,45 @@ public class MindMapTests {
             "BatchUpdateTopics, SearchWorkbook and ReplaceInSheet handle null collections safely");
     }
 
+    private static void TestUndoableRemoveSheet() {
+        MindWorkbook wb = MindWorkbook.CreateBlank("Sheet A");
+        MindHistory history = new MindHistory();
+        MindSheet sheetA = wb.ActiveSheet();
+        string rootA = sheetA.rootTopic.id;
+        MindEditorOps.AddSheet(wb, "Sheet B");
+        MindSheet sheetB = wb.ActiveSheet();
+        string idB = sheetB.id;
+        MindTopic childB = sheetB.rootTopic.AddChild("Keep Me");
+        MindEditorOps.AddSheet(wb, "Sheet C");
+        string idC = wb.ActiveSheet().id;
+
+        // Remove middle sheet B with Undo support
+        wb.activeSheetIndex = 1;
+        MindMapTests.Assert(MindEditorOps.RemoveSheet(wb, history, childB.id, 1, "Remove Sheet B"),
+            "undoable RemoveSheet succeeds");
+        MindMapTests.Assert(wb.sheets.Count == 2 && wb.sheets[0].id == sheetA.id && wb.sheets[1].id == idC,
+            "removed sheet is gone and remaining sheets keep order");
+        MindMapTests.Assert(history.CanUndo(), "RemoveSheet records undo entry");
+
+        // Undo restores sheet B at index 1 with its content and selection
+        string restoredSel = history.Undo(wb, rootA);
+        MindMapTests.Assert(wb.sheets.Count == 3 && wb.activeSheetIndex == 1 && wb.ActiveSheet().id == idB,
+            "undo restores removed sheet at original index");
+        MindMapTests.Assert(wb.ActiveSheet().FindTopic(childB.id) != null && restoredSel == childB.id,
+            "undo restores removed sheet topics and selection");
+
+        // Redo removes sheet B again
+        history.Redo(wb, restoredSel);
+        MindMapTests.Assert(wb.sheets.Count == 2 && wb.sheets[1].id == idC,
+            "redo removes sheet again");
+
+        // Cannot remove the last remaining sheet
+        MindMapTests.Assert(MindEditorOps.RemoveSheet(wb, history, rootA, 1, "Remove C"), "remove second-to-last sheet");
+        MindMapTests.Assert(!MindEditorOps.RemoveSheet(wb, history, rootA, 0, "Remove A"), "cannot remove last sheet");
+    }
+
     private static int RunTests() {
+        MindMapTests.TestUndoableRemoveSheet();
         MindMapTests.TestConcurrentIds();
         MindMapTests.TestExportSecurityHardening();
         MindMapTests.TestNullSafetyRounds51to57();

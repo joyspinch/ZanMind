@@ -69,6 +69,17 @@ public class MindHistory {
         this.PushEntry(entry);
     }
 
+    public void RecordRemovedSheet(MindWorkbook wb, int index, string selectedId, string label) {
+        if (wb == null || wb.sheets == null || index < 0 || index >= wb.sheets.Count) { return; }
+        MindSheet removed = wb.sheets[index];
+        if (removed == null) { return; }
+        MindHistoryEntry entry = new MindHistoryEntry(label, index, removed.CloneDeep(), selectedId);
+        entry.restoreCreated = true;
+        MindSheet? active = wb.ActiveSheet();
+        entry.previousSheetId = active != null ? active.id : "";
+        this.PushEntry(entry);
+    }
+
     public bool CanUndo() {
         return this.undoStack.Count > 0;
     }
@@ -132,11 +143,16 @@ public class MindHistory {
                 entry.restoreCreated = false;
                 entry.removeCreated = true;
                 int at = entry.sheetIndex < wb.sheets.Count ? entry.sheetIndex : wb.sheets.Count;
+                if (at < 0) { at = 0; }
                 wb.sheets.Insert(at, entry.sheetSnapshot.CloneDeep());
                 wb.activeSheetIndex = at;
                 wb.dirty = true;
                 destination.Add(entry);
                 MindSheet activeRestored = wb.ActiveSheet();
+                if (activeRestored != null && entry.selectedTopicId != null && entry.selectedTopicId.Length > 0
+                    && activeRestored.FindTopic(entry.selectedTopicId) != null) {
+                    return entry.selectedTopicId;
+                }
                 return (activeRestored != null && activeRestored.rootTopic != null) ? activeRestored.rootTopic.id : "";
             }
             if (index < 0) {
@@ -965,6 +981,16 @@ public partial class MindEditorOps {
         }
         wb.dirty = true;
         return true;
+    }
+
+    public static bool RemoveSheet(MindWorkbook wb, MindHistory? history, string selectedId, int index, string label) {
+        if (wb == null || wb.sheets.Count <= 1) { return false; }
+        if (index < 0 || index >= wb.sheets.Count) { return false; }
+        string undoLabel = (label != null && label.Length > 0) ? label : MindI18n.T("undo.remove_sheet");
+        if (history != null) {
+            history.RecordRemovedSheet(wb, index, selectedId, undoLabel);
+        }
+        return MindEditorOps.RemoveSheet(wb, index);
     }
 
     public static bool RenameSheet(MindWorkbook wb, int index, string title) {

@@ -710,6 +710,15 @@ public partial class MindCanvas : Control {
         }
     }
 
+    private static string FormatMenuShortcut(string keys) {
+        if (keys == null || keys.Length == 0) { return ""; }
+#if MACOS
+        return keys.Replace("Ctrl+", "Cmd+").Replace("Alt+", "Opt+");
+#else
+        return keys;
+#endif
+    }
+
     public void RemoveActiveSheet() {
         this.CommitEditIfActive();
         this.CancelLinkMode();
@@ -721,11 +730,14 @@ public partial class MindCanvas : Control {
         int cur = wb.activeSheetIndex;
         if (cur < 0 || cur >= wb.sheets.Count) { cur = 0; }
         MindSheet? curSheet = wb.sheets[cur];
-        string removedId = curSheet != null ? curSheet.id : "";
-        if (MindEditorOps.RemoveSheet(wb, cur)) {
-            if (removedId != null && removedId.Length > 0) { this.history.ForgetSheet(removedId); }
+        string removedTitle = (curSheet != null && curSheet.title != null && curSheet.title.Trim().Length > 0)
+            ? curSheet.title.Trim() : MindI18n.TFmt("app.sheet_default", Convert.ToString(cur + 1));
+        if (MindEditorOps.RemoveSheet(wb, this.history, this.selectedTopicId, cur, MindI18n.T("undo.remove_sheet"))) {
             this.dirty = true;
             this.SwitchSheet(wb.activeSheetIndex);
+            string msg = MindI18n.TFmt("status.sheet_removed", removedTitle);
+            this.SetStatus(msg);
+            this.EmitFeedback("undo", msg);
         }
     }
 
@@ -781,8 +793,8 @@ public partial class MindCanvas : Control {
             items.Add(MenuItem.Separator());
             items.Add(MenuItem.Shortcut(MindI18n.T("ctx.cycle_task"), "list-check", "Shift+Space", MindCanvas.CtxCycleTask));
             if (!isRoot) {
-                items.Add(MenuItem.Shortcut(MindI18n.T("ctx.move_up"), "arrow-up", "Alt+↑", MindCanvas.CtxMoveUp));
-                items.Add(MenuItem.Shortcut(MindI18n.T("ctx.move_down"), "arrow-down", "Alt+↓", MindCanvas.CtxMoveDown));
+                items.Add(MenuItem.Shortcut(MindI18n.T("ctx.move_up"), "arrow-up", MindCanvas.FormatMenuShortcut("Alt+↑"), MindCanvas.CtxMoveUp));
+                items.Add(MenuItem.Shortcut(MindI18n.T("ctx.move_down"), "arrow-down", MindCanvas.FormatMenuShortcut("Alt+↓"), MindCanvas.CtxMoveDown));
             }
             items.Add(MenuItem.Item(MindI18n.T("ctx.create_relationship"), "link-plus", MindCanvas.CtxLinkMode));
             items.Add(MenuItem.Item(MindI18n.T("insp.link_topic"), "link", MindCanvas.CtxLinkTopic));
@@ -795,14 +807,14 @@ public partial class MindCanvas : Control {
                 this.focusedTopicId.Length > 0 ? MindI18n.T("ctx.exit_focus") : MindI18n.T("ctx.focus_branch"),
                 "target", "F6", MindCanvas.CtxFocusBranch));
             items.Add(MenuItem.Separator());
-            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.copy_style"), "palette", "Ctrl+Shift+C", MindCanvas.CtxCopyStyle));
+            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.copy_style"), "palette", MindCanvas.FormatMenuShortcut("Ctrl+Shift+C"), MindCanvas.CtxCopyStyle));
             if (this.copiedStyle != null) {
-                items.Add(MenuItem.Shortcut(MindI18n.T("ctx.paste_style"), "brush", "Ctrl+Shift+V", MindCanvas.CtxPasteStyle));
+                items.Add(MenuItem.Shortcut(MindI18n.T("ctx.paste_style"), "brush", MindCanvas.FormatMenuShortcut("Ctrl+Shift+V"), MindCanvas.CtxPasteStyle));
             }
-            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.copy"), "copy", "Ctrl+C", MindCanvas.CtxCopy));
-            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.cut"), "", "Ctrl+X", MindCanvas.CtxCut));
-            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.paste"), "clipboard", "Ctrl+V", MindCanvas.CtxPaste));
-            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.duplicate"), "", "Ctrl+D", MindCanvas.CtxDuplicate));
+            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.copy"), "copy", MindCanvas.FormatMenuShortcut("Ctrl+C"), MindCanvas.CtxCopy));
+            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.cut"), "", MindCanvas.FormatMenuShortcut("Ctrl+X"), MindCanvas.CtxCut));
+            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.paste"), "clipboard", MindCanvas.FormatMenuShortcut("Ctrl+V"), MindCanvas.CtxPaste));
+            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.duplicate"), "", MindCanvas.FormatMenuShortcut("Ctrl+D"), MindCanvas.CtxDuplicate));
             int selCount = this.SelectedTopicIds().Count;
             string delLabel = selCount > 1 ? MindI18n.TFmt("ctx.delete_selected", Convert.ToString(selCount)) : MindI18n.T("ctx.delete");
             MenuItem del = MenuItem.Shortcut(delLabel, "trash", "Del", MindCanvas.CtxDelete);
@@ -816,10 +828,10 @@ public partial class MindCanvas : Control {
         } else {
             items.Add(MenuItem.Item(MindI18n.T("ctx.add_floating"), "plus", MindCanvas.CtxAddFloatingHere));
             items.Add(MenuItem.Separator());
-            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.expand_all"), "arrows-maximize", "Ctrl+Alt+E", MindCanvas.CtxExpandAll));
-            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.collapse_all"), "arrows-minimize", "Ctrl+Alt+C", MindCanvas.CtxCollapseAll));
+            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.expand_all"), "arrows-maximize", MindCanvas.FormatMenuShortcut("Ctrl+Alt+E"), MindCanvas.CtxExpandAll));
+            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.collapse_all"), "arrows-minimize", MindCanvas.FormatMenuShortcut("Ctrl+Alt+C"), MindCanvas.CtxCollapseAll));
             items.Add(MenuItem.Shortcut(MindI18n.T("ctx.fit_view"), "maximize", "", MindCanvas.CtxFitView));
-            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.reset_zoom"), "", "Ctrl+0", MindCanvas.CtxResetZoom));
+            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.reset_zoom"), "", MindCanvas.FormatMenuShortcut("Ctrl+0"), MindCanvas.CtxResetZoom));
             if (this.focusedTopicId.Length > 0) {
                 items.Add(MenuItem.Item(MindI18n.T("ctx.exit_focus"), "target", MindCanvas.CtxFocusBranch));
             }
@@ -828,8 +840,8 @@ public partial class MindCanvas : Control {
             items.Add(MenuItem.Item(this.showGrid ? MindI18n.T("insp.grid_on") : MindI18n.T("insp.grid_off"), "layout-grid", MindCanvas.CtxToggleGrid));
             if (hasSel) {
                 items.Add(MenuItem.Separator());
-                items.Add(MenuItem.Shortcut(MindI18n.T("ctx.paste"), "clipboard", "Ctrl+V", MindCanvas.CtxPaste));
-                items.Add(MenuItem.Shortcut(MindI18n.T("ctx.copy"), "copy", "Ctrl+C", MindCanvas.CtxCopy));
+                items.Add(MenuItem.Shortcut(MindI18n.T("ctx.paste"), "clipboard", MindCanvas.FormatMenuShortcut("Ctrl+V"), MindCanvas.CtxPaste));
+                items.Add(MenuItem.Shortcut(MindI18n.T("ctx.copy"), "copy", MindCanvas.FormatMenuShortcut("Ctrl+C"), MindCanvas.CtxCopy));
             }
         }
 

@@ -1,0 +1,79 @@
+using System;
+using System.IO;
+using Zan.Account;
+using Zan.Account.UI;
+using Zan.Gui;
+using MindMap;
+
+partial class ZanMindApp {
+    static string MindAccountDataDir() {
+        string settingsPath = SettingsFilePath();
+        if (settingsPath != null && settingsPath != "") {
+            string dir = Path.GetDirectoryName(settingsPath);
+            if (dir != null && dir != "") { return dir; }
+        }
+        return "";
+    }
+
+    public static AccountEntitlement ActiveMindEntitlement() {
+        long nowUnix = DateTime.GetCurrentUnixMilliseconds() / 1000L;
+        AccountSession sess = AccountSessionStore.Load(MindAccountDataDir());
+        if (sess == null || !sess.IsAuthenticated()) {
+            return AccountEntitlement.CommunityDefault(MindCollabBridge.ProductId);
+        }
+        return sess.EffectiveEntitlementVerified(MindCollabBridge.ProductId, nowUnix, null, false);
+    }
+
+    // 商业功能服务端强校验入口（基础导图编辑免登录离线可用；collab/ai/cloud_sync 走服务端实时校验+签名宽限）。
+    public static async AccountEntitlementVerifyResult VerifyMindCommercialFeatureAsync(
+        string featureKey, bool requireOnline) {
+        string dir = MindAccountDataDir();
+        AccountSession sess = AccountSessionStore.Load(dir);
+        return await AccountEntitlementGuard.CheckCommercialFeatureAsync(
+            sess, MindCollabBridge.ProductId, featureKey, dir, null, requireOnline);
+    }
+
+    public static string AccountStatusBadge() {
+        AccountSession sess = AccountSessionStore.Load(MindAccountDataDir());
+        if (sess == null || !sess.IsAuthenticated()) {
+            return "";
+        }
+        AccountEntitlement ent = ActiveMindEntitlement();
+        string who = (sess.displayName != null && sess.displayName.Trim() != "")
+            ? sess.displayName.Trim()
+            : (sess.username != null ? sess.username.Trim() : "");
+        string ed = (ent != null && ent.edition != null && ent.edition.Trim() != "")
+            ? ent.edition.Trim().ToUpper()
+            : "PRO";
+        return who != "" ? (who + " (" + ed + ")") : ed;
+    }
+
+    public static string ResolveMindCollabJwt() {
+        AccountSession sess = AccountSessionStore.Load(MindAccountDataDir());
+        if (sess == null || !sess.IsAuthenticated()) { return ""; }
+        return sess.ResolveCollabBearer();
+    }
+
+    public void OnOpenAccountDialog() {
+        OpenAccountDialog();
+    }
+
+    static void OpenAccountDialog() {
+        if (ui == null) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
+        string dataDir = MindAccountDataDir();
+        AccountSession cur = AccountSessionStore.Load(dataDir);
+        AccountReleaseConfig rel = AccountReleaseConfig.Current();
+        string defSrv = rel.ResolveAccountServerUrl("");
+        AccountLoginDialog.Show(app, rel.ResolveAppTitle("ZanMind"), MindCollabBridge.ProductId, defSrv, dataDir, cur, (AccountSession updated) => {
+            AccountEntitlement ent = ActiveMindEntitlement();
+            string msg = updated != null
+                ? MindI18n.TFmt("account.logged_in", ent.SummaryLine())
+                : MindI18n.T("account.logged_out");
+            SetStatusMessage(msg);
+            ShowToast("info", msg);
+            RefreshStatusBar();
+        });
+    }
+}

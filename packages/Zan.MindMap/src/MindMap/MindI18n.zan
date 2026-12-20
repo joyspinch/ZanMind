@@ -633,6 +633,15 @@ public class MindI18n {
         MindI18n.AddEntry("undo.toggle_bold", "切换加粗", "切換加粗", "Toggle bold", "Alternar negrita");
         MindI18n.AddEntry("undo.toggle_italic", "切换斜体", "切換斜體", "Toggle italic", "Alternar cursiva");
         MindI18n.AddEntry("undo.rename_sheet", "重命名画布", "重新命名畫布", "Rename sheet", "Renombrar hoja");
+        MindI18n.AddEntry("undo.remove_sheet", "删除画布", "刪除畫布", "Delete sheet", "Eliminar hoja");
+        MindI18n.AddEntry("status.sheet_removed", "已删除画布「{0}」", "已刪除畫布「{0}」", "Deleted sheet \"{0}\"", "Hoja eliminada \"{0}\"");
+        MindI18n.AddEntry("ai.presets", "快捷预设", "快速預設", "Quick Presets", "Preajustes");
+        MindI18n.AddEntry("account.title", "账户", "帳戶", "Account", "Cuenta");
+        MindI18n.AddEntry("account.sign_in", "登录 / 切换账户", "登入 / 切換帳戶", "Sign In / Switch", "Iniciar / Cambiar");
+        MindI18n.AddEntry("account.manage", "Zan 账户与权益", "Zan 帳戶與權益", "Zan Account & Plan", "Cuenta y plan Zan");
+        MindI18n.AddEntry("account.logged_in", "已登录 Zan 账户 · {0}", "已登入 Zan 帳戶 · {0}", "Signed in · {0}", "Sesión iniciada · {0}");
+        MindI18n.AddEntry("account.logged_out", "已退出 Zan 账户", "已登出 Zan 帳戶", "Signed out of Zan Account", "Sesión cerrada en Zan");
+        MindI18n.AddEntry("account.portable_mode", "便携模式", "可攜模式", "Portable", "Portátil");
         MindI18n.AddEntry("topic.branch_numbered", "分支主题 {0}", "分支主題 {0}", "Main Topic {0}", "Tema Principal {0}");
 
         // Command Stack Undo Labels

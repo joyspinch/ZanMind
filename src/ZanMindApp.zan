@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using Zan.Json;
+using Zan.Account;
 using Zan.Gui;
 using Zan.Gui.Backend;
 using Zan.Gui.Markup;
@@ -112,6 +113,7 @@ partial class ZanMindApp : Form {
         binder.Handle("OnToggleZenMode", this.OnToggleZenMode);
         binder.Handle("OnOpenCommandPalette", this.OnOpenCommandPalette);
         binder.Handle("OnPrintPdf", this.OnPrintPdf);
+        binder.Handle("OnOpenAccountDialog", this.OnOpenAccountDialog);
         binder.Handle("OnCycleLanguage", this.OnCycleLanguage);
         binder.Handle("OnZoomOut", this.OnZoomOut);
         binder.Handle("OnZoomReset", this.OnZoomReset);
@@ -417,14 +419,6 @@ partial class ZanMindApp : Form {
             RefreshStatusBar();
             return;
         }
-        if (canvas.IsDirty()) {
-            // 目前只有工作簿级 dirty 状态，没有单画布落盘能力；
-            // 先拦下关闭，要求先保存，避免关掉画布丢掉未保存内容。
-            transientStatus = MindI18n.T("file.save_first");
-            SyncSheetTabs();
-            RefreshStatusBar();
-            return;
-        }
         if (idx != wb.activeSheetIndex) {
             canvas.SwitchSheet(idx);
         }
@@ -550,24 +544,26 @@ partial class ZanMindApp : Form {
             bool canU = hist != null && hist.CanUndo();
             undoBtn.Disabled = !canU;
             string uLbl = canU && hist.UndoLabel() != null ? hist.UndoLabel() : "";
-            undoBtn.Tip = uLbl.Length > 0 ? (MindI18n.T("tb.undo") + " · " + uLbl + " (Ctrl+Z)") : MindI18n.T("tb.undo") + " (Ctrl+Z)";
+            string uKey = " (" + FormatShortcut("Ctrl+Z") + ")";
+            undoBtn.Tip = uLbl.Length > 0 ? (MindI18n.T("tb.undo") + " · " + uLbl + uKey) : MindI18n.T("tb.undo") + uKey;
         }
         if (redoBtn != null) {
             bool canR = hist != null && hist.CanRedo();
             redoBtn.Disabled = !canR;
             string rLbl = canR && hist.RedoLabel() != null ? hist.RedoLabel() : "";
-            redoBtn.Tip = rLbl.Length > 0 ? (MindI18n.T("tb.redo") + " · " + rLbl + " (Ctrl+Y)") : MindI18n.T("tb.redo") + " (Ctrl+Y)";
+            string rKey = " (" + FormatShortcut("Ctrl+Y") + ")";
+            redoBtn.Tip = rLbl.Length > 0 ? (MindI18n.T("tb.redo") + " · " + rLbl + rKey) : MindI18n.T("tb.redo") + rKey;
         }
 
-        SetButtonTip(tb.ItemAt(0), "Ctrl+N");
-        SetButtonTip(tb.ItemAt(1), "Ctrl+T");
-        SetButtonTip(tb.ItemAt(2), "Ctrl+O");
-        SetButtonTip(tb.ItemAt(4), "Ctrl+S");
+        SetButtonTip(tb.ItemAt(0), FormatShortcut("Ctrl+N"));
+        SetButtonTip(tb.ItemAt(1), FormatShortcut("Ctrl+T"));
+        SetButtonTip(tb.ItemAt(2), FormatShortcut("Ctrl+O"));
+        SetButtonTip(tb.ItemAt(4), FormatShortcut("Ctrl+S"));
         SetButtonTip(tb.ItemAt(9), "Tab");
         SetButtonTip(tb.ItemAt(10), "Enter");
-        SetButtonTip(tb.ItemAt(16), "Ctrl+F / Ctrl+H");
+        SetButtonTip(tb.ItemAt(16), FormatShortcut("Ctrl+F / Ctrl+H"));
         SetButtonTip(tb.ItemAt(17), "F6");
-        SetButtonTip(tb.ItemAt(19), "Ctrl+,");
+        SetButtonTip(tb.ItemAt(19), FormatShortcut("Ctrl+,"));
 
         SetButtonChecked(tb.ItemAt(13), canvas.IsLinkMode());
         SetButtonChecked(tb.ItemAt(17), canvas.IsFocusedBranch());
@@ -612,7 +608,8 @@ partial class ZanMindApp : Form {
     static void RefreshWindowTitle() {
         if (ui == null || canvas == null) { return; }
         string dirtyMark = canvas.IsDirty() ? " *" : "";
-        ui.SetTitle("ZanMind — " + DocumentDisplayName() + dirtyMark);
+        string appTitle = AccountReleaseConfig.Current().ResolveAppTitle("ZanMind");
+        ui.SetTitle(appTitle + " — " + DocumentDisplayName() + dirtyMark);
     }
 
     static string DocumentDisplayName() {
@@ -674,6 +671,9 @@ partial class ZanMindApp : Form {
         int pct = ZoomPercent();
         sb.SetText(2, MindI18n.TFmt("app.zoom_status", Convert.ToString(pct)));
         string rightTag = canvas.IsDirty() ? MindI18n.T("app.unsaved") : MindI18n.T("app.xmind_compat");
+        string accBadge = AccountStatusBadge();
+        if (accBadge.Length > 0) { rightTag = accBadge + " · " + rightTag; }
+        if (IsPortableMode()) { rightTag = MindI18n.T("account.portable_mode") + " · " + rightTag; }
         string pomo = FormatPomodoroBadge();
         if (pomo.Length > 0) { rightTag = pomo + " · " + rightTag; }
         sb.SetText(3, rightTag);
