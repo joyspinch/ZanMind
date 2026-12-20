@@ -562,6 +562,7 @@ public class MindLayoutResult {
 
         for (int i = 0; i < this.nodes.Count; i = i + 1) {
             MindLayoutNode n = this.nodes[i];
+            if (n.x != n.x || n.y != n.y || n.w != n.w || n.h != n.h) { continue; }
             if (!hasAny) {
                 loX = n.x;
                 loY = n.y;
@@ -578,6 +579,7 @@ public class MindLayoutResult {
 
         for (int i = 0; i < this.boundaries.Count; i = i + 1) {
             MindLayoutBoundary b = this.boundaries[i];
+            if (b.x != b.x || b.y != b.y || b.w != b.w || b.h != b.h) { continue; }
             if (!hasAny) {
                 loX = b.x;
                 loY = b.y;
@@ -594,7 +596,8 @@ public class MindLayoutResult {
 
         for (int i = 0; i < this.summaries.Count; i = i + 1) {
             MindLayoutSummary sm = this.summaries[i];
-            if (hasAny) {
+            if (hasAny && sm.braceX == sm.braceX && sm.braceTopY == sm.braceTopY && sm.braceBottomY == sm.braceBottomY
+                && sm.nodeX == sm.nodeX && sm.nodeY == sm.nodeY && sm.nodeW == sm.nodeW && sm.nodeH == sm.nodeH) {
                 if (sm.braceX < loX) { loX = sm.braceX; }
                 if (sm.braceX > hiX) { hiX = sm.braceX; }
                 if (sm.braceTopY < loY) { loY = sm.braceTopY; }
@@ -658,7 +661,7 @@ public class MindLayoutResult {
     }
 
     private static double SqrtD(double v) {
-        if (v <= 0.0) { return 0.0; }
+        if (v <= 0.0 || v != v) { return 0.0; }
         double x = v;
         for (int i = 0; i < 16; i = i + 1) {
             x = 0.5 * (x + v / x);

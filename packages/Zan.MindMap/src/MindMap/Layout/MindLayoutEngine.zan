@@ -267,12 +267,12 @@ public partial class MindLayoutEngine {
         }
 
         // 应用节点级 MindStyle 覆盖
-        MindStyle st = topic.style;
+        MindStyle? st = topic.style;
         if (st != null) {
-            if (st.fillColor.Length > 0) { n.fillColor = st.fillColor; }
-            if (st.textColor.Length > 0) { n.textColor = st.textColor; }
-            if (st.borderColor.Length > 0) { n.borderColor = st.borderColor; }
-            if (st.lineColor.Length > 0) { n.branchColor = st.lineColor; }
+            if (st.fillColor != null && st.fillColor.Length > 0) { n.fillColor = st.fillColor; }
+            if (st.textColor != null && st.textColor.Length > 0) { n.textColor = st.textColor; }
+            if (st.borderColor != null && st.borderColor.Length > 0) { n.borderColor = st.borderColor; }
+            if (st.lineColor != null && st.lineColor.Length > 0) { n.branchColor = st.lineColor; }
             if (st.fontFamily != null && st.fontFamily.Length > 0) { n.fontFamily = st.fontFamily; }
             if (st.fontSize > 0) { n.fontSize = st.fontSize; }
             if (st.fontBold) { n.bold = true; }
@@ -281,7 +281,7 @@ public partial class MindLayoutEngine {
             if (st.borderWidth >= 0) { n.borderWidth = st.borderWidth; }
             if (st.shape != MindNodeShape.Auto) { n.shape = st.shape; }
         }
-        if (n.shape == MindNodeShape.Underline && (st == null || st.borderColor.Length == 0)) {
+        if (n.shape == MindNodeShape.Underline && (st == null || st.borderColor == null || st.borderColor.Length == 0)) {
             n.borderColor = n.branchColor;
         }
 
@@ -312,7 +312,9 @@ public partial class MindLayoutEngine {
 
         // 附加徽标/图标/标签/图片尺寸留白
         double leftMarkerW = topic.markers.Count > 0 ? ((double)topic.markers.Count * 18.0 + 4.0) : 0.0;
-        double rightIconW = (topic.note.Length > 0 || topic.href.Length > 0) ? 18.0 : 0.0;
+        bool hasNote = topic.note != null && topic.note.Length > 0;
+        bool hasHref = topic.href != null && topic.href.Length > 0;
+        double rightIconW = (hasNote || hasHref) ? 18.0 : 0.0;
 
         double labelsW = 0.0;
         double labelsH = 0.0;
@@ -372,6 +374,7 @@ public partial class MindLayoutEngine {
 
     // Limit only the rendered caption. The original label remains editable and serializable.
     public static string FitCaption(string value, double width, int fontSize, ITextMeasurer tm) {
+        if (value == null || value.Length == 0 || tm == null) { return ""; }
         string text = value.Replace("\r", " ").Replace("\n", " ");
         if (tm.MeasureWidth(text, fontSize, false) <= width) { return text; }
         int[] cp = new int[1];
@@ -689,15 +692,16 @@ public partial class MindLayoutEngine {
     }
 
     private static void ApplyBoundaryVerticalPadding(MindLayoutItem parent, bool reverse) {
-        if (parent.topic.boundaries.Count == 0 || parent.children.Count == 0) { return; }
+        if (parent == null || parent.topic == null || parent.topic.boundaries.Count == 0 || parent.children.Count == 0) { return; }
         for (int b = 0; b < parent.topic.boundaries.Count; b = b + 1) {
             MindBoundary bnd = parent.topic.boundaries[b];
+            if (bnd == null) { continue; }
             int rs = bnd.rangeStart;
             int re = bnd.rangeEnd;
             if (rs < 0) { rs = 0; }
             if (re >= parent.children.Count) { re = parent.children.Count - 1; }
             if (rs <= re) {
-                double topAdd = MindLayoutEngine.BOUNDARY_PAD + (bnd.title.Length > 0 ? MindLayoutEngine.BOUNDARY_TITLE_H : 0.0);
+                double topAdd = MindLayoutEngine.BOUNDARY_PAD + (bnd.title != null && bnd.title.Length > 0 ? MindLayoutEngine.BOUNDARY_TITLE_H : 0.0);
                 MindLayoutItem top = parent.children[reverse ? re : rs];
                 MindLayoutItem bottom = parent.children[reverse ? rs : re];
                 top.extraTopPad = MindLayoutEngine.MaxD(top.extraTopPad, topAdd);
@@ -819,7 +823,7 @@ public partial class MindLayoutEngine {
     }
 
     private static double SqrtD(double v) {
-        if (v <= 0.0) { return 0.0; }
+        if (v <= 0.0 || v != v) { return 0.0; }
         double x = v;
         for (int i = 0; i < 16; i = i + 1) {
             x = 0.5 * (x + v / x);
