@@ -20,7 +20,11 @@ class StageLifetime {
         string before = File.ReadAllText(target);
         bool rejected = false;
         try {
+#if QA_NAMED_STAGE
+            MindFile.WriteNamedBytesChecked(target, new byte[1], (string path) => false, true);
+#else
             MindFile.WriteBytesChecked(target, new byte[1], (string path) => false, true);
+#endif
         } catch (IOException ex) {
             rejected = ex.Message == MindFile.SaveConflict;
         }
@@ -28,7 +32,11 @@ class StageLifetime {
         byte[] bytes = new byte[2];
         bytes[0] = (byte)(65 + round % 26);
         bytes[1] = 10;
+#if QA_NAMED_STAGE
+        MindFile.WriteNamedBytesChecked(target, bytes, (string path) => true, true);
+#else
         MindFile.WriteBytesChecked(target, bytes, (string path) => true, true);
+#endif
         byte[] saved = File.ReadAllBytes(target);
         if (saved.Length != 2 || saved[0] != bytes[0] || saved[1] != 10) { throw new IOException("Lost retry"); }
     }

@@ -22,6 +22,7 @@ QA_INPUTS = ('snapshot_creation.py', 'recovery_rotation.py', 'RouteSvg.zan', 'ro
              'SaveMetadataBarrier.zan', 'storage_metadata_late.py', 'storage_stage_integrity.py',
              'CreateStageBarrier.zan', 'WindowsLinkBarrier.zan', 'storage_windows_replace.py', 'storage_late_permissions.py',
              'storage_stage_identity.py', 'storage_stage_attachments.py', 'storage_stage_permissions.py',
+             'storage_destination_identity.py',
              'storage_sharing.py', 'storage_interruption.py', 'verify_delivery.py')
 
 
@@ -74,6 +75,7 @@ function python {
             ($args -contains 'qa/storage_metadata.py' -and $env:FAULT -eq 'metadata') -or
             ($args -contains 'qa/storage_stage_integrity.py' -and $env:FAULT -eq 'stage') -or
             ($args -contains 'qa/storage_stage_identity.py' -and $env:FAULT -eq 'stage-id') -or
+            ($args -contains 'qa/storage_destination_identity.py' -and $env:FAULT -eq 'destination-id') -or
             ($args -contains 'qa/storage_stage_attachments.py' -and $env:FAULT -eq 'stage-attachment') -or
             ($args -contains 'qa/storage_stage_permissions.py' -and $env:FAULT -eq 'stage-permission') -or
             ($args -contains 'qa/ai_branch_changes.py' -and $env:FAULT -eq 'branches')) {
@@ -234,6 +236,7 @@ $global:LASTEXITCODE = 0
         for fault, step in [('acl', 'qa/storage_windows.ps1'), ('metadata', 'qa/storage_metadata.py'),
                             ('late', 'qa/test_storage_late.ps1'), ('stage', 'qa/storage_stage_integrity.py'),
                             ('stage-id', 'qa/storage_stage_identity.py'),
+                            ('destination-id', 'qa/storage_destination_identity.py'),
                             ('stage-attachment', 'qa/storage_stage_attachments.py'),
                             ('stage-permission', 'qa/storage_stage_permissions.py'),
                             ('branches', 'qa/ai_branch_changes.py')]:
@@ -350,6 +353,7 @@ $global:LASTEXITCODE = 0
                      '../sdk/packages/Zan.Gui/src/Zan/Gui/icons/tabler.json', 'scripts/portable/Update.zan',
                      'scripts/portable/trust.ps1', '../sdk/VERSION', 'qa/storage_metadata.py',
                      'qa/ai_branch_changes.py', 'qa/storage_stage_integrity.py', 'qa/storage_stage_identity.py',
+                     'qa/storage_destination_identity.py',
                      'qa/storage_stage_attachments.py', 'qa/storage_stage_permissions.py', 'qa/storage_sharing.py'):
             with self.subTest(path=path):
                 source = self.root / path

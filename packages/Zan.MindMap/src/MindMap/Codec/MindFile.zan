@@ -155,15 +155,13 @@ public class MindFile {
         if (id == "") { throw new IOException("Could not allocate temporary file name"); }
         string tmpPath = Path.Combine(dir, ".zanmind-" + id + ".tmp");
         long handle = 0;
-#if WINDOWS
+        // Only replace the document observed before staging. An absent
+        // destination must still be published exclusively after validation.
         bool replacing = overwrite && File.Exists(destination);
+#if WINDOWS || (LINUX && !ANDROID && (X86_64 || ARM64))
         FileStage stage;
         try { stage = FileStage.Write(tmpPath, bytes, replacing ? destination : null); }
         catch (FileMetadataException) { throw new IOException(MindFile.SaveMetadata); }
-        catch (FilePermissionException) { throw new IOException(MindFile.SavePermissions); }
-#elif LINUX && !ANDROID && (X86_64 || ARM64)
-        FileStage stage;
-        try { stage = FileStage.Write(tmpPath, bytes, null); }
         catch (FilePermissionException) { throw new IOException(MindFile.SavePermissions); }
 #else
         File.WriteNewBytes(tmpPath, bytes);
@@ -180,6 +178,7 @@ public class MindFile {
                 if (!unchanged(destination)) { throw new IOException(MindFile.SaveConflict); }
             }
             MindFile.CheckDestination(destination);
+            if (!replacing && overwrite && File.Exists(destination)) { throw new IOException(MindFile.SaveConflict); }
 #if WINDOWS || (LINUX && !ANDROID && (X86_64 || ARM64))
             if (!stage.IsCurrent()) { throw new IOException(MindFile.SaveConflict); }
 #endif
@@ -189,7 +188,7 @@ public class MindFile {
 #if !WINDOWS
             // The mode may grant write access to a different user or group.
             // Opening without truncation also checks the caller's permissions.
-            if (overwrite && File.Exists(destination)) {
+            if (replacing) {
 #if LINUX && !ANDROID && (X86_64 || ARM64)
                 try {
                     if (!stage.PrepareDocumentReplacement(destination)) {
@@ -212,13 +211,16 @@ public class MindFile {
                 catch (FilePermissionException) { throw new IOException(MindFile.SavePermissions); }
                 if (!matches) { throw new IOException(MindFile.SavePermissions); }
             }
-            if (!stage.IsCurrent()) { throw new IOException(MindFile.SaveConflict); }
+#endif
+#if WINDOWS || (LINUX && !ANDROID && (X86_64 || ARM64))
+            if (replacing ? !stage.ConfirmReplacement(destination) : !stage.IsCurrent()) {
+                throw new IOException(MindFile.SaveConflict);
+            }
+#endif
+#if WINDOWS
             File.Move(tmpPath, destination, replacing);
 #else
-#if LINUX && !ANDROID && (X86_64 || ARM64)
-            if (!stage.IsCurrent()) { throw new IOException(MindFile.SaveConflict); }
-#endif
-            if (!overwrite) {
+            if (!replacing) {
                 // POSIX Move(false) checks existence before rename. link publishes
                 // the flushed file only if the name is still free, in one operation.
                 if (!File.CreateHardLink(destination, tmpPath)) {
@@ -226,7 +228,7 @@ public class MindFile {
                 }
                 File.Delete(tmpPath);
             } else {
-                File.Move(tmpPath, destination, overwrite);
+                File.Move(tmpPath, destination, true);
             }
 #endif
             tmpPath = "";

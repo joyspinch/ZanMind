@@ -23,7 +23,7 @@ function Get-ReleaseInputs {
     $paths += 'qa/test_storage_late.ps1','qa/SaveMetadataBarrier.zan','qa/storage_metadata_late.py',
         'qa/CreateStageBarrier.zan','qa/WindowsLinkBarrier.zan','qa/storage_windows_replace.py','qa/storage_late_permissions.py',
         'qa/storage_stage_integrity.py','qa/storage_stage_identity.py','qa/storage_stage_attachments.py',
-        'qa/storage_stage_permissions.py','qa/storage_sharing.py',
+        'qa/storage_stage_permissions.py','qa/storage_sharing.py','qa/storage_destination_identity.py',
         'qa/storage_interruption.py','qa/verify_delivery.py'
     foreach ($path in ($paths | Sort-Object -Unique)) {
         $full = Join-Path $Root $path
@@ -88,6 +88,7 @@ try {
         '-Platform','win','-OutputDirectory',$staging)
     Invoke-ReleaseStep python @('-I','-B','qa/storage_stage_integrity.py',(Join-Path $staging 'barrier.exe'))
     Invoke-ReleaseStep python @('-I','-B','qa/storage_stage_identity.py',(Join-Path $staging 'barrier.exe'))
+    Invoke-ReleaseStep python @('-I','-B','qa/storage_destination_identity.py',(Join-Path $staging 'barrier.exe'))
     Invoke-ReleaseStep python @('-I','-B','qa/storage_stage_attachments.py',(Join-Path $staging 'barrier.exe'))
     Invoke-ReleaseStep python @('-I','-B','qa/storage_stage_permissions.py',(Join-Path $staging 'barrier.exe'))
     Invoke-ReleaseStep python @('-B','qa/archive_roundtrip.py')

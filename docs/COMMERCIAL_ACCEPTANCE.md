@@ -4,6 +4,20 @@
 
 **正式验收未通过。** 先核对下方的阻断记录，再看各场景的历史证据。旧构建的通过结果不沿用到新构建。正式签收需逐项写明构建及 SDK 身份、环境、测试数据、执行结果和原始证据位置。模拟服务、WSL、交叉编译和目标平台真机分列。桌面端允许空签名，显式签名和平台强制签名都必须验签。外发和上线需另行授权。
 
+### 2026-12-20 TXN24 具名保存的原稿身份与恢复
+
+[TXN24 本机与 WSL2 证据索引](evidence/TXN24-checkpoint.json) 固定 181 份记录。`build/txn24/night/receipts.log` 复核无摘要差异。以下路径相对 `build/txn24/`。本地基线为 ZanMind `f6d2fdb`、SDK `def230b1fc`，包含工作区改动。候选 SDK 从 TXN23c 归档生成，未验证后续远端 SDK 提交。仅使用合成文件，未发布。
+
+| 编号 | 状态 | 验证范围与证据 |
+| --- | --- | --- |
+| P0-TXN24-BEFORE | 旧版复现覆盖 | `before-win.json`、`before-linux.json` 使用 TXN23c Windows 和 TXN23b Linux 强制具名夹具。各 8 次在版本回调期间换入同内容、同修改时间、同模式但文件 ID 不同的原稿，旧版均覆盖替换件。另测原先没有文件、回调时才出现的目标。`night/before-linux.json` 中 4 次均被覆盖。旧 Windows 夹具输出额外诊断，通用断言提前退出，`night/before-win.exit` 为 1，空报告不计通过。`night/legacy_create.py` 单独复测 4 次，目标保留，退出 6 并提示目标已存在。 |
+| P0-TXN24-ID | Windows 本机及 WSL2 定向通过 | `MindFile.zan` 为 `a1eaa8c74ca6`。SDK `FileStage` 保留原稿句柄到最终身份检查，Linux 在复制权限前也比对原稿。新出现的目标只允许排他新建。`late-win/` 和 `late-linux/` 的 `destination_identity.json` 各 12 项均返回冲突 5，外部文件未变，重试退出 0。Windows 已打开目标拒绝直接替换，实际完成 8 次双改名、4 次新建。WSL2 完成双改名、直接替换、新建各 4 次。`night/audit-destination.json` 独立复核。Windows 发布流程已接入此检查并固定脚本摘要，`policy.err` 为 15 项离线模拟测试，`night/destination-tests.log` 为 4 组模拟证据检查。 |
+| P0-TXN24-OPEN | **具名强杀残留仍阻断** | `night/audit-replace.json` 及 `night/audit-replace.exit` 核实两端 `QA_NAMED_STAGE` 各 8 次强杀均遗留编辑内容，重试均成功，校验器仍退出 1。默认本机 NTFS 36 项含发布前 16 次及 SDK 发布后 8 次强杀，无残留。WSL2 匿名覆盖 20 项含链接前 8 次强杀，无残留。强制路径不能代表实际非 NTFS 与网络卷。最后一次核对到改名之间的并发变更、Linux 链接至改名窗口、断电及其他文件系统仍待验。 |
+| P0-TXN24-REG | 定向通过 | `pinned-win.log` 与 `pinned-linux.log` 分别通过 482 和 475 项，竞争覆盖与排他新建各 8 轮。两端 `boundary-*.log` 各 6 项。`handles-*.json` 强制具名保存各 405 组冲突与重试，五次检查的句柄或文件描述符中位数分别保持 87、3。`late-*.log` 另含暂存内容、身份、权限及附加信息。短测不计长期内存验收。 |
+| P0-TXN24-SDK | 本机自举与定向集成通过 | SDK ZIP `6ca4a5b37d8d`。`build/p0-sdk-txn24/changes.json` 仅变更 `FileStage.zan` 和 `LinuxReplacement.zan`。自举第 2、3 代规范化摘要一致，运行探针通过。`sdk-checks.log` 两端各 3 项，`publication.log` 记录缓存占用拒绝及恢复。`sdk-checks.err` 保留目标特性及 `file_reparse_point` 的 W2216 警告。Windows x64 `fba8ed02488e` 与 ARM64 `30650940e257` 均编译链接，`night/*.pe.txt` 核对架构、GUI 子系统与导入。ARM64 未执行，真机、整包安装与新版本回滚未验。 |
+| P0-TXN24-RECOVERY | Windows x64 实测通过 | `night/launch.txt` 使用独立桌面运行上述 x64 应用。`recovery-cold-3jewiql6` 两个后端各 12 轮，`recovery-parallel-*` 共 128 路、`save-parallel-z8zgucev` 共 32 路，最短实测重叠分别为 2.719、13.521 秒。`recovery-replace-wpokyhnl` 和 `recovery-touch-zj0dyzfs` 各后端各 2 次，保留同时间替换与仅改时间的外部草稿。原始结果位于 `build/test_artifacts/`，`night/checkpoint.py` 逐项复核进程、退出、文档、草稿和操作记录。 |
+| P0-LONG-2154 | 七组旧版仍在运行 | `night/interim.json` 于 21:54 复核 TXN13、15、16、20b、21b、22、23b 的交互及双后端静置。含预热检查点分别为 1018、981、953、876、851、838、806。交互最大采样间隔 1.390 秒，静置 2.469 秒，无采样缺口。15、14、13、2、4、1、3 次资源跳变待终态复核。均未满 48 小时，不能转计 TXN24。 |
+
 ### 2026-12-19 TXN23c Windows 交叉链接修复
 
 [SDK 与交叉编译索引](evidence/TXN23c-checkpoint.json) 固定 100 份证据，默认目录为 `build/txn23c/`。SDK ZIP `5af8acb8652b` 与 TXN23b 使用的 `817797519dca` 分列。下方 Windows x64 整包、符号和长测不转计给新 SDK。

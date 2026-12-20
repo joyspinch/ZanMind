@@ -275,6 +275,8 @@ python -I -B qa/storage_stage_integrity.py "$run-win/barrier.exe"
 wsl -d Ubuntu --exec python3 -I -B qa/storage_stage_integrity.py "$run-linux/barrier.exe"
 python -I -B qa/storage_stage_identity.py "$run-win/barrier.exe"
 wsl -d Ubuntu --exec python3 -I -B qa/storage_stage_identity.py "$run-linux/barrier.exe"
+python -I -B qa/storage_destination_identity.py "$run-win/barrier.exe"
+wsl -d Ubuntu --exec python3 -I -B qa/storage_destination_identity.py "$run-linux/barrier.exe"
 python -I -B qa/storage_late_permissions.py "$run-win/barrier.exe"
 wsl -d Ubuntu --exec python3 -I -B qa/storage_late_permissions.py "$run-linux/barrier.exe"
 python -I -B qa/storage_interruption.py "$run-win/barrier.exe" --rounds 8
@@ -293,6 +295,16 @@ python -I -B qa/storage_replace_evidence.py docs/evidence/TXN22-checkpoint.json 
 `storage_stage_integrity.py` 在暂存完成后修改合成数据，核对截短、等长覆盖、追加、换文件和原件同时改动五种情况。每项均要求拒写、保留两边数据、重试成功。Windows 发布流程会自动执行。`StageBoundary.zan` 是独立边界测试，只允许在新建且仅含 `stage-boundary-fixture` 标志文件的测试目录内运行。TXN17 本地复测脚本为 `build/txn17/boundary.ps1` 与 `build/txn17/boundary.py`。
 
 `storage_stage_identity.py` 要求 SDK 带有 `System.IO.FileStage`。程序持有保存锁时，夹具换入内容与修改时间完全一致的独立文件，交叉测试附加信息和原文是否发生变化。Windows 若拒绝直接替换打开的文件，夹具以两次改名完成替换，并再次验证文件 ID。四项都应返回冲突 5，保留替换件、附加信息与原件，重试返回 0。该测试只覆盖版本回调期间发生的操作。
+
+`storage_destination_identity.py` 要求 SDK 带有 `FileStage.ConfirmReplacement`。用强制具名夹具分别检查两次改名、直接替换和原先不存在的目标突然出现，每种四轮。内容、修改时间与权限模式相同的替换件也必须保留。Windows 若拒绝直接替换，报告的 `actual` 记录实际采用的改名操作。要求每次退出 5、无暂存文件遗留、重试退出 0。编译 `StageLifetime.zan` 时传入 `--define QA_NAMED_STAGE` 可单独检查具名路径的句柄释放。以上测试不覆盖最后一次身份检查与改名之间的并发更改。
+
+在保存了原始 `build/txn24/` 的本机上，可分别复核原稿身份与中断残留。第一个校验器应退出 0，第二个因具名强杀残留退出 1。单元测试仅检查模拟证据。
+
+```powershell
+python -I -B qa/test_storage_destination_evidence.py
+python -I -B qa/storage_destination_evidence.py docs/evidence/TXN24-checkpoint.json build/txn24
+python -I -B qa/storage_replace_evidence.py docs/evidence/TXN24-checkpoint.json build/txn24
+```
 
 `storage_stage_attachments.py` 保持文件身份与主数据不变，增加链接或附加数据，检查冲突时不能清理外部更改。`StageLifetime.zan` 需要与核心源码一起编译，运行方式见 `build/txn19/handles.ps1`。同一写入进程连续执行 405 组冲突和重试，第 5 组预热完成后每 100 组比较进程句柄或文件描述符中位数。
 
