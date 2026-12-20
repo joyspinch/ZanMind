@@ -105,6 +105,7 @@ partial class ZanMindApp {
 
     static string DemoSnapshotText(MindSharedSnapshot snapshot, string topicId) {
         MindTopic? topic = (snapshot != null && snapshot.sheet != null) ? snapshot.sheet.FindTopic(topicId) : null;
-        return DemoRevisionLabel() + " " + Convert.ToString(snapshot != null ? snapshot.revision : 0) + "\n" + (topic != null ? topic.title : MissingTopicLabel());
+        string title = (topic != null && topic.title != null) ? topic.title : MissingTopicLabel();
+        return DemoRevisionLabel() + " " + Convert.ToString(snapshot != null ? snapshot.revision : 0) + "\n" + title;
     }
 }

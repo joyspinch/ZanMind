@@ -38,7 +38,9 @@ public class MindSharedSheet {
 
     public MindSharedSnapshot Read() {
         lock (this) {
-            return new MindSharedSnapshot(this.revision, this.workbook.ActiveSheet().CloneDeep());
+            MindSheet? active = this.workbook.ActiveSheet();
+            MindSheet snap = active != null ? active.CloneDeep() : new MindSheet(MindIdGen.Next(), "Sheet", "Root");
+            return new MindSharedSnapshot(this.revision, snap);
         }
     }
 
@@ -48,7 +50,9 @@ public class MindSharedSheet {
         if (topicId == null || topicId.Length == 0) { return MindSharedEditResult.InvalidTopic; }
         lock (this) {
             if (expectedRevision != this.revision) { return MindSharedEditResult.Conflict; }
-            MindTopic? topic = this.workbook.ActiveSheet().FindTopic(topicId);
+            MindSheet? active = this.workbook.ActiveSheet();
+            if (active == null) { return MindSharedEditResult.InvalidTopic; }
+            MindTopic? topic = active.FindTopic(topicId);
             if (topic == null) { return MindSharedEditResult.InvalidTopic; }
             if (!MindEditorOps.RenameTopic(this.workbook, null, topicId, title)) {
                 return MindSharedEditResult.Unchanged;

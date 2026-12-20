@@ -30,7 +30,7 @@ partial class ZanMindApp {
         int maxShown = topics.Count < 500 ? topics.Count : 500;
         for (int i = 0; i < maxShown; i = i + 1) {
             MindTopic topic = topics[i];
-            Checkbox check = new Checkbox(topic.title);
+            Checkbox check = new Checkbox(topic.title != null ? topic.title : "");
             check.SetChecked(selection.Count > 1 ? true : selection.Contains(topic.id));
             ids.Add(topic.id);
             checks.Add(check);
@@ -88,7 +88,7 @@ partial class ZanMindApp {
         Action<int, int, int, int, int, string, string, string, string> runBatch = (
             int boldMode, int italicMode, int strikeMode, int fsDelta, int shapeOv,
             string fillHex, string textHex, string addLbl, string mk) => {
-            if (docGen != docAtStart || canvas.ActiveSheet() != sheet || docEditSeq != editAtStart) {
+            if (canvas == null || docGen != docAtStart || canvas.ActiveSheet() != sheet || docEditSeq != editAtStart) {
                 dialog.Hide();
                 return;
             }
@@ -112,7 +112,8 @@ partial class ZanMindApp {
         Button bApplyLabel = new Button(MindI18n.T("dlg.apply"));
         bApplyLabel.ClassName = "primary small";
         bApplyLabel.Click.Add(() => {
-            string lbl = labelIn.GetText().Trim();
+            string rawLbl = labelIn.GetText();
+            string lbl = rawLbl != null ? rawLbl.Trim() : "";
             if (lbl.Length == 0) { return; }
             runBatch(0, 0, 0, 0, -1, null, null, lbl, null);
         });
@@ -120,7 +121,7 @@ partial class ZanMindApp {
         Button bDeleteAll = new Button(MindI18n.T("dlg.batch_delete"));
         bDeleteAll.ClassName = "secondary small";
         bDeleteAll.Click.Add(() => {
-            if (docGen != docAtStart || canvas.ActiveSheet() != sheet || docEditSeq != editAtStart) {
+            if (canvas == null || docGen != docAtStart || canvas.ActiveSheet() != sheet || docEditSeq != editAtStart) {
                 dialog.Hide();
                 return;
             }
@@ -149,7 +150,7 @@ partial class ZanMindApp {
 
     static List<string> CollectCheckedIds(List<string> ids, List<Checkbox> checks) {
         List<string> selected = new List<string>();
-        for (int i = 0; i < checks.Count; i = i + 1) {
+        for (int i = 0; i < checks.Count && i < ids.Count; i = i + 1) {
             if (checks[i].IsChecked()) { selected.Add(ids[i]); }
         }
         return selected;

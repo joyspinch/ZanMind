@@ -33,7 +33,7 @@ partial class ZanMindApp {
         Modal dialog = new Modal(MindI18n.T("dlg.search_title"));
 
         Action jumpCurrent = () => {
-            if (docGen != docAtStart) { dialog.Hide(); return; }
+            if (canvas == null || docGen != docAtStart) { dialog.Hide(); return; }
             if (matches.Count == 0 || currentIdx < 0 || currentIdx >= matches.Count) {
                 string emptyMsg = MindI18n.T("dlg.search_none");
                 statusLbl.Text = emptyMsg;
@@ -48,14 +48,15 @@ partial class ZanMindApp {
             canvas.SelectTopic(m.topicId, true);
             string foundMsg = MindI18n.TFmt2("dlg.search_count",
                 Convert.ToString(matches.Count), Convert.ToString(currentIdx + 1))
-                + " · " + m.title;
+                + " · " + (m.title != null ? m.title : "");
             statusLbl.Text = foundMsg;
             app.RequestRedraw();
         };
 
         Action runSearch = () => {
-            if (docGen != docAtStart) { dialog.Hide(); return; }
-            string q = findIn.GetText().Trim();
+            if (canvas == null || docGen != docAtStart) { dialog.Hide(); return; }
+            string rawQ = findIn.GetText();
+            string q = rawQ != null ? rawQ.Trim() : "";
             if (q.Length == 0) {
                 matches = new List<MindSearchMatch>();
                 currentIdx = -1;
@@ -98,21 +99,23 @@ partial class ZanMindApp {
         Button repOneBtn = new Button(MindI18n.T("dlg.replace_one"));
         repOneBtn.ClassName = "secondary small";
         repOneBtn.Click.Add(() => {
-            if (docGen != docAtStart) { dialog.Hide(); return; }
+            if (canvas == null || docGen != docAtStart) { dialog.Hide(); return; }
             string q = findIn.GetText();
-            if (q.Length == 0 || matches.Count == 0 || currentIdx < 0 || currentIdx >= matches.Count) { return; }
+            if (q == null || q.Length == 0 || matches.Count == 0 || currentIdx < 0 || currentIdx >= matches.Count) { return; }
+            string rep = replaceIn.GetText();
             MindSearchMatch m = matches[currentIdx];
-            int replaced = canvas.ReplaceInActiveSheet(q, replaceIn.GetText(), m.topicId);
+            int replaced = canvas.ReplaceInActiveSheet(q, rep != null ? rep : "", m.topicId);
             if (replaced > 0) { runSearch(); }
         });
 
         Button repAllBtn = new Button(MindI18n.T("dlg.replace_all"));
         repAllBtn.ClassName = "primary small";
         repAllBtn.Click.Add(() => {
-            if (docGen != docAtStart) { dialog.Hide(); return; }
+            if (canvas == null || docGen != docAtStart) { dialog.Hide(); return; }
             string q = findIn.GetText();
-            if (q.Length == 0) { return; }
-            int replaced = canvas.ReplaceInActiveSheet(q, replaceIn.GetText(), "");
+            if (q == null || q.Length == 0) { return; }
+            string rep = replaceIn.GetText();
+            int replaced = canvas.ReplaceInActiveSheet(q, rep != null ? rep : "", "");
             string repMsg = MindI18n.TFmt("dlg.replaced_count", Convert.ToString(replaced));
             statusLbl.Text = repMsg;
             matches = MindEditorOps.SearchWorkbook(canvas.Workbook(), q, true);
@@ -168,9 +171,10 @@ partial class ZanMindApp {
         save.ClassName = "primary small";
         save.Click.Add(() => {
             dialog.Hide();
-            if (docGen == docAtStart && docEditSeq == editAtStart) {
+            if (canvas != null && docGen == docAtStart && docEditSeq == editAtStart) {
+                string txt = area.GetText();
                 canvas.SelectTopic(topicId, false);
-                canvas.SetSelectedNote(area.GetText());
+                canvas.SetSelectedNote(txt != null ? txt : "");
             }
         });
 
@@ -204,7 +208,7 @@ partial class ZanMindApp {
         dupBtn.ClassName = "secondary small";
         dupBtn.Click.Add(() => {
             dialog.Hide();
-            if (docGen == docAtStart && canvas.ActiveSheet() == sheet) {
+            if (canvas != null && docGen == docAtStart && canvas.ActiveSheet() == sheet) {
                 canvas.DuplicateActiveSheet();
             }
         });
@@ -212,9 +216,10 @@ partial class ZanMindApp {
         Button renameBtn = new Button(MindI18n.T("dlg.rename"));
         renameBtn.ClassName = "primary small";
         renameBtn.Click.Add(() => {
-            string next = nameIn.GetText().Trim();
+            string raw = nameIn.GetText();
+            string next = raw != null ? raw.Trim() : "";
             dialog.Hide();
-            if (next.Length > 0 && docGen == docAtStart && canvas.ActiveSheet() == sheet) {
+            if (canvas != null && next.Length > 0 && docGen == docAtStart && canvas.ActiveSheet() == sheet) {
                 canvas.RenameActiveSheet(next);
             }
         });
@@ -236,7 +241,7 @@ partial class ZanMindApp {
         string annId = canvas.SelectedAnnotationId();
         string ownerId = canvas.SelectedAnnotationOwnerId();
         MindSheet sheet = canvas.ActiveSheet();
-        if (app == null || sheet == null || kind == 0 || annId.Length == 0) { return; }
+        if (app == null || sheet == null || kind == 0 || annId == null || annId.Length == 0) { return; }
 
         int docAtStart = docGen;
         int editAtStart = docEditSeq;
@@ -271,7 +276,7 @@ partial class ZanMindApp {
         delBtn.ClassName = "secondary small";
         delBtn.Click.Add(() => {
             dialog.Hide();
-            if (docGen == docAtStart && canvas.ActiveSheet() == sheet && docEditSeq == editAtStart) {
+            if (canvas != null && docGen == docAtStart && canvas.ActiveSheet() == sheet && docEditSeq == editAtStart) {
                 canvas.DeleteSelectedAnnotation();
             }
         });
@@ -279,9 +284,10 @@ partial class ZanMindApp {
         Button saveBtn = new Button(MindI18n.T("dlg.save"));
         saveBtn.ClassName = "primary small";
         saveBtn.Click.Add(() => {
-            string val = titleIn.GetText().Trim();
+            string raw = titleIn.GetText();
+            string val = raw != null ? raw.Trim() : "";
             dialog.Hide();
-            if (docGen == docAtStart && canvas.ActiveSheet() == sheet && docEditSeq == editAtStart) {
+            if (canvas != null && docGen == docAtStart && canvas.ActiveSheet() == sheet && docEditSeq == editAtStart) {
                 if (kind == 1) { canvas.EditRelationship(annId, val); }
                 else { canvas.EditBranchAnnotation(ownerId, annId, kind == 3, val); }
             }

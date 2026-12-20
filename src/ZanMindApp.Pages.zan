@@ -35,6 +35,7 @@ internal class MindPages {
     }
 
     public void Bind(Action refresh) {
+        if (refresh == null) { return; }
         this.previous.Click.Add(() => { this.start = this.start - this.size; refresh(); });
         this.next.Click.Add(() => { this.start = this.start + this.size; refresh(); });
     }
