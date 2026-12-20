@@ -33,18 +33,19 @@ internal class ZanMindPrefs {
         Dict<string, bool> seen = new Dict<string, bool>();
         for (int i = 0; i < root.Count(); i = i + 1) {
             string name = root.KeyAt(i);
-            if (seen.ContainsKey(name)) { return null; }
+            if (name == null || seen.ContainsKey(name)) { return null; }
             seen[name] = true;
             JsonValue v = root.Get(name);
             if (name == "recentFiles") {
-                if (!v.IsArray()) { return null; }
+                if (v == null || !v.IsArray()) { return null; }
                 for (int j = 0; j < v.Count(); j = j + 1) {
-                    if (!v.At(j).IsString()) { return null; }
+                    JsonValue item = v.At(j);
+                    if (item == null || !item.IsString()) { return null; }
                 }
             } else if (name == "skinIndex") {
-                if (!v.IsInt() || v.AsLong(-1) < 0 || v.AsLong(-1) > 2147483647) { return null; }
+                if (v == null || !v.IsInt() || v.AsLong(-1) < 0 || v.AsLong(-1) > 2147483647) { return null; }
             } else if (name == "language" || name == "aiModel" || name == "aiBaseUrl" || name == "aiProtocol") {
-                if (!v.IsString()) { return null; }
+                if (v == null || !v.IsString()) { return null; }
             }
         }
         return root;
@@ -52,11 +53,14 @@ internal class ZanMindPrefs {
 
     private static List<string> Recent(JsonValue root, string first) {
         List<string> files = new List<string>();
-        if (first != "") { files.Add(first); }
+        if (first != null && first != "") { files.Add(first); }
+        if (root == null) { return files; }
         JsonValue arr = root.Get("recentFiles");
-        if (arr != null) {
+        if (arr != null && arr.IsArray()) {
             for (int i = 0; i < arr.Count() && files.Count < 10; i = i + 1) {
-                string name = arr.At(i).AsString("").Trim();
+                JsonValue item = arr.At(i);
+                if (item == null) { continue; }
+                string name = item.AsString("").Trim();
                 if (name != "" && !files.Contains(name)) { files.Add(name); }
             }
         }
@@ -71,7 +75,10 @@ internal class ZanMindPrefs {
             JsonValue? root = this.Read();
             if (root == null) { return false; }
             this.language = root.Str("language", "auto");
-            if (root.Has("skinIndex")) { this.skinIndex = (int)root.Get("skinIndex").AsLong(0); }
+            if (root.Has("skinIndex")) {
+                JsonValue skinVal = root.Get("skinIndex");
+                if (skinVal != null) { this.skinIndex = (int)skinVal.AsLong(0); }
+            }
             this.aiBaseUrl = root.Str("aiBaseUrl", "");
             this.aiModel = root.Str("aiModel", "");
             this.aiAnthropic = root.Str("aiProtocol", this.defaultProtocol) == "anthropic";
@@ -84,7 +91,7 @@ internal class ZanMindPrefs {
 
     private bool Update(Func<JsonValue, bool> change) {
         this.conflict = false;
-        if (this.path == "") { return false; }
+        if (this.path == "" || change == null) { return false; }
         long handle = 0;
         try {
             string dir = Path.GetDirectoryName(this.path);

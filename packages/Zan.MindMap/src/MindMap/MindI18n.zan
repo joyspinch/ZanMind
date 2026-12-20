@@ -98,6 +98,7 @@ public class MindI18n {
     }
 
     private static void AddEntry(string key, string zh, string zhTw, string en, string es) {
+        if (key == null || MindI18n.s_zh == null || MindI18n.s_zhTw == null || MindI18n.s_en == null || MindI18n.s_es == null) { return; }
         MindI18n.s_zh[key] = zh;
         MindI18n.s_zhTw[key] = zhTw;
         MindI18n.s_en[key] = en;
