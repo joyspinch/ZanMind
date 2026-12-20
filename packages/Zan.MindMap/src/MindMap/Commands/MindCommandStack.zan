@@ -44,7 +44,8 @@ public class MindHistory {
 
     public void PushUndo(MindWorkbook wb, string selectedTopicId, string label) {
         if (wb == null) { return; }
-        MindSheet active = wb.ActiveSheet();
+        MindSheet? active = wb.ActiveSheet();
+        if (active == null) { return; }
         MindSheet snap = active.CloneDeep();
         MindHistoryEntry entry = new MindHistoryEntry(label, wb.activeSheetIndex, snap, selectedTopicId);
         this.PushEntry(entry);
@@ -63,7 +64,8 @@ public class MindHistory {
         if (wb == null || added == null) { return; }
         MindHistoryEntry entry = new MindHistoryEntry(label, wb.sheets.Count, added.CloneDeep(), selectedId);
         entry.removeCreated = true;
-        entry.previousSheetId = wb.ActiveSheet().id;
+        MindSheet? active = wb.ActiveSheet();
+        entry.previousSheetId = active != null ? active.id : "";
         this.PushEntry(entry);
     }
 
@@ -95,6 +97,7 @@ public class MindHistory {
 
     // 表的下标会随插入、删除发生变化。下标仅作快速路径，恢复前须核对表 ID。
     private static int ResolveSheet(MindWorkbook wb, MindHistoryEntry entry) {
+        if (entry == null || entry.sheetSnapshot == null) { return -1; }
         string id = entry.sheetSnapshot.id;
         int index = entry.sheetIndex;
         if (index >= 0 && index < wb.sheets.Count && wb.sheets[index].id == id) { return index; }
@@ -106,11 +109,12 @@ public class MindHistory {
 
     private static void RemoveEntries(List<MindHistoryEntry> stack, string sheetId) {
         for (int i = stack.Count - 1; i >= 0; i = i - 1) {
-            if (stack[i].sheetSnapshot.id == sheetId) { stack.RemoveAt(i); }
+            if (stack[i].sheetSnapshot != null && stack[i].sheetSnapshot.id == sheetId) { stack.RemoveAt(i); }
         }
     }
 
     public void ForgetSheet(string sheetId) {
+        if (sheetId == null || sheetId.Length == 0) { return; }
         MindHistory.RemoveEntries(this.undoStack, sheetId);
         MindHistory.RemoveEntries(this.redoStack, sheetId);
     }
@@ -506,6 +510,20 @@ public partial class MindEditorOps {
             MindEditorOps.CleanupDanglingRelationships(sheet, deletedIds);
             wb.dirty = true;
             return parent.id;
+        }
+
+        if (parent.additionalCallouts != null) {
+            for (int i = 0; i < parent.additionalCallouts.Count; i = i + 1) {
+                if (parent.additionalCallouts[i].id == topicId) {
+                    MindEditorOps.Record(wb, history, topicId, MindI18n.T("undo.delete_callout"));
+                    List<string> deletedIds = new List<string>();
+                    MindEditorOps.CollectSubtreeIds(parent.additionalCallouts[i], deletedIds);
+                    parent.additionalCallouts.RemoveAt(i);
+                    MindEditorOps.CleanupDanglingRelationships(sheet, deletedIds);
+                    wb.dirty = true;
+                    return parent.id;
+                }
+            }
         }
 
         return "";

@@ -28,7 +28,7 @@ public partial class MindEditorOps {
     // ==================== 自由主题与标注气泡 ====================
 
     public static string AddDetachedTopic(MindWorkbook wb, MindHistory? history, string title, double posX, double posY) {
-        if (wb == null) { return ""; }
+        if (wb == null || posX != posX || posY != posY) { return ""; }
         MindSheet sheet = wb.ActiveSheet();
         if (sheet == null || sheet.rootTopic == null) { return ""; }
 
@@ -44,7 +44,7 @@ public partial class MindEditorOps {
     }
 
     public static bool MoveDetachedTopic(MindWorkbook wb, MindHistory? history, string topicId, double posX, double posY) {
-        if (wb == null || topicId == null || topicId.Length == 0) { return false; }
+        if (wb == null || topicId == null || topicId.Length == 0 || posX != posX || posY != posY) { return false; }
         MindSheet sheet = wb.ActiveSheet();
         if (sheet == null || sheet.rootTopic == null) { return false; }
 
@@ -337,10 +337,32 @@ public partial class MindEditorOps {
                     break;
                 }
             }
+            for (int s = 0; s < parent.summaryTopics.Count; s = s + 1) {
+                if (parent.summaryTopics[s].id == tid) {
+                    MindEditorOps.CollectSubtreeIds(parent.summaryTopics[s], deletedIds);
+                    parent.summaryTopics.RemoveAt(s);
+                    for (int j = parent.summaries.Count - 1; j >= 0; j = j - 1) {
+                        if (parent.summaries[j].topicId == tid) {
+                            parent.summaries.RemoveAt(j);
+                        }
+                    }
+                    break;
+                }
+            }
             MindTopic? bubble = parent.callout;
             if (bubble != null && bubble.id == tid) {
                 MindEditorOps.CollectSubtreeIds(bubble, deletedIds);
                 parent.callout = null;
+                continue;
+            }
+            if (parent.additionalCallouts != null) {
+                for (int c = 0; c < parent.additionalCallouts.Count; c = c + 1) {
+                    if (parent.additionalCallouts[c].id == tid) {
+                        MindEditorOps.CollectSubtreeIds(parent.additionalCallouts[c], deletedIds);
+                        parent.additionalCallouts.RemoveAt(c);
+                        break;
+                    }
+                }
             }
         }
 
@@ -553,6 +575,11 @@ public partial class MindEditorOps {
         if (bubble != null) {
             MindEditorOps.SearchTopicTree(sheetIdx, sheetTitle, bubble, qLower, results, nextDepth);
         }
+        if (topic.additionalCallouts != null) {
+            for (int i = 0; i < topic.additionalCallouts.Count; i = i + 1) {
+                MindEditorOps.SearchTopicTree(sheetIdx, sheetTitle, topic.additionalCallouts[i], qLower, results, nextDepth);
+            }
+        }
     }
 
     public static int ReplaceInSheet(MindWorkbook wb, MindHistory? history, string selectedId,
@@ -588,9 +615,17 @@ public partial class MindEditorOps {
         for (int i = 0; i < topic.detachedChildren.Count; i = i + 1) {
             total = total + MindEditorOps.CountReplaceMatches(topic.detachedChildren[i], needle, onlyTopicId, nextDepth);
         }
+        for (int i = 0; i < topic.summaryTopics.Count; i = i + 1) {
+            total = total + MindEditorOps.CountReplaceMatches(topic.summaryTopics[i], needle, onlyTopicId, nextDepth);
+        }
         MindTopic? bubble = topic.callout;
         if (bubble != null) {
             total = total + MindEditorOps.CountReplaceMatches(bubble, needle, onlyTopicId, nextDepth);
+        }
+        if (topic.additionalCallouts != null) {
+            for (int i = 0; i < topic.additionalCallouts.Count; i = i + 1) {
+                total = total + MindEditorOps.CountReplaceMatches(topic.additionalCallouts[i], needle, onlyTopicId, nextDepth);
+            }
         }
         return total;
     }
@@ -617,9 +652,17 @@ public partial class MindEditorOps {
         for (int i = 0; i < topic.detachedChildren.Count; i = i + 1) {
             total = total + MindEditorOps.ApplyReplaceTree(topic.detachedChildren[i], needle, rep, onlyTopicId, nextDepth);
         }
+        for (int i = 0; i < topic.summaryTopics.Count; i = i + 1) {
+            total = total + MindEditorOps.ApplyReplaceTree(topic.summaryTopics[i], needle, rep, onlyTopicId, nextDepth);
+        }
         MindTopic? bubble = topic.callout;
         if (bubble != null) {
             total = total + MindEditorOps.ApplyReplaceTree(bubble, needle, rep, onlyTopicId, nextDepth);
+        }
+        if (topic.additionalCallouts != null) {
+            for (int i = 0; i < topic.additionalCallouts.Count; i = i + 1) {
+                total = total + MindEditorOps.ApplyReplaceTree(topic.additionalCallouts[i], needle, rep, onlyTopicId, nextDepth);
+            }
         }
         return total;
     }

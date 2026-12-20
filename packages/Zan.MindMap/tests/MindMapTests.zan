@@ -2122,6 +2122,31 @@ public class MindMapTests {
         MindTemplateInfo r40Tpl = new MindTemplateInfo(null, null, null, MindStructure.MindMapBalanced, null);
         MindMapTests.Assert(r40Tpl.id == "" && r40Tpl.title == "" && r40Tpl.subtitle == "" && r40Tpl.themeId == "",
             "MindTemplateInfo constructor guards null metadata fields");
+
+        // Round 42: NaN detached coords, Search/Replace on summaryTopics & additionalCallouts, DeleteTopic(additionalCallout)
+        MindWorkbook r42Wb = MindWorkbook.CreateBlank("R42");
+        MindSheet r42Sheet = r42Wb.ActiveSheet();
+        MindTopic r42Root = r42Sheet.rootTopic;
+        double nanVal = 0.0 / 0.0;
+        MindMapTests.Assert(MindEditorOps.AddDetachedTopic(r42Wb, null, "Bad", nanVal, 10.0) == "",
+            "AddDetachedTopic rejects NaN coordinates");
+        string r42Float = MindEditorOps.AddDetachedTopic(r42Wb, null, "Good", 10.0, 20.0);
+        MindMapTests.Assert(!MindEditorOps.MoveDetachedTopic(r42Wb, null, r42Float, 15.0, nanVal),
+            "MoveDetachedTopic rejects NaN coordinates");
+        MindEditorOps.AddSummaryForTopic(r42Wb, null, r42Root.children[0].id, "NeedleSum");
+        MindTopic r42Extra = new MindTopic(MindIdGen.Next(), "NeedleCall");
+        r42Root.additionalCallouts = new List<MindTopic>();
+        r42Root.additionalCallouts.Add(r42Extra);
+        MindEditorOps.AddRelationship(r42Wb, null, r42Extra.id, r42Root.children[0].id, "ExtraRel");
+        MindMapTests.Assert(MindEditorOps.SearchWorkbook(r42Wb, "Needle", false).Count == 2
+            && MindEditorOps.ReplaceInSheet(r42Wb, null, r42Root.id, "Needle", "Fixed", "") == 2
+            && r42Root.summaryTopics[0].title == "FixedSum"
+            && r42Extra.title == "FixedCall",
+            "SearchWorkbook and ReplaceInSheet cover summaryTopics and additionalCallouts");
+        MindMapTests.Assert(MindEditorOps.DeleteTopic(r42Wb, null, r42Extra.id) == r42Root.id
+            && r42Root.additionalCallouts.Count == 0
+            && r42Sheet.relationships.Count == 0,
+            "DeleteTopic deletes additionalCallout and cleans dangling relationship");
     }
 
     private static int RunTests() {
