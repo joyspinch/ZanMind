@@ -128,7 +128,9 @@ partial class ZanMindApp {
     // Reserve room for the active sheet, its close button and the add button.
     // At smaller widths retain every action and expose the caption in its tip.
     static void RefreshSheetBar() {
+        if (ui == null) { return; }
         App app = ui.GetApp();
+        if (app == null || app.window == null) { return; }
         int width = app.window.ClientWidth();
         bool compact = width < app.Scale(1240);
         bool tight = width < app.Scale(1060);
@@ -142,13 +144,17 @@ partial class ZanMindApp {
         SheetAction("BtnAiBranch", "bar.ai", false, "Ctrl+Shift+A");
         SheetAction("BtnZen", "bar.zen", compact, "F11");
         SheetAction("BtnCmd", "bar.commands", tight, "Ctrl+K");
-        ((Button)ui.Ctl("BtnLang")).SetText(MindI18n.LanguageShortLabel(MindI18n.Language()));
-        ((Button)ui.Ctl("BtnZoomFit")).SetText(MindI18n.T("bar.fit"));
+        Button langBtn = (Button)ui.Ctl("BtnLang");
+        if (langBtn != null) { langBtn.SetText(MindI18n.LanguageShortLabel(MindI18n.Language())); }
+        Button fitBtn = (Button)ui.Ctl("BtnZoomFit");
+        if (fitBtn != null) { fitBtn.SetText(MindI18n.T("bar.fit")); }
         if (transientStatus != "") { SetStatusMessage(transientStatus); }
     }
 
     static void SheetAction(string id, string key, bool compact, string shortcut) {
+        if (ui == null) { return; }
         Button btn = (Button)ui.Ctl(id);
+        if (btn == null) { return; }
         string label = MindI18n.T(key);
         btn.Tip = shortcut == "" ? label : label + " · " + shortcut;
         btn.ClassName = compact ? "text tiny icon-only" : "text tiny";
@@ -250,11 +256,15 @@ partial class ZanMindApp {
         ping.ControlId = "AiTest";
         ping.Click.Add(() => {
             if (probe.pending) { return; }
-            string url = urlIn.GetText().Trim();
-            string key = keyIn.GetText().Trim();
+            string rawUrl = urlIn.GetText();
+            string rawKey = keyIn.GetText();
+            string rawModel = modelIn.GetText();
+            string url = rawUrl != null ? rawUrl.Trim() : "";
+            string key = rawKey != null ? rawKey.Trim() : "";
+            string model = rawModel != null ? rawModel.Trim() : "";
             if (key == "" && !forget.IsChecked() && prefs.aiKeyEndpoint == MindAiRequest.Endpoint(url)
                 && prefs.aiAnthropic == (protocol.Selected() == 1)) { key = prefs.aiApiKey; }
-            AiConfig? cfg = MindAiRequest.Config(url, modelIn.GetText().Trim(), key);
+            AiConfig? cfg = MindAiRequest.Config(url, model, key);
             if (cfg == null) { outcome.Text.Set(MindI18n.T("ai.config")); app.RequestRedraw(); return; }
             outcome.Text.Set(MindI18n.T("ai.busy"));
             app.RequestRedraw();
@@ -266,10 +276,13 @@ partial class ZanMindApp {
         saveBtn.ControlId = "AiSaveSettings";
         saveBtn.ClassName = "primary small";
         saveBtn.Click.Add(() => {
-            string url = urlIn.GetText().Trim();
-            string model = modelIn.GetText().Trim();
+            string rawUrl = urlIn.GetText();
+            string rawModel = modelIn.GetText();
+            string rawKey = keyIn.GetText();
+            string url = rawUrl != null ? rawUrl.Trim() : "";
+            string model = rawModel != null ? rawModel.Trim() : "";
             string endpoint = MindAiRequest.Endpoint(url);
-            string key = keyIn.GetText().Trim();
+            string key = rawKey != null ? rawKey.Trim() : "";
             if ((url != "" || key != "") && endpoint == "") { outcome.Text.Set(MindI18n.T("ai.config")); app.RequestRedraw(); return; }
             if (model.Length > 200 || MindAiRequest.HasControlChars(model) || MindAiRequest.HasControlChars(key)) {
                 outcome.Text.Set(MindI18n.T("ai.config"));
@@ -387,14 +400,17 @@ partial class ZanMindApp {
         } else {
             for (int i = 0; i < prefs.recentFiles.Count; i = i + 1) {
                 string filePath = prefs.recentFiles[i];
+                if (filePath == null || filePath.Length == 0) { continue; }
+                string fName = Path.GetFileName(filePath);
+                string dName = Path.GetDirectoryName(filePath);
                 Flex row = Flex.Row();
                 row.ClassName = "row gap-small";
                 row.InlineStyle("align-items:center;padding:6px 4px;border-bottom:1px solid var(--divider)");
                 Flex details = Flex.Column();
                 details.InlineStyle("flex:1;min-width:0");
-                Label name = new Label(FileCaption(Path.GetFileName(filePath), 462));
+                Label name = new Label(FileCaption(fName != null ? fName : filePath, 462));
                 name.Tip = filePath;
-                Label folder = new Label(FileCaption(Path.GetDirectoryName(filePath), 462));
+                Label folder = new Label(FileCaption(dName != null ? dName : "", 462));
                 folder.ClassName = "text-secondary";
                 folder.Tip = filePath;
                 details.Add(name);

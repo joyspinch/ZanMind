@@ -36,11 +36,18 @@ partial class ZanMindApp {
     }
 
     static void ExportPdf(string path, bool openPreview, bool tiledPoster) {
-        if (canvas == null || path == null || path.Length == 0) { return; }
+        if (canvas == null || path == null || path.Trim().Length == 0) { return; }
         if (canvas.IsEditing()) { canvas.CommitInlineEdit(); }
+        MindSheet? sheet = canvas.ActiveSheet();
+        if (sheet == null) {
+            transientStatus = MindI18n.T("file.export_error") + ": " + path;
+            ShowToast("error", MindI18n.T("file.export_error"));
+            RefreshStatusBar();
+            return;
+        }
         double scale = tiledPoster ? 2.5 : 2.0;
         bool ok = MindPngExporter.ExportSheetToPdfWithOptions(
-            canvas.ActiveSheet(), canvas.Layout(), canvas.Workbook(), path, scale, "A4", tiledPoster);
+            sheet, canvas.Layout(), canvas.Workbook(), path, scale, "A4", tiledPoster);
         if (!ok) {
             transientStatus = MindI18n.T("file.export_error") + ": " + path;
             ShowToast("error", MindI18n.T("file.export_error"));
