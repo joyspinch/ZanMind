@@ -321,6 +321,7 @@ partial class ZanMindApp : Form {
     }
 
     static void ApplyPanelLayout() {
+        if (ui == null || canvas == null) { return; }
         ToolStrip tb = (ToolStrip)ui.Ctl("MainToolbar");
         Panel outlineHost = (Panel)ui.Ctl("OutlineHost");
         Panel inspectorHost = (Panel)ui.Ctl("InspectorHost");
@@ -331,8 +332,8 @@ partial class ZanMindApp : Form {
         bool choose = showOutline && showInspector && SingleSidebar();
         outlineVisible = !zenMode && showOutline && (!choose || !preferInspector);
         inspectorVisible = !zenMode && showInspector && (!choose || preferInspector);
-        outlineHost.Visible = outlineVisible;
-        inspectorHost.Visible = inspectorVisible;
+        if (outlineHost != null) { outlineHost.Visible = outlineVisible; }
+        if (inspectorHost != null) { inspectorHost.Visible = inspectorVisible; }
 
         string col1 = outlineVisible ? "232px" : "0px";
         string col3 = inspectorVisible ? "280px" : "0px";
@@ -343,10 +344,12 @@ partial class ZanMindApp : Form {
                 + " minmax(0,1fr) " + col3 + ";grid-template-rows:" + row1 + " minmax(0,1fr) " + row3 + " 28px");
         }
         canvas.RefreshLayout();
-        ui.GetApp().RequestRedraw();
+        App app = ui.GetApp();
+        if (app != null) { app.RequestRedraw(); }
     }
 
     static void LoadWorkbookOnUi(MindWorkbook wb, string filePath, bool markClean) {
+        if (wb == null || canvas == null) { return; }
         ClearRecoveryDraft();
         docGen = docGen + 1;
         currentFilePath = filePath != null ? filePath : "";
@@ -354,8 +357,8 @@ partial class ZanMindApp : Form {
         canvas.SetWorkbook(wb);
         if (markClean) { canvas.SetDirty(false); }
         canvas.FitToView();
-        outlineView.Refresh();
-        inspector.Refresh();
+        if (outlineView != null) { outlineView.Refresh(); }
+        if (inspector != null) { inspector.Refresh(); }
         SyncSheetTabs();
         SyncToolbarStates();
         RefreshWindowTitle();
@@ -389,7 +392,7 @@ partial class ZanMindApp : Form {
     }
 
     static void OnSheetTabChanged() {
-        if (syncingTabs) { return; }
+        if (syncingTabs || sheetTabs == null || canvas == null) { return; }
         int idx = sheetTabs.Active();
         MindWorkbook wb = canvas.Workbook();
         if (wb == null || idx < 0 || idx >= wb.sheets.Count) { return; }
@@ -399,12 +402,12 @@ partial class ZanMindApp : Form {
     }
 
     static void OnSheetTabAdded() {
-        if (syncingTabs) { return; }
+        if (syncingTabs || canvas == null) { return; }
         canvas.AddNewSheet();
     }
 
     static void OnSheetTabClosed() {
-        if (syncingTabs) { return; }
+        if (syncingTabs || sheetTabs == null || canvas == null) { return; }
         int idx = sheetTabs.ClosedIndex();
         MindWorkbook wb = canvas.Workbook();
         if (wb == null || idx < 0 || idx >= wb.sheets.Count) { return; }
@@ -536,6 +539,7 @@ partial class ZanMindApp : Form {
     }
 
     static void SyncToolbarStates() {
+        if (ui == null || canvas == null) { return; }
         ToolStrip tb = (ToolStrip)ui.Ctl("MainToolbar");
         if (tb == null || canvas == null) { return; }
 
@@ -545,13 +549,13 @@ partial class ZanMindApp : Form {
         if (undoBtn != null) {
             bool canU = hist != null && hist.CanUndo();
             undoBtn.Disabled = !canU;
-            string uLbl = canU ? hist.UndoLabel() : "";
+            string uLbl = canU && hist.UndoLabel() != null ? hist.UndoLabel() : "";
             undoBtn.Tip = uLbl.Length > 0 ? (MindI18n.T("tb.undo") + " · " + uLbl + " (Ctrl+Z)") : MindI18n.T("tb.undo") + " (Ctrl+Z)";
         }
         if (redoBtn != null) {
             bool canR = hist != null && hist.CanRedo();
             redoBtn.Disabled = !canR;
-            string rLbl = canR ? hist.RedoLabel() : "";
+            string rLbl = canR && hist.RedoLabel() != null ? hist.RedoLabel() : "";
             redoBtn.Tip = rLbl.Length > 0 ? (MindI18n.T("tb.redo") + " · " + rLbl + " (Ctrl+Y)") : MindI18n.T("tb.redo") + " (Ctrl+Y)";
         }
 
@@ -627,15 +631,17 @@ partial class ZanMindApp : Form {
     }
 
     static void RefreshZoomControls() {
+        if (ui == null || canvas == null) { return; }
         Button resetBtn = (Button)ui.Ctl("BtnZoomReset");
-        if (resetBtn == null || canvas == null) { return; }
+        if (resetBtn == null) { return; }
         int pct = ZoomPercent();
         resetBtn.SetText(Convert.ToString(pct) + "%");
     }
 
     static void RefreshStatusBar() {
+        if (ui == null || canvas == null) { return; }
         StatusBar sb = (StatusBar)ui.Ctl("MainStatusBar");
-        if (sb == null || canvas == null) { return; }
+        if (sb == null) { return; }
 
         string msg = transientStatus;
         if (msg == "") { msg = canvas.StatusMessage(); }
@@ -645,9 +651,10 @@ partial class ZanMindApp : Form {
         int count = 0;
         string stName = MindI18n.T("struct.mindmap");
         MindSheet sheet = canvas.ActiveSheet();
-        if (sheet != null) {
+        MindWorkbook wb = canvas.Workbook();
+        if (sheet != null && wb != null) {
             // Pan, zoom and selection changes do not change the tree.
-            int sheetIndex = canvas.Workbook().activeSheetIndex;
+            int sheetIndex = wb.activeSheetIndex;
             if (countedDocument != docGen || countedEdit != docEditSeq || countedSheet != sheetIndex) {
                 countedTopics = sheet.rootTopic != null ? sheet.rootTopic.CountSubtree() : 0;
                 countedDocument = docGen;
@@ -683,6 +690,7 @@ partial class ZanMindApp : Form {
     }
 
     static void SetStatusMessage(string msg) {
+        if (ui == null) { return; }
         transientStatus = msg != null ? msg : "";
         StatusBar sb = (StatusBar)ui.Ctl("MainStatusBar");
         if (sb != null) { sb.SetText(0, StatusCaption(transientStatus)); }
@@ -690,14 +698,17 @@ partial class ZanMindApp : Form {
 
     static int ZoomPercent() {
         double z = canvas != null ? canvas.Zoom() : 1.0;
-        if (z <= 0.0) { z = 1.0; }
+        if (z != z || z <= 0.0) { z = 1.0; }
         int pct = (int)(z * 100.0 + 0.5);
         return pct > 0 ? pct : 100;
     }
 
     static string SheetDisplayTitle(MindSheet sheet, int idx) {
         if (sheet != null && sheet.title != null && sheet.title.Trim() != "") {
-            return Ellipsis.Fit(sheet.title.Trim().Replace("\n", " ").Replace("\r", " "), ui.GetApp().Scale(132), ui.GetApp().Scale(14));
+            string clean = sheet.title.Trim().Replace("\n", " ").Replace("\r", " ");
+            App app = ui != null ? ui.GetApp() : null;
+            if (app == null) { return clean; }
+            return Ellipsis.Fit(clean, app.Scale(132), app.Scale(14));
         }
         return MindI18n.TFmt("app.sheet_default", Convert.ToString(idx + 1));
     }
@@ -728,7 +739,8 @@ partial class ZanMindApp : Form {
     // Preserve the end of long names (versions and extensions) and directories.
     static string FileCaption(string text, int width) {
         if (text == null || text == "") { return ""; }
-        App app = ui.GetApp();
+        App app = ui != null ? ui.GetApp() : null;
+        if (app == null) { return text; }
         int fs = app.Scale(15);
         int budget = app.Scale(width);
         if (Canvas.MeasureText(text, fs) <= budget) { return text; }
@@ -765,6 +777,7 @@ partial class ZanMindApp : Form {
 
     static MindWorkbook CloneWorkbookForSave(MindWorkbook src) {
         MindWorkbook copy = new MindWorkbook();
+        if (src == null) { return copy; }
         copy.activeSheetIndex = src.activeSheetIndex;
         CopyDiskState(src, copy);
         copy.filePath = src.filePath;
@@ -774,7 +787,9 @@ partial class ZanMindApp : Form {
             copy.metadataJson = metadata.Clone();
         }
         for (int i = 0; i < src.sheets.Count; i = i + 1) {
-            copy.sheets.Add(src.sheets[i].CloneDeep());
+            if (src.sheets[i] != null) {
+                copy.sheets.Add(src.sheets[i].CloneDeep());
+            }
         }
         if (src.resourceOrder != null) {
             for (int i = 0; i < src.resourceOrder.Count; i = i + 1) {
