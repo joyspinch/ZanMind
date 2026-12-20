@@ -173,7 +173,7 @@ public class XMindZenCodec {
     private static void MergeObjectRawExtra(JsonValue target, JsonValue? rawExtra) {
         if (rawExtra == null || !rawExtra.IsObject()) { return; }
         if (rawExtra.keys == null || rawExtra.vals == null) { return; }
-        int n = rawExtra.keys.Count;
+        int n = rawExtra.keys.Count < rawExtra.vals.Count ? rawExtra.keys.Count : rawExtra.vals.Count;
         for (int i = 0; i < n; i = i + 1) {
             string k = rawExtra.keys[i];
             JsonValue v = rawExtra.vals[i];
@@ -254,7 +254,7 @@ public class XMindZenCodec {
             return null;
         }
         JsonValue? extra = null;
-        int n = src.keys.Count;
+        int n = src.keys.Count < src.vals.Count ? src.keys.Count : src.vals.Count;
         for (int i = 0; i < n; i = i + 1) {
             string k = src.keys[i];
             JsonValue v = src.vals[i];
@@ -286,7 +286,8 @@ public class XMindZenCodec {
         string clean = File.StripBom(jsonText).Trim();
         if (clean.Length == 0) { throw new IOException("Empty content.json"); }
 
-        JsonValue root = JsonValue.Parse(clean);
+        JsonValue? root = JsonValue.Parse(clean);
+        if (root == null) { throw new IOException("Invalid content.json"); }
         if (root.IsArray()) {
             int n = root.Count();
             for (int i = 0; i < n; i = i + 1) {
@@ -302,11 +303,13 @@ public class XMindZenCodec {
     }
 
     public static MindSheet ParseSheet(JsonValue obj) {
-        JsonValue rt = obj != null ? obj.Get("rootTopic") : null;
+        if (obj == null) { throw new IOException("Missing rootTopic in content.json"); }
+        JsonValue rt = obj.Get("rootTopic");
         if (rt == null || !rt.IsObject()) { throw new IOException("Missing rootTopic in content.json"); }
         string id = obj.Str("id", "");
-        if (id.Length == 0) { id = MindIdGen.Next(); }
+        if (id == null || id.Length == 0) { id = MindIdGen.Next(); }
         string title = obj.Str("title", MindI18n.TFmt("app.sheet_default", "1"));
+        if (title == null) { title = MindI18n.TFmt("app.sheet_default", "1"); }
         MindSheet sheet = new MindSheet(id, title, MindI18n.T("topic.root_default"));
 
         HashSet<string> usedIds = new HashSet<string>();
@@ -338,6 +341,7 @@ public class XMindZenCodec {
     }
 
     private static MindTopic ParseTopicDepth(JsonValue obj, int depth, HashSet<string> usedIds) {
+        if (obj == null) { return new MindTopic(MindIdGen.Next(), ""); }
         string id = obj.Str("id", "").Trim();
         if (id.Length == 0 || !usedIds.Add(id)) {
             id = MindIdGen.Next();
@@ -493,7 +497,7 @@ public class XMindZenCodec {
                 JsonValue smv = sumsVal.At(i);
                 if (smv != null && smv.IsObject()) {
                     MindSummary sm = XMindZenCodec.ParseSummary(smv);
-                    if (sm.title.Length == 0 && sm.topicId.Length > 0) {
+                    if (sm.title != null && sm.topicId != null && sm.title.Length == 0 && sm.topicId.Length > 0) {
                         for (int k = 0; k < topic.summaryTopics.Count; k = k + 1) {
                             if (topic.summaryTopics[k].id == sm.topicId) {
                                 sm.title = topic.summaryTopics[k].title;
@@ -678,6 +682,7 @@ public class XMindZenCodec {
 
     public static JsonValue SerializeSheet(MindSheet sheet) {
         JsonValue obj = JsonValue.NewObject();
+        if (sheet == null) { return obj; }
         XMindZenCodec.MergeObjectRawExtra(obj, sheet.rawExtra);
 
         string sid = (sheet.id != null && sheet.id.Length > 0) ? sheet.id : MindIdGen.Next();
@@ -691,7 +696,9 @@ public class XMindZenCodec {
         if (sheet.relationships != null && sheet.relationships.Count > 0) {
             JsonValue rArr = JsonValue.NewArray();
             for (int i = 0; i < sheet.relationships.Count; i = i + 1) {
-                rArr.Append(XMindZenCodec.SerializeRelationship(sheet.relationships[i]));
+                if (sheet.relationships[i] != null) {
+                    rArr.Append(XMindZenCodec.SerializeRelationship(sheet.relationships[i]));
+                }
             }
             obj.Set("relationships", rArr);
         }
@@ -761,6 +768,7 @@ public class XMindZenCodec {
     }
 
     public static JsonValue SerializeTopic(MindTopic topic) {
+        if (topic == null) { return JsonValue.NewObject(); }
         return XMindZenCodec.SerializeTopicDepth(topic, 0);
     }
 
@@ -900,6 +908,7 @@ public class XMindZenCodec {
 
     public static JsonValue SerializeStyle(MindStyle st) {
         JsonValue styleObj = JsonValue.NewObject();
+        if (st == null) { return styleObj; }
         if (st.styleId != null && st.styleId.Length > 0) {
             styleObj.Set("id", JsonValue.NewStr(st.styleId));
         }
@@ -959,6 +968,7 @@ public class XMindZenCodec {
 
     private static JsonValue SerializeBoundary(MindBoundary b) {
         JsonValue obj = JsonValue.NewObject();
+        if (b == null) { return obj; }
         XMindZenCodec.MergeObjectRawExtra(obj, b.rawExtra);
 
         string bid = (b.id != null && b.id.Length > 0) ? b.id : MindIdGen.Next();
@@ -988,6 +998,7 @@ public class XMindZenCodec {
 
     private static JsonValue SerializeSummary(MindSummary sm) {
         JsonValue obj = JsonValue.NewObject();
+        if (sm == null) { return obj; }
         XMindZenCodec.MergeObjectRawExtra(obj, sm.rawExtra);
 
         string sid = (sm.id != null && sm.id.Length > 0) ? sm.id : MindIdGen.Next();
@@ -1024,6 +1035,7 @@ public class XMindZenCodec {
 
     private static JsonValue SerializeRelationship(MindRelationship rel) {
         JsonValue obj = JsonValue.NewObject();
+        if (rel == null) { return obj; }
         XMindZenCodec.MergeObjectRawExtra(obj, rel.rawExtra);
 
         string rid = (rel.id != null && rel.id.Length > 0) ? rel.id : MindIdGen.Next();
@@ -1098,8 +1110,9 @@ public class XMindZenCodec {
         if (wb != null) {
             byte[]? raw = wb.GetResource("manifest.json");
             if (raw != null) {
-                root = JsonValue.Parse(File.StripBom(Encoding.GetString(raw)));
-                if (!root.IsObject()) { throw new IOException("Invalid manifest.json"); }
+                JsonValue? parsed = JsonValue.Parse(File.StripBom(Encoding.GetString(raw)));
+                if (parsed == null || !parsed.IsObject()) { throw new IOException("Invalid manifest.json"); }
+                root = parsed;
                 JsonValue files = root.Get("file-entries");
                 if (files != null) {
                     if (!files.IsObject()) { throw new IOException("Invalid manifest file-entries"); }
