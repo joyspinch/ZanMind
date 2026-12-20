@@ -16,13 +16,14 @@ public partial class MindLayoutEngine {
         ITextMeasurer tm,
         MindLayoutResult result
     ) {
-        if (parent.children.Count == 0) { return; }
+        if (parent == null || parent.topic == null || parent.children.Count == 0) { return; }
         if (parent.topic.boundaries.Count == 0 && parent.topic.summaries.Count == 0) { return; }
         double[] box = new double[4];
 
         // 1. 外框分组
         for (int b = 0; b < parent.topic.boundaries.Count; b = b + 1) {
             MindBoundary bnd = parent.topic.boundaries[b];
+            if (bnd == null) { continue; }
             int rs = bnd.rangeStart;
             int re = bnd.rangeEnd;
             if (rs < 0) { rs = 0; }
@@ -31,23 +32,27 @@ public partial class MindLayoutEngine {
 
             if (!MindLayoutEngine.ComputeSubtreeRangeBox(parent, rs, re, box)) { continue; }
 
-            double topPad = MindLayoutEngine.BOUNDARY_PAD + (bnd.title.Length > 0 ? MindLayoutEngine.BOUNDARY_TITLE_H : 0.0);
+            string bTitle = bnd.title != null ? bnd.title : "";
+            string bFill = bnd.fillColor != null ? bnd.fillColor : "";
+            string bBorder = bnd.borderColor != null ? bnd.borderColor : "";
+            double topPad = MindLayoutEngine.BOUNDARY_PAD + (bTitle.Length > 0 ? MindLayoutEngine.BOUNDARY_TITLE_H : 0.0);
             MindLayoutBoundary lb = new MindLayoutBoundary();
             lb.id = bnd.id;
             lb.ownerId = parent.topic.id;
-            lb.title = bnd.title;
+            lb.title = bTitle;
             lb.x = box[0] - MindLayoutEngine.BOUNDARY_PAD;
             lb.y = box[1] - topPad;
             lb.w = (box[2] - box[0]) + MindLayoutEngine.BOUNDARY_PAD * 2.0;
             lb.h = (box[3] - box[1]) + topPad + MindLayoutEngine.BOUNDARY_PAD;
-            lb.fillColor = bnd.fillColor.Length > 0 ? bnd.fillColor : theme.boundaryFill;
-            lb.borderColor = bnd.borderColor.Length > 0 ? bnd.borderColor : theme.boundaryBorder;
+            lb.fillColor = bFill.Length > 0 ? bFill : theme.boundaryFill;
+            lb.borderColor = bBorder.Length > 0 ? bBorder : theme.boundaryBorder;
             result.boundaries.Add(lb);
         }
 
         // 2. 分支概要
         for (int s = 0; s < parent.topic.summaries.Count; s = s + 1) {
             MindSummary sm = parent.topic.summaries[s];
+            if (sm == null) { continue; }
             int rs = sm.rangeStart;
             int re = sm.rangeEnd;
             if (rs < 0) { rs = 0; }
@@ -105,15 +110,17 @@ public partial class MindLayoutEngine {
     }
 
     private static MindTopic FindSummaryTopic(MindTopic parent, MindSummary sm) {
-        if (sm.topicId.Length > 0) {
+        string smTopicId = sm.topicId != null ? sm.topicId : "";
+        string smTitle = sm.title != null ? sm.title : "";
+        if (smTopicId.Length > 0) {
             for (int i = 0; i < parent.summaryTopics.Count; i = i + 1) {
-                if (parent.summaryTopics[i].id == sm.topicId) {
+                if (parent.summaryTopics[i].id == smTopicId) {
                     return parent.summaryTopics[i];
                 }
             }
         }
-        string tid = sm.topicId.Length > 0 ? sm.topicId : sm.id;
-        string ttitle = sm.title.Length > 0 ? sm.title : MindI18n.T("topic.summary_default");
+        string tid = smTopicId.Length > 0 ? smTopicId : (sm.id != null ? sm.id : "");
+        string ttitle = smTitle.Length > 0 ? smTitle : MindI18n.T("topic.summary_default");
         return new MindTopic(tid, ttitle);
     }
 
@@ -197,12 +204,13 @@ public partial class MindLayoutEngine {
         MindLayoutResult result,
         int depth
     ) {
-        if (depth > MindLayoutEngine.MAX_LAYOUT_DEPTH) { return; }
+        if (topic == null || depth > MindLayoutEngine.MAX_LAYOUT_DEPTH) { return; }
         double nextX = fallbackX;
         double baseY = fallbackY + 48.0;
 
         for (int i = 0; i < topic.detachedChildren.Count; i = i + 1) {
             MindTopic dc = topic.detachedChildren[i];
+            if (dc == null) { continue; }
             MindLayoutItem item = MindLayoutEngine.BuildItem(
                 dc, "", 1, i, 1, MindStructure.LogicRight, theme, tm);
             item.node.isDetached = true;
@@ -252,7 +260,7 @@ public partial class MindLayoutEngine {
         MindLayoutResult result,
         int depth
     ) {
-        if (depth > MindLayoutEngine.MAX_LAYOUT_DEPTH) { return; }
+        if (topic == null || depth > MindLayoutEngine.MAX_LAYOUT_DEPTH) { return; }
         MindLayoutNode? host = result.FindNode(topic.id);
         MindTopic? bubble = topic.callout;
         if (host != null && bubble != null) {
@@ -296,8 +304,10 @@ public partial class MindLayoutEngine {
         MindTheme theme,
         MindLayoutResult result
     ) {
+        if (sheet == null) { return; }
         for (int i = 0; i < sheet.relationships.Count; i = i + 1) {
             MindRelationship rel = sheet.relationships[i];
+            if (rel == null) { continue; }
             MindLayoutNode? n1 = result.FindNode(rel.end1Id);
             MindLayoutNode? n2 = result.FindNode(rel.end2Id);
             if (n1 == null || n2 == null) { continue; }
@@ -328,7 +338,7 @@ public partial class MindLayoutEngine {
                 double dx = x1 - x0;
                 double dy = y1 - y0;
                 double dist = MindLayoutEngine.SqrtD(dx * dx + dy * dy);
-                if (dist < 1.0) { dist = 1.0; }
+                if (dist != dist || dist < 1.0) { dist = 1.0; }
                 double absDx = dx < 0.0 ? 0.0 - dx : dx;
                 double absDy = dy < 0.0 ? 0.0 - dy : dy;
                 double nx = (0.0 - dy) / dist;
@@ -375,7 +385,8 @@ public partial class MindLayoutEngine {
             lr.cy2 = cy2;
             lr.x1 = x1;
             lr.y1 = y1;
-            lr.color = rel.lineColor.Length > 0 ? rel.lineColor : theme.relationshipColor;
+            string rColor = rel.lineColor != null ? rel.lineColor : "";
+            lr.color = rColor.Length > 0 ? rColor : theme.relationshipColor;
             lr.dashed = rel.dashed;
             MindLayoutEngine.SampleCubicBezier(x0, y0, cx1, cy1, cx2, cy2, x1, y1, 28, lr.sampleX, lr.sampleY);
             result.relationships.Add(lr);

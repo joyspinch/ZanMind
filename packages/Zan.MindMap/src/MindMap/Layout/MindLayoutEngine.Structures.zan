@@ -354,7 +354,7 @@ public partial class MindLayoutEngine {
                 // 从主鱼骨斜线对应高度处水平连出子刺
                 double t = 0.0;
                 double dyTotal = boneTargetY - spineY;
-                if (MindLayoutEngine.AbsD(dyTotal) > 0.001) {
+                if (dyTotal == dyTotal && MindLayoutEngine.AbsD(dyTotal) > 0.001) {
                     t = (rCy - spineY) / dyTotal;
                 }
                 double onBoneXWorld = attachX + (boneTargetX - attachX) * t;
