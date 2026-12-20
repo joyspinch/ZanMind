@@ -266,7 +266,7 @@ public partial class MindEditorOps {
             }
             MindNodeShape shape = style.shape;
             if (shapeOverride >= 0 && shapeOverride <= 5) { shape = (MindNodeShape)shapeOverride; }
-            bool label = addLabel != null && addLabel.Length > 0 && !t.labels.Contains(addLabel);
+            bool label = addLabel != null && addLabel.Length > 0 && (t.labels == null || !t.labels.Contains(addLabel));
             bool marker = toggleMarker != null && toggleMarker.Length > 0;
             bool styleChanged = bold != style.fontBold || italic != style.fontItalic || strike != style.strikeThrough
                 || size != style.fontSize || shape != style.shape
@@ -287,8 +287,12 @@ public partial class MindEditorOps {
                 if (fillColor != null) { style.fillColor = fillColor; }
                 if (textColor != null) { style.textColor = textColor; }
             }
-            if (label) { t.labels.Add(addLabel); }
+            if (label) {
+                if (t.labels == null) { t.labels = new List<string>(); }
+                t.labels.Add(addLabel);
+            }
             if (marker) {
+                if (t.markers == null) { t.markers = new List<string>(); }
                 int idx = t.markers.IndexOf(toggleMarker);
                 if (idx >= 0) { t.markers.RemoveAt(idx); }
                 else { t.markers.Add(toggleMarker); }
@@ -562,14 +566,20 @@ public partial class MindEditorOps {
         }
         if (depth >= MindEditorOps.MaxDepth) { return; }
         int nextDepth = depth + 1;
-        for (int i = 0; i < topic.children.Count; i = i + 1) {
-            MindEditorOps.SearchTopicTree(sheetIdx, sheetTitle, topic.children[i], qLower, results, nextDepth);
+        if (topic.children != null) {
+            for (int i = 0; i < topic.children.Count; i = i + 1) {
+                MindEditorOps.SearchTopicTree(sheetIdx, sheetTitle, topic.children[i], qLower, results, nextDepth);
+            }
         }
-        for (int i = 0; i < topic.detachedChildren.Count; i = i + 1) {
-            MindEditorOps.SearchTopicTree(sheetIdx, sheetTitle, topic.detachedChildren[i], qLower, results, nextDepth);
+        if (topic.detachedChildren != null) {
+            for (int i = 0; i < topic.detachedChildren.Count; i = i + 1) {
+                MindEditorOps.SearchTopicTree(sheetIdx, sheetTitle, topic.detachedChildren[i], qLower, results, nextDepth);
+            }
         }
-        for (int i = 0; i < topic.summaryTopics.Count; i = i + 1) {
-            MindEditorOps.SearchTopicTree(sheetIdx, sheetTitle, topic.summaryTopics[i], qLower, results, nextDepth);
+        if (topic.summaryTopics != null) {
+            for (int i = 0; i < topic.summaryTopics.Count; i = i + 1) {
+                MindEditorOps.SearchTopicTree(sheetIdx, sheetTitle, topic.summaryTopics[i], qLower, results, nextDepth);
+            }
         }
         MindTopic? bubble = topic.callout;
         if (bubble != null) {
@@ -609,14 +619,20 @@ public partial class MindEditorOps {
         }
         if (depth >= MindEditorOps.MaxDepth) { return total; }
         int nextDepth = depth + 1;
-        for (int i = 0; i < topic.children.Count; i = i + 1) {
-            total = total + MindEditorOps.CountReplaceMatches(topic.children[i], needle, onlyTopicId, nextDepth);
+        if (topic.children != null) {
+            for (int i = 0; i < topic.children.Count; i = i + 1) {
+                total = total + MindEditorOps.CountReplaceMatches(topic.children[i], needle, onlyTopicId, nextDepth);
+            }
         }
-        for (int i = 0; i < topic.detachedChildren.Count; i = i + 1) {
-            total = total + MindEditorOps.CountReplaceMatches(topic.detachedChildren[i], needle, onlyTopicId, nextDepth);
+        if (topic.detachedChildren != null) {
+            for (int i = 0; i < topic.detachedChildren.Count; i = i + 1) {
+                total = total + MindEditorOps.CountReplaceMatches(topic.detachedChildren[i], needle, onlyTopicId, nextDepth);
+            }
         }
-        for (int i = 0; i < topic.summaryTopics.Count; i = i + 1) {
-            total = total + MindEditorOps.CountReplaceMatches(topic.summaryTopics[i], needle, onlyTopicId, nextDepth);
+        if (topic.summaryTopics != null) {
+            for (int i = 0; i < topic.summaryTopics.Count; i = i + 1) {
+                total = total + MindEditorOps.CountReplaceMatches(topic.summaryTopics[i], needle, onlyTopicId, nextDepth);
+            }
         }
         MindTopic? bubble = topic.callout;
         if (bubble != null) {
@@ -646,14 +662,20 @@ public partial class MindEditorOps {
         }
         if (depth >= MindEditorOps.MaxDepth) { return total; }
         int nextDepth = depth + 1;
-        for (int i = 0; i < topic.children.Count; i = i + 1) {
-            total = total + MindEditorOps.ApplyReplaceTree(topic.children[i], needle, rep, onlyTopicId, nextDepth);
+        if (topic.children != null) {
+            for (int i = 0; i < topic.children.Count; i = i + 1) {
+                total = total + MindEditorOps.ApplyReplaceTree(topic.children[i], needle, rep, onlyTopicId, nextDepth);
+            }
         }
-        for (int i = 0; i < topic.detachedChildren.Count; i = i + 1) {
-            total = total + MindEditorOps.ApplyReplaceTree(topic.detachedChildren[i], needle, rep, onlyTopicId, nextDepth);
+        if (topic.detachedChildren != null) {
+            for (int i = 0; i < topic.detachedChildren.Count; i = i + 1) {
+                total = total + MindEditorOps.ApplyReplaceTree(topic.detachedChildren[i], needle, rep, onlyTopicId, nextDepth);
+            }
         }
-        for (int i = 0; i < topic.summaryTopics.Count; i = i + 1) {
-            total = total + MindEditorOps.ApplyReplaceTree(topic.summaryTopics[i], needle, rep, onlyTopicId, nextDepth);
+        if (topic.summaryTopics != null) {
+            for (int i = 0; i < topic.summaryTopics.Count; i = i + 1) {
+                total = total + MindEditorOps.ApplyReplaceTree(topic.summaryTopics[i], needle, rep, onlyTopicId, nextDepth);
+            }
         }
         MindTopic? bubble = topic.callout;
         if (bubble != null) {

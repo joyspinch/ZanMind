@@ -2244,6 +2244,23 @@ public class MindMapTests {
             && r59NullTopic.CountSubtree() == 1
             && r59Visited == 1,
             "MindTopic traversal methods handle null collections safely");
+
+        // Round 60: BatchUpdateTopics / SearchWorkbook / ReplaceInSheet with null collections
+        MindWorkbook r60Wb = new MindWorkbook();
+        MindSheet r60Sheet = new MindSheet("r60", "R60", "NeedleR60");
+        r60Sheet.rootTopic.labels = null;
+        r60Sheet.rootTopic.markers = null;
+        r60Sheet.rootTopic.children = null;
+        r60Sheet.rootTopic.detachedChildren = null;
+        r60Sheet.rootTopic.summaryTopics = null;
+        r60Wb.sheets.Add(r60Sheet);
+        MindMapTests.Assert(MindEditorOps.BatchUpdateTopics(r60Wb, null, r60Sheet.rootTopic.id,
+                new List<string> { r60Sheet.rootTopic.id }, 0, 0, 0, 0, -1, null, null, "lbl", "flag")
+            && r60Sheet.rootTopic.labels != null && r60Sheet.rootTopic.labels.Contains("lbl")
+            && r60Sheet.rootTopic.markers != null && r60Sheet.rootTopic.markers.Contains("flag")
+            && MindEditorOps.SearchWorkbook(r60Wb, "NeedleR60", true).Count == 1
+            && MindEditorOps.ReplaceInSheet(r60Wb, null, r60Sheet.rootTopic.id, "NeedleR60", "DoneR60", "") == 1,
+            "BatchUpdateTopics, SearchWorkbook and ReplaceInSheet handle null collections safely");
     }
 
     private static int RunTests() {
