@@ -103,7 +103,11 @@ partial class ZanMindApp {
             });
         });
         pomodoroTimer = timer;
-        timer.Start();
+        if (!timer.Start()) {
+            StopPomodoroTimer();
+            RefreshStatusBar();
+            return;
+        }
         SetStatusMessage(MindI18n.T("zen.pomo_start"));
         RefreshStatusBar();
     }
@@ -152,8 +156,8 @@ partial class ZanMindApp {
         list.Add(new PaletteActionItem(view, MindI18n.T(canvas.IsFocusedBranch() ? "ctx.exit_focus" : "ctx.focus_branch"), "F6", () => { canvas.ToggleFocusBranch(); SyncToolbarStates(); }));
         list.Add(new PaletteActionItem(view, MindI18n.T("bar.present"), "F5", () => { PresentActiveSheet(); }));
         list.Add(new PaletteActionItem(view, LocalDemoTitle(), "", () => { OpenCollaborationDemoDialog(); }));
-        list.Add(new PaletteActionItem(view, MindI18n.T(canvas.SketchyMode() ? "insp.sketch_off" : "insp.sketch_on"), "", () => { canvas.ToggleSketchyMode(); inspector.Refresh(); }));
-        list.Add(new PaletteActionItem(view, MindI18n.T(canvas.ShowRollupBadges() ? "insp.rollup_off" : "insp.rollup_on"), "", () => { canvas.ToggleRollupBadges(); inspector.Refresh(); }));
+        list.Add(new PaletteActionItem(view, MindI18n.T(canvas.SketchyMode() ? "insp.sketch_off" : "insp.sketch_on"), "", () => { if (canvas != null) { canvas.ToggleSketchyMode(); } if (inspector != null) { inspector.Refresh(); } }));
+        list.Add(new PaletteActionItem(view, MindI18n.T(canvas.ShowRollupBadges() ? "insp.rollup_off" : "insp.rollup_on"), "", () => { if (canvas != null) { canvas.ToggleRollupBadges(); } if (inspector != null) { inspector.Refresh(); } }));
         list.Add(new PaletteActionItem(view, MindI18n.T("tb.fit"), "", () => { canvas.FitToView(); }));
         list.Add(new PaletteActionItem(view, JumpRootLabel(), "Home", () => { canvas.SelectRootAndCenter(); }));
         list.Add(new PaletteActionItem(view, ExpandAllLabel(), "Ctrl+Alt+E", () => { canvas.ExpandAllTopics(); }));
@@ -245,7 +249,8 @@ partial class ZanMindApp {
             listBox.RemoveAll();
             filtered.Clear();
 
-            string q = queryIn.GetText().Trim().ToLower();
+            string qRaw = queryIn.GetText();
+            string q = qRaw != null ? qRaw.Trim().ToLower() : "";
             for (int i = 0; i < catalog.Count; i = i + 1) {
                 PaletteActionItem item = catalog[i];
                 if (q.Length == 0
@@ -269,6 +274,7 @@ partial class ZanMindApp {
                     // Reserve button padding and the complete shortcut before fitting the title.
                     int fs = app.Scale(15);
                     int budget = app.Scale(460) - Canvas.MeasureText(keys, fs);
+                    if (budget < 40) { budget = 40; }
                     Button b = new Button(Ellipsis.Fit(caption, budget, fs) + keys);
                     b.Tip = caption + keys;
                     b.ControlId = "PaletteItem" + Convert.ToString(i);
@@ -374,6 +380,9 @@ partial class ZanMindApp {
             app.Post(() => {
                 pages.Unbind();
                 ok.Click.Clear();
+                rows.RemoveAll();
+                entries.Clear();
+                rebuild = null;
                 dialog.Close.Clear();
             });
         });

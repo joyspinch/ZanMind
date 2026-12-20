@@ -59,8 +59,10 @@ partial class ZanMindApp {
     }
 
     static void WriteRecoveryDraft() {
-        if (closeApproved || closePromptQueued || recoveryWriting || saveInProgress || documentPrompt != null
+        if (ui == null || canvas == null || closeApproved || closePromptQueued || recoveryWriting || saveInProgress || documentPrompt != null
             || !canvas.IsDirty() || recoveryEdit == docEditSeq) { return; }
+        App? app = ui.GetApp();
+        if (app == null) { return; }
         int generation = docGen;
         int edit = docEditSeq;
         string id = Guid.New();
@@ -74,7 +76,6 @@ partial class ZanMindApp {
         }
         string name = Convert.ToString(DateTime.GetCurrentUnixMilliseconds()) + "-" + id + ".xmind";
         string path = Path.Combine(recoveryDirectory, name);
-        App app = ui.GetApp();
         recoveryWriting = true;
         TrackFileTask(Task.Run(() => {
             bool saved = false;
@@ -97,7 +98,7 @@ partial class ZanMindApp {
             } catch (Exception) { }
             app.Post(() => {
                 recoveryWriting = false;
-                bool current = !closeApproved && generation == docGen && canvas.IsDirty();
+                bool current = !closeApproved && canvas != null && generation == docGen && canvas.IsDirty();
                 if (!saved) {
                     // Create-only save can fail on collision, or after publishing the
                     // archive. Neither case authorizes deleting the destination.
@@ -177,7 +178,7 @@ partial class ZanMindApp {
     }
 
     static bool CanOfferRecovery(int generation, int load) {
-        return !closeApproved && !closePromptQueued && generation == docGen && load == ioLoadSeq
+        return canvas != null && !closeApproved && !closePromptQueued && generation == docGen && load == ioLoadSeq
             && !saveInProgress && !canvas.IsDirty() && !canvas.IsEditing() && pickerMode == PickerNone;
     }
 
@@ -241,8 +242,11 @@ partial class ZanMindApp {
         dialog.Width(520);
         Flex body = Flex.Column();
         body.ClassName = "column gap-medium";
-        string title = draft.ActiveSheet().rootTopic.title;
-        if (title == null || title.Trim() == "") { title = MindI18n.T("app.untitled"); }
+        MindSheet? draftSheet = draft.ActiveSheet();
+        string title = (draftSheet != null && draftSheet.rootTopic != null && draftSheet.rootTopic.title != null)
+            ? draftSheet.rootTopic.title
+            : "";
+        if (title.Trim() == "") { title = MindI18n.T("app.untitled"); }
         body.Add(new Label(FileCaption(title.Replace("\r", " ").Replace("\n", " "), 462)));
         string when = modified > 0 ? DateTime.FromUnixSeconds(modified).ToLocalTime().ToString() : Path.GetFileName(path);
         Label stamp = new Label(FileCaption(when, 462));
@@ -263,7 +267,7 @@ partial class ZanMindApp {
         restore.ClassName = "primary small";
         keep.ClassName = "secondary small";
         restore.Click.Add(() => {
-            if (documentPrompt != dialog || !CanOfferRecovery(generation, load)) { dialog.Hide(); return; }
+            if (canvas == null || documentPrompt != dialog || !CanOfferRecovery(generation, load)) { dialog.Hide(); return; }
             accepted = true;
             dialog.Hide();
             LoadWorkbookOnUi(draft, "", false);

@@ -37,7 +37,7 @@ partial class ZanMindApp {
 
     static string SnapshotsDirectory() {
         string settingsPath = SettingsFilePath();
-        if (settingsPath == "") { return ""; }
+        if (settingsPath == null || settingsPath == "") { return ""; }
         string baseDir = Path.GetDirectoryName(settingsPath);
         if (baseDir == null || baseDir == "") { return ""; }
         return Path.Combine(baseDir, "snapshots");
@@ -232,8 +232,10 @@ partial class ZanMindApp {
             string documentKey = SnapshotDocumentKey();
             MindWorkbook wb = CloneWorkbookForSave(canvas.Workbook());
             byte[] archive = XMindArchiveCodec.SaveToBytes(wb);
+            string gid = Guid.New();
+            if (gid == "") { return false; }
             long unixMs = DateTime.GetCurrentUnixMilliseconds();
-            string sid = Convert.ToString(unixMs) + "-" + Guid.New();
+            string sid = Convert.ToString(unixMs) + "-" + gid;
             string snapPath = Path.Combine(dir, sid + ".xmind");
             int totalTopics = 0;
             for (int i = 0; i < wb.sheets.Count; i = i + 1) {
@@ -407,6 +409,7 @@ partial class ZanMindApp {
                                 dialog.Hide();
                                 // Snapshots are shared by all workbooks. Restore into an untitled copy.
                                 ConfirmDocumentChange(MindI18n.T("snap.restore"), () => {
+                                    if (canvas == null) { return; }
                                     LoadWorkbookOnUi(loaded, "", false);
                                     canvas.SetDirty(true);
                                     SetStatusMessage(MindI18n.TFmt("snap.restored", recLabel));
@@ -440,7 +443,8 @@ partial class ZanMindApp {
 
         pages.Bind(rebuild);
         takeBtn.Click.Add(() => {
-            string lbl = noteIn.GetText().Trim();
+            string rawLbl = noteIn.GetText();
+            string lbl = rawLbl != null ? rawLbl.Trim() : "";
             if (CreateLocalSnapshot(lbl)) {
                 pages.start = 0;
                 noteIn.SetText("");

@@ -2099,6 +2099,17 @@ public class MindMapTests {
         MindWorkbook r36Snap = r36Wb.SnapshotActiveSheet();
         MindMapTests.Assert(r36Snap.resourceOrder.Count == 1 && r36Snap.GetResource("resources/shared.png") != null,
             "SnapshotActiveSheet deduplicates shared image resources");
+
+        // Round 37: MindTheme.BranchColorAt int.MinValue overflow safety & DisplayName null safety
+        MindTheme r37Theme = MindTheme.ClassicLight();
+        string cMin = r37Theme.BranchColorAt(-2147483648);
+        string cNeg = r37Theme.BranchColorAt(-1);
+        MindTheme r37NullTheme = new MindTheme();
+        r37NullTheme.id = "custom-unknown-theme";
+        r37NullTheme.name = null;
+        MindMapTests.Assert(cMin != null && cMin.StartsWith("#") && cNeg != null && cNeg.StartsWith("#")
+            && r37NullTheme.DisplayName() == "",
+            "MindTheme.BranchColorAt handles int.MinValue/negative indices and DisplayName guards null name");
     }
 
     private static int RunTests() {

@@ -84,11 +84,12 @@ public class MindTheme {
 
     public string BranchColorAt(int index) {
         if (this.branchPalette == null || this.branchPalette.Count == 0) {
-            return this.lineColor;
+            return this.lineColor != null ? this.lineColor : "#94A3B8";
         }
-        int idx = index;
-        if (idx < 0) { idx = 0 - idx; }
-        return this.branchPalette[idx % this.branchPalette.Count];
+        int count = this.branchPalette.Count;
+        int rem = index % count;
+        if (rem < 0) { rem = rem + count; }
+        return this.branchPalette[rem];
     }
 
     private static List<MindTheme> s_builtins = MindTheme.BuildBuiltins();
@@ -113,7 +114,7 @@ public class MindTheme {
     public string DisplayName() {
         string key = "theme." + (this.id != null ? this.id.ToLower() : "classic-light");
         string tr = MindI18n.T(key);
-        return tr != key ? tr : this.name;
+        return tr != key ? tr : (this.name != null ? this.name : "");
     }
 
     public static MindTheme ById(string themeId) {
