@@ -5,109 +5,257 @@ using Zan.Account.UI;
 using Zan.Collab;
 using Zan.Gui;
 using Zan.Gui.Widget;
+using Zan.Json;
 using MindMap;
 using MindMap.Commands;
 using MindMap.Models;
 
+// ZanMind 全双工后台非阻塞 WebSocket 实时协同：
+//   - 基于 CollabLiveSession.StartBackground 独立工作线程收发，收到远端帧自动经 app.Post 唤醒主线程，零 UI 卡顿；
+//   - 支持断线指数退避自动重连、离线编辑队列缓存重放、在线协作者列表与节点选区 Presence 实时广播。
 partial class ZanMindApp {
     static CollabLiveSession liveCollab = null;
+    static string mindCollabLog = "";
+    static Label? activeCollabStatusLbl = null;
+    static Label? activeCollabMembersLbl = null;
+    static TextArea? activeCollabLogArea = null;
+    static bool applyingRemoteMindOp = false;
 
     public void OnCollaborationDemo() {
         if (ui == null) { return; }
         App app = ui.GetApp();
         if (app == null) { return; }
         AccountReleaseConfig rel = AccountReleaseConfig.Current();
-        AccountFeatureGateDialog.RequireFeature(app, rel.ResolveAppTitle("ZanMind"), MindCollabBridge.ProductId, "collab", "多人协同",
+        AccountFeatureGateDialog.RequireFeature(app, rel.ResolveAppTitle("ZanMind"), MindCollabBridge.ProductId, "collab", "多人实时协同",
             rel.ResolveAccountServerUrl(""), MindAccountDataDir(), false, () => {
                 OpenCollaborationDemoDialog();
             });
     }
 
-    static string MindCollabStatusText() {
-        if (liveCollab != null && liveCollab.IsLive()) {
-            return "已连接 · 房间 " + liveCollab.roomId
-                + " · 在线 " + Convert.ToString(liveCollab.memberCount)
-                + " 人 · 版本 r" + Convert.ToString(liveCollab.revision);
+    static void AppendMindCollabLog(string line) {
+        if (line == null || line == "") { return; }
+        mindCollabLog = mindCollabLog == "" ? line : (mindCollabLog + "\n" + line);
+        if (mindCollabLog.Length > 8000) {
+            mindCollabLog = mindCollabLog.Substring(mindCollabLog.Length - 6000);
         }
-        if (liveCollab != null && liveCollab.lastError != null && liveCollab.lastError != "") {
-            return "未连接 · " + liveCollab.lastError;
-        }
-        return "未连接（输入房间号点击连接即可通过 WebSocket 实时同步）";
     }
 
-    static async void ConnectMindLiveCollabAsync(string wsUrl, string roomId, Label statusLabel, MindSheet sheet) {
-        string jwt = ResolveMindCollabJwt();
+    static string MindCollabStatusText() {
         if (liveCollab != null) {
-            await liveCollab.DisconnectAsync();
-            liveCollab = null;
+            return liveCollab.StatusSummary();
         }
-        CollabLiveSession sess = new CollabLiveSession(MindCollabBridge.ProductId, roomId);
-        bool ok = await sess.ConnectAndJoinAsync(wsUrl, jwt, 0L);
-        liveCollab = sess;
-        if (ok && sheet != null && sess.pendingCatchupOps != null) {
-            int applied = 0;
-            for (int i = 0; i < sess.pendingCatchupOps.Count; i = i + 1) {
-                if (MindCollabBridge.ApplyRemoteOp(sheet, sess.pendingCatchupOps[i])) {
-                    applied = applied + 1;
+        return "未连接（本地导图编辑与保存 100% 离线免登录可用）";
+    }
+
+    static string MindCollabBadgeForBar() {
+        if (liveCollab != null && liveCollab.IsActiveOrReconnecting()) {
+            return liveCollab.BadgeText("");
+        }
+        return "";
+    }
+
+    static void SyncMindCollabButtonBadge() {
+        if (ui == null) { return; }
+        Button btn = (Button)ui.Ctl("BtnCollab");
+        if (btn == null) { return; }
+        if (liveCollab != null && liveCollab.IsActiveOrReconnecting()) {
+            btn.SetText(liveCollab.BadgeText("协同"));
+            btn.ClassName = liveCollab.IsLive() ? "primary tiny" : "secondary tiny";
+        } else {
+            App app = ui.GetApp();
+            bool compact = app != null && app.window != null && app.window.ClientWidth() < app.Scale(1240);
+            btn.ClassName = compact ? "text tiny icon-only" : "text tiny";
+            btn.SetText(compact ? "" : "协同");
+            btn.Tip = "多人实时协同房间";
+        }
+    }
+
+    static void NotifyMindCollabSelectionChanged() {
+        if (liveCollab == null || !liveCollab.IsLive() || canvas == null) { return; }
+        MindTopic? sel = canvas.SelectedTopic();
+        if (sel == null) { return; }
+        JsonValue sObj = JsonValue.NewObject();
+        sObj.PutStr("topicId", sel.id != null ? sel.id : "");
+        sObj.PutStr("title", sel.title != null ? sel.title : "");
+        liveCollab.UpdateLocalPresence("{}", sObj.ToJson());
+    }
+
+    static void WakeMindCollabFromBg() {
+        if (ui == null) { return; }
+        App app = ui.GetApp();
+        if (app != null) {
+            app.Post(DrainMindLiveCollabOnUi);
+        }
+    }
+
+    static void DrainMindLiveCollabOnUi() {
+        if (liveCollab == null) { return; }
+        List<CollabEnvelope> frames = liveCollab.DrainInbound();
+        MindSheet sheet = canvas != null ? canvas.ActiveSheet() : null;
+        int applied = 0;
+        bool joinedNotice = false;
+
+        applyingRemoteMindOp = true;
+        try {
+            for (int i = 0; i < frames.Count; i = i + 1) {
+                CollabEnvelope f = frames[i];
+                if (f == null) { continue; }
+                if (f.type == "sync") {
+                    joinedNotice = true;
+                    if (f.ops != null && sheet != null) {
+                        for (int k = 0; k < f.ops.Count; k = k + 1) {
+                            CollabOp catchOp = f.ops[k];
+                            if (catchOp != null && MindCollabBridge.ApplyRemoteOp(sheet, catchOp)) {
+                                applied = applied + 1;
+                            }
+                        }
+                    }
+                    AppendMindCollabLog("[入房同步 r" + Convert.ToString(f.revision) + "] 在线 "
+                        + Convert.ToString(liveCollab.memberCount) + " 人"
+                        + (applied > 0 ? ("，追平 " + Convert.ToString(applied) + " 条节点变更") : ""));
+                } else if (f.type == "op" && f.op != null) {
+                    if (sheet != null && MindCollabBridge.ApplyRemoteOp(sheet, f.op)) {
+                        applied = applied + 1;
+                    }
+                    string who = (f.op.authorName != null && f.op.authorName != "") ? f.op.authorName : "协作者";
+                    AppendMindCollabLog("[r" + Convert.ToString(f.op.revision) + " · " + who + "] " + f.op.opType);
+                } else if (f.type == "error") {
+                    string err = (f.errorMessage != null && f.errorMessage != "") ? f.errorMessage : f.errorCode;
+                    AppendMindCollabLog("[错误] " + err);
+                    ShowToast("warning", "协同提示：" + err);
                 }
             }
-            if (applied > 0 && canvas != null) {
-                canvas.Invalidate();
-            }
+        } finally {
+            applyingRemoteMindOp = false;
         }
-        if (statusLabel != null) { statusLabel.Text = MindCollabStatusText(); }
+
+        if (applied > 0 && canvas != null) {
+            canvas.RefreshLayout();
+            canvas.Invalidate();
+            if (outlineView != null) { outlineView.Refresh(); }
+            if (inspector != null) { inspector.Refresh(); }
+        }
+        if (joinedNotice) {
+            NotifyMindCollabSelectionChanged();
+            ShowToast("success", "已连接协同房间「" + liveCollab.roomId + "」");
+        }
+
+        RefreshMindCollabModalWidgets();
+        SyncMindCollabButtonBadge();
+        SetStatusMessage(MindCollabStatusText());
+        RefreshStatusBar();
+        if (ui != null && ui.GetApp() != null) {
+            ui.GetApp().RequestRedraw();
+        }
+    }
+
+    static void RefreshMindCollabModalWidgets() {
+        if (activeCollabStatusLbl != null) {
+            activeCollabStatusLbl.Text.Set(MindCollabStatusText());
+        }
+        if (activeCollabMembersLbl != null) {
+            activeCollabMembersLbl.Text.Set(liveCollab != null ? liveCollab.FormatMembersLine() : "在线成员：暂无");
+        }
+        if (activeCollabLogArea != null) {
+            activeCollabLogArea.SetText(mindCollabLog != "" ? mindCollabLog : "连接房间后，远端协作者的实时操作与成员进出将自动显示在此处（无需手动拉取）。");
+        }
+    }
+
+    static void StartMindLiveCollabBg(string wsUrl, string roomId) {
+        string jwt = ResolveMindCollabJwt();
+        if (liveCollab != null) {
+            liveCollab.StopBackground();
+            liveCollab = null;
+        }
+        string rid = (roomId == null || roomId.Trim() == "") ? "mind-room-1" : roomId.Trim();
+        CollabLiveSession sess = new CollabLiveSession(MindCollabBridge.ProductId, rid);
+        liveCollab = sess;
+        bool started = sess.StartBackground(wsUrl, jwt, 0L, WakeMindCollabFromBg);
+        if (!started) {
+            AppendMindCollabLog("[未启动] " + sess.lastError);
+            ShowToast("warning", sess.lastError);
+        } else {
+            AppendMindCollabLog("[连接中] 正在连接 " + wsUrl + " · 房间 " + rid + " ...");
+        }
+        RefreshMindCollabModalWidgets();
+        SyncMindCollabButtonBadge();
         SetStatusMessage(MindCollabStatusText());
         RefreshStatusBar();
     }
 
-    static async void PushMindRenameOpAsync(string topicId, string newTitle, Label statusLabel, MindSheet sheet) {
-        if (liveCollab == null || !liveCollab.IsLive()) {
-            if (statusLabel != null) { statusLabel.Text = "请先连接协同房间"; }
+    static void BroadcastMindRenameSelected(string newTitle) {
+        if (liveCollab == null || !liveCollab.IsActiveOrReconnecting()) {
+            ShowToast("warning", "请先连接实时协同房间");
             return;
         }
+        if (canvas == null) { return; }
+        MindSheet sheet = canvas.ActiveSheet();
+        MindTopic? sel = canvas.SelectedTopic();
+        if (sheet == null || sel == null) { return; }
         string title = newTitle == null ? "" : newTitle.Trim();
-        if (title == "" || topicId == null || topicId == "") { return; }
-        string payload = MindCollabBridge.EncodeRenamePayload(topicId, title);
-        long seq = await liveCollab.SendOpAsync(MindCollabBridge.OpRenameTopic, payload);
-        if (seq > 0L && sheet != null) {
-            MindTopic? t = sheet.FindTopic(topicId);
-            if (t != null) { t.title = title; }
-            if (canvas != null) { canvas.Invalidate(); }
-        }
-        await PullMindLiveCollabAsync(statusLabel, sheet);
-    }
-
-    static async void PullMindLiveCollabAsync(Label statusLabel, MindSheet sheet) {
-        if (liveCollab == null || !liveCollab.IsLive()) {
-            if (statusLabel != null) { statusLabel.Text = MindCollabStatusText(); }
+        if (title == "") {
+            ShowToast("warning", "节点标题不能为空");
             return;
         }
-        List<CollabEnvelope> frames = await liveCollab.PollAsync(25, 16);
-        int applied = 0;
-        for (int i = 0; i < frames.Count; i = i + 1) {
-            CollabEnvelope f = frames[i];
-            if (f != null && f.type == "op" && f.op != null && sheet != null) {
-                if (MindCollabBridge.ApplyRemoteOp(sheet, f.op)) {
-                    applied = applied + 1;
-                }
-            }
-        }
-        if (applied > 0 && canvas != null) {
-            canvas.Invalidate();
-        }
-        string msg = MindCollabStatusText() + (applied > 0 ? (" · 已同步 " + Convert.ToString(applied) + " 条远端变更") : "");
-        if (statusLabel != null) { statusLabel.Text = msg; }
-        SetStatusMessage(msg);
-        RefreshStatusBar();
+        sel.title = title;
+        canvas.RefreshLayout();
+        canvas.Invalidate();
+        if (outlineView != null) { outlineView.Refresh(); }
+        if (inspector != null) { inspector.Refresh(); }
+
+        string payload = MindCollabBridge.EncodeRenamePayload(sel.id, title);
+        long seq = liveCollab.EnqueueOp(MindCollabBridge.OpRenameTopic, payload);
+        AppendMindCollabLog("[本地广播 seq=" + Convert.ToString(seq) + "] 重命名节点 -> " + title);
+        RefreshMindCollabModalWidgets();
+        SyncMindCollabButtonBadge();
     }
 
-    static async void DisconnectMindLiveCollabAsync(Label statusLabel) {
+    static void BroadcastMindAddChildSelected(string childTitle) {
+        if (liveCollab == null || !liveCollab.IsActiveOrReconnecting()) {
+            ShowToast("warning", "请先连接实时协同房间");
+            return;
+        }
+        if (canvas == null) { return; }
+        MindSheet sheet = canvas.ActiveSheet();
+        MindTopic? sel = canvas.SelectedTopic();
+        if (sheet == null || sel == null) { return; }
+        string title = (childTitle == null || childTitle.Trim() == "") ? "协同子主题" : childTitle.Trim();
+        string newId = "t_" + Convert.ToString(DateTime.GetCurrentUnixMilliseconds());
+        string payload = MindCollabBridge.EncodeAddChildPayload(sel.id, newId, title);
+        CollabOp localOp = new CollabOp();
+        localOp.opType = MindCollabBridge.OpAddChild;
+        localOp.payloadJson = payload;
+        if (MindCollabBridge.ApplyRemoteOp(sheet, localOp)) {
+            canvas.RefreshLayout();
+            canvas.Invalidate();
+            if (outlineView != null) { outlineView.Refresh(); }
+        }
+        long seq = liveCollab.EnqueueOp(MindCollabBridge.OpAddChild, payload);
+        AppendMindCollabLog("[本地广播 seq=" + Convert.ToString(seq) + "] 新增子主题 -> " + title);
+        RefreshMindCollabModalWidgets();
+        SyncMindCollabButtonBadge();
+    }
+
+    public static void ShutdownMindLiveCollab() {
         if (liveCollab != null) {
-            await liveCollab.DisconnectAsync();
+            liveCollab.StopBackground();
             liveCollab = null;
         }
-        if (statusLabel != null) { statusLabel.Text = "已断开实时协同（本地导图编辑保持离线可用）"; }
-        SetStatusMessage("已断开实时协同");
+        activeCollabStatusLbl = null;
+        activeCollabMembersLbl = null;
+        activeCollabLogArea = null;
+    }
+
+    static void DisconnectMindLiveCollabUi() {
+        if (liveCollab != null) {
+            liveCollab.StopBackground();
+            liveCollab = null;
+        }
+        AppendMindCollabLog("[已断开] 已切换回纯本地离线编辑模式");
+        RefreshMindCollabModalWidgets();
+        SyncMindCollabButtonBadge();
+        SetStatusMessage("已断开实时协同（本地导图继续离线可用）");
+        ShowToast("info", "已断开实时协同");
         RefreshStatusBar();
     }
 
@@ -123,9 +271,9 @@ partial class ZanMindApp {
 
         MindUiScope scope = new MindUiScope();
         Flex body = Flex.Column();
-        body.ClassName = "column gap-medium";
+        body.ClassName = "column gap-small";
 
-        Label liveHeader = new Label("实时 WebSocket 协同房间（Zan.Collab · " + defaultWsUrl + "）");
+        Label liveHeader = new Label("全双工 WebSocket 实时协同房间（自动重连 · 离线暂存重放 · " + defaultWsUrl + "）");
         liveHeader.SetWrap(true);
         body.Add(liveHeader);
 
@@ -136,15 +284,11 @@ partial class ZanMindApp {
         roomInput.InlineStyle("flex:1;min-width:160px");
         connRow.Add(roomInput);
 
-        Button btnJoin = new Button("连接房间");
+        Button btnJoin = new Button("连接 / 切换房间");
         btnJoin.ClassName = "primary small";
         connRow.Add(btnJoin);
 
-        Button btnPull = new Button("拉取同步");
-        btnPull.ClassName = "secondary small";
-        connRow.Add(btnPull);
-
-        Button btnLeave = new Button("断开");
+        Button btnLeave = new Button("断开协同");
         btnLeave.ClassName = "secondary small";
         connRow.Add(btnLeave);
         body.Add(connRow);
@@ -153,108 +297,66 @@ partial class ZanMindApp {
         liveStatus.SetWrap(true);
         body.Add(liveStatus);
 
+        Label membersLbl = new Label(liveCollab != null ? liveCollab.FormatMembersLine() : "在线成员：暂无");
+        membersLbl.ClassName = "text-secondary";
+        membersLbl.SetWrap(true);
+        body.Add(membersLbl);
+
         Flex pushRow = Flex.Row();
         pushRow.ClassName = "row gap-small";
-        Input liveRenameInput = new Input("输入选中节点的新标题并广播给房间协作者");
+        Input liveRenameInput = new Input("输入节点标题，实时广播至全房间");
         liveRenameInput.SetText(selected.title != null ? selected.title : "");
-        liveRenameInput.InlineStyle("flex:1;min-width:200px");
+        liveRenameInput.InlineStyle("flex:1;min-width:180px");
         pushRow.Add(liveRenameInput);
-        Button btnPush = new Button("广播重命名");
-        btnPush.ClassName = "secondary small";
-        pushRow.Add(btnPush);
+
+        Button btnPushRename = new Button("实时改名");
+        btnPushRename.ClassName = "secondary small";
+        pushRow.Add(btnPushRename);
+
+        Button btnPushChild = new Button("+ 协同子节点");
+        btnPushChild.ClassName = "secondary small";
+        pushRow.Add(btnPushChild);
         body.Add(pushRow);
+
+        TextArea logArea = new TextArea();
+        logArea.ReadOnly(true);
+        logArea.InlineStyle("width:100%;height:140px");
+        logArea.SetText(mindCollabLog != "" ? mindCollabLog : "连接房间后，远端协作者的实时操作与成员进出将自动显示在此处（无需手动拉取）。");
+        body.Add(logArea);
+
+        activeCollabStatusLbl = liveStatus;
+        activeCollabMembersLbl = membersLbl;
+        activeCollabLogArea = logArea;
 
         scope.OnClick(btnJoin, () => {
             string rid = roomInput.GetText();
             if (rid == null || rid.Trim() == "") { rid = "mind-room-1"; }
-            ConnectMindLiveCollabAsync(defaultWsUrl, rid.Trim(), liveStatus, sheet);
-        });
-        scope.OnClick(btnPull, () => {
-            PullMindLiveCollabAsync(liveStatus, sheet);
+            StartMindLiveCollabBg(defaultWsUrl, rid.Trim());
         });
         scope.OnClick(btnLeave, () => {
-            DisconnectMindLiveCollabAsync(liveStatus);
+            DisconnectMindLiveCollabUi();
         });
-        scope.OnClick(btnPush, () => {
-            PushMindRenameOpAsync(selected.id, liveRenameInput.GetText(), liveStatus, sheet);
+        scope.OnClick(btnPushRename, () => {
+            BroadcastMindRenameSelected(liveRenameInput.GetText());
+        });
+        scope.OnClick(btnPushChild, () => {
+            BroadcastMindAddChildSelected(liveRenameInput.GetText());
         });
 
-        MindSharedSheet session = new MindSharedSheet(sheet);
-        Label notice = new Label(LocalDemoNotice());
-        notice.SetWrap(true);
-        notice.InlineStyle("width:100%;min-width:0");
-        body.Add(notice);
-        Flex clients = Flex.Row();
-        clients.ClassName = "row gap-medium";
-        clients.Add(BuildDemoClient(session, selected.id, "A", MindSharedAccess.Editor, scope));
-        clients.Add(BuildDemoClient(session, selected.id, "B", MindSharedAccess.Editor, scope));
-        clients.Add(BuildDemoClient(session, selected.id, "C", MindSharedAccess.Viewer, scope));
-        body.Add(clients);
-
-        Modal dialog = new Modal(LocalDemoTitle());
-        dialog.Width(840);
+        Modal dialog = new Modal(rel.ResolveAppTitle("ZanMind") + " · 多人实时协同");
+        dialog.Width(680);
         SetModalBody(dialog, body);
         Button close = new Button(MindI18n.T("dlg.close"));
         close.ControlId = "DemoClose";
         close.ClassName = "secondary small";
         scope.OnClick(close, () => { dialog.Hide(); });
+        scope.OnDispose(() => {
+            activeCollabStatusLbl = null;
+            activeCollabMembersLbl = null;
+            activeCollabLogArea = null;
+        });
         dialog.Actions(new List<Control> { close });
         scope.BindModal(dialog, app, null);
         dialog.Show(app);
-    }
-
-    static Flex BuildDemoClient(MindSharedSheet session, string topicId, string id, MindSharedAccess access, MindUiScope scope) {
-        bool viewer = access == MindSharedAccess.Viewer;
-        string key = "Demo" + id;
-        Flex panel = Flex.Column();
-        panel.ClassName = "column gap-small";
-        panel.InlineStyle("flex:1;min-width:0");
-        panel.Add(new Label(DemoClientLabel(id, viewer)));
-        MindSharedSnapshot snapshot = session.Read();
-        TextArea state = new TextArea();
-        state.ControlId = key + "State";
-        state.InlineStyle("width:100%;min-width:0;height:148px");
-        state.ReadOnly(true);
-        state.SetText(DemoSnapshotText(snapshot, topicId));
-        panel.Add(state);
-        Input draft = new Input(DemoTitleHint());
-        draft.ControlId = key + "Draft";
-        draft.InlineStyle("width:100%;min-width:0");
-        draft.Disabled.Set(viewer);
-        panel.Add(draft);
-        Button refresh = new Button(DemoRefreshLabel());
-        refresh.ControlId = key + "Refresh";
-        refresh.InlineStyle("width:100%;min-width:0");
-        scope.OnClick(refresh, () => {
-            snapshot = session.Read();
-            state.SetText(DemoSnapshotText(snapshot, topicId));
-        });
-        panel.Add(refresh);
-        Button submit = new Button(MindI18n.T("dlg.rename"));
-        submit.ControlId = key + "Rename";
-        submit.InlineStyle("width:100%;min-width:0");
-        submit.Disabled.Set(viewer);
-        scope.OnClick(submit, () => {
-            string rawDraft = draft.GetText();
-            MindSharedEditResult result = session.RenameTopic(access, snapshot.revision, topicId, rawDraft != null ? rawDraft.Trim() : "");
-            if (result == MindSharedEditResult.Applied) {
-                snapshot = session.Read();
-                state.SetText(DemoSnapshotText(snapshot, topicId));
-            } else {
-                string message = DemoEmptyTitleMessage();
-                if (result == MindSharedEditResult.Conflict) { message = DemoConflictMessage(); }
-                else if (result == MindSharedEditResult.Unchanged) { message = TitleUnchangedMessage(); }
-                else if (result == MindSharedEditResult.InvalidTopic) { message = MissingTopicLabel(); }
-                state.SetText(message + "\n" + DemoSnapshotText(snapshot, topicId));
-            }
-        });
-        panel.Add(submit);
-        return panel;
-    }
-
-    static string DemoSnapshotText(MindSharedSnapshot snapshot, string topicId) {
-        MindTopic? topic = (snapshot != null && snapshot.sheet != null) ? snapshot.sheet.FindTopic(topicId) : null;
-        string title = (topic != null && topic.title != null) ? topic.title : MissingTopicLabel();
-        return DemoRevisionLabel() + " " + Convert.ToString(snapshot != null ? snapshot.revision : 0) + "\n" + title;
     }
 }

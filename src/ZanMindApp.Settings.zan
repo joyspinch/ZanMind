@@ -168,6 +168,7 @@ partial class ZanMindApp {
         SheetAction("BtnAiBranch", "bar.ai", false, "Ctrl+Shift+A");
         SheetAction("BtnZen", "bar.zen", compact, "F11");
         SheetAction("BtnCmd", "bar.commands", tight, "Ctrl+K");
+        SyncMindCollabButtonBadge();
         SheetAction("BtnAccount", "account.title", compact, "");
         Button langBtn = (Button)ui.Ctl("BtnLang");
         if (langBtn != null) { langBtn.SetText(MindI18n.LanguageShortLabel(MindI18n.Language())); }
@@ -241,8 +242,18 @@ partial class ZanMindApp {
         btnSettingsAccount.ControlId = "BtnSettingsAccount";
         btnSettingsAccount.ClassName = "secondary small";
         btnSettingsAccount.InlineStyle("flex-shrink:0");
+        Button btnSettingsUpdate = new Button("检查更新");
+        btnSettingsUpdate.ControlId = "BtnSettingsUpdate";
+        btnSettingsUpdate.ClassName = "secondary small";
+        btnSettingsUpdate.InlineStyle("flex-shrink:0");
+        Button btnSettingsLegal = new Button("协议与诊断");
+        btnSettingsLegal.ControlId = "BtnSettingsLegal";
+        btnSettingsLegal.ClassName = "secondary small";
+        btnSettingsLegal.InlineStyle("flex-shrink:0");
         accRow.Add(accLbl);
         accRow.Add(btnSettingsAccount);
+        accRow.Add(btnSettingsUpdate);
+        accRow.Add(btnSettingsLegal);
         root.Add(accRow);
 
         // 3. AI 服务配置（含一键预设）
@@ -296,6 +307,8 @@ partial class ZanMindApp {
         SetModalBody(dialog, root);
 
         scope.OnClick(btnSettingsAccount, () => { dialog.Hide(); OpenAccountDialog(); });
+        scope.OnClick(btnSettingsUpdate, () => { dialog.Hide(); OpenMindUpdateDialog(); });
+        scope.OnClick(btnSettingsLegal, () => { dialog.Hide(); OpenMindLegalDialog(); });
         scope.OnClick(btnOpenAi, () => { protocol.SetIndex(0); urlIn.SetText("https://api.openai.com/v1"); modelIn.SetText("gpt-4o-mini"); app.RequestRedraw(); });
         scope.OnClick(btnDeepSeek, () => { protocol.SetIndex(0); urlIn.SetText("https://api.deepseek.com/v1"); modelIn.SetText("deepseek-chat"); app.RequestRedraw(); });
         scope.OnClick(btnOllama, () => { protocol.SetIndex(0); urlIn.SetText("http://127.0.0.1:11434/v1"); modelIn.SetText("qwen2.5:7b"); app.RequestRedraw(); });

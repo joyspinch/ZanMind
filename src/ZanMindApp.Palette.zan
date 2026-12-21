@@ -156,7 +156,7 @@ partial class ZanMindApp {
         list.Add(new PaletteActionItem(view, MindI18n.T("snap.title"), "", () => { OpenSnapshotsModal(); }));
         list.Add(new PaletteActionItem(view, MindI18n.T(canvas.IsFocusedBranch() ? "ctx.exit_focus" : "ctx.focus_branch"), "F6", () => { canvas.ToggleFocusBranch(); SyncToolbarStates(); }));
         list.Add(new PaletteActionItem(view, MindI18n.T("bar.present"), "F5", () => { PresentActiveSheet(); }));
-        list.Add(new PaletteActionItem(view, LocalDemoTitle(), "", () => { OpenCollaborationDemoDialog(); }));
+        list.Add(new PaletteActionItem(view, "多人实时协同房间", "", () => { if (ui != null) { ((ZanMindApp)ui).OnCollaborationDemo(); } }));
         list.Add(new PaletteActionItem(view, MindI18n.T(canvas.SketchyMode() ? "insp.sketch_off" : "insp.sketch_on"), "", () => { if (canvas != null) { canvas.ToggleSketchyMode(); } if (inspector != null) { inspector.Refresh(); } }));
         list.Add(new PaletteActionItem(view, MindI18n.T(canvas.ShowRollupBadges() ? "insp.rollup_off" : "insp.rollup_on"), "", () => { if (canvas != null) { canvas.ToggleRollupBadges(); } if (inspector != null) { inspector.Refresh(); } }));
         list.Add(new PaletteActionItem(view, MindI18n.T("tb.fit"), "", () => { canvas.FitToView(); }));
@@ -209,7 +209,9 @@ partial class ZanMindApp {
         list.Add(new PaletteActionItem(fileGroup, MindI18n.T("tb.templates"), "Ctrl+T", () => { OnNewFromTemplate(); }));
         list.Add(new PaletteActionItem(fileGroup, MindI18n.T("tb.recent"), "", () => { OnOpenRecentFiles(); }));
         list.Add(new PaletteActionItem(fileGroup, MindI18n.T("account.manage"), "", () => { OpenAccountDialog(); }));
+        list.Add(new PaletteActionItem(fileGroup, "检查软件更新与版本回滚", "", () => { OpenMindUpdateDialog(); }));
         list.Add(new PaletteActionItem(fileGroup, MindI18n.T("tb.settings"), "Ctrl+,", () => { OnOpenSettings(); }));
+        list.Add(new PaletteActionItem(HelpCategory(), "用户许可协议 (EULA) 与系统诊断", "", () => { OpenMindLegalDialog(); }));
         list.Add(new PaletteActionItem(HelpCategory(), ActionTitle("keys.title", "F1"), "F1", () => { OpenShortcutsModal(); }));
         return list;
     }

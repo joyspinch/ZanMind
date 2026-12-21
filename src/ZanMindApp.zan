@@ -113,6 +113,7 @@ partial class ZanMindApp : Form {
         binder.Handle("OnToggleZenMode", this.OnToggleZenMode);
         binder.Handle("OnOpenCommandPalette", this.OnOpenCommandPalette);
         binder.Handle("OnPrintPdf", this.OnPrintPdf);
+        binder.Handle("OnCollaborationDemo", this.OnCollaborationDemo);
         binder.Handle("OnOpenAccountDialog", this.OnOpenAccountDialog);
         binder.Handle("OnCycleLanguage", this.OnCycleLanguage);
         binder.Handle("OnZoomOut", this.OnZoomOut);
@@ -187,6 +188,7 @@ partial class ZanMindApp : Form {
 
         LoadWorkbookOnUi(MindWorkbook.CreateDemo(), "", true);
         StartRecovery(app, true);
+        StartupMindAutoUpdateCheck(app);
     }
 
     public void OnToolbarClick() {
@@ -378,6 +380,7 @@ partial class ZanMindApp : Form {
     static void OnSelectionChanged() {
         SyncToolbarStates();
         RefreshStatusBar();
+        NotifyMindCollabSelectionChanged();
     }
 
     static void OnViewportChanged() {
@@ -434,6 +437,7 @@ partial class ZanMindApp : Form {
         }
         if (saveInProgress || recoveryWriting || documentPrompt != null || pickerMode != PickerNone) { return false; }
         if (!canvas.IsDirty() && !canvas.IsEditing()) {
+            ShutdownMindLiveCollab();
             StopPomodoroTimer();
             StopRecoveryTimer();
             ClearRecoveryDraft();
@@ -491,6 +495,7 @@ partial class ZanMindApp : Form {
     }
 
     static void RequestAppClose() {
+        ShutdownMindLiveCollab();
         StopPomodoroTimer();
         StopRecoveryTimer();
         ClearRecoveryDraft();
@@ -671,6 +676,8 @@ partial class ZanMindApp : Form {
         int pct = ZoomPercent();
         sb.SetText(2, MindI18n.TFmt("app.zoom_status", Convert.ToString(pct)));
         string rightTag = canvas.IsDirty() ? MindI18n.T("app.unsaved") : MindI18n.T("app.xmind_compat");
+        string collabBadge = MindCollabBadgeForBar();
+        if (collabBadge.Length > 0) { rightTag = collabBadge + " · " + rightTag; }
         string accBadge = AccountStatusBadge();
         if (accBadge.Length > 0) { rightTag = accBadge + " · " + rightTag; }
         if (IsPortableMode()) { rightTag = MindI18n.T("account.portable_mode") + " · " + rightTag; }

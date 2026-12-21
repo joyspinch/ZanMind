@@ -1,0 +1,36 @@
+using System;
+using Zan.Account;
+using Zan.Account.UI;
+using Zan.Gui;
+using MindMap;
+
+// ZanMind 自动更新、商业许可协议（EULA / 隐私政策）与系统运行诊断入口。
+partial class ZanMindApp {
+    public const string MindAppVersion = "1.0.0";
+
+    public void OnOpenMindUpdateDialog() {
+        OpenMindUpdateDialog();
+    }
+
+    public static void StartupMindAutoUpdateCheck(App app) {
+        if (app == null) { return; }
+        AccountUpdateDialog.CheckSilentlyOnStartup(
+            app, "ZanMind", MindAppVersion, MindCollabBridge.ProductId, MindAccountDataDir(), "");
+    }
+
+    public static void OpenMindUpdateDialog() {
+        if (ui == null) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
+        AccountUpdateDialog.Show(
+            app, "ZanMind", MindAppVersion, MindCollabBridge.ProductId, MindAccountDataDir(), "");
+    }
+
+    public static void OpenMindLegalDialog() {
+        if (ui == null) { return; }
+        App app = ui.GetApp();
+        if (app == null) { return; }
+        AccountLegalDialog.Show(
+            app, "ZanMind", MindAppVersion, MindCollabBridge.ProductId, MindAccountDataDir());
+    }
+}
