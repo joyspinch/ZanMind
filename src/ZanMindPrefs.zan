@@ -53,14 +53,10 @@ internal class ZanMindPrefs {
         List<string> files = new List<string>();
         if (first != null && first != "") { files.Add(first); }
         if (root == null) { return files; }
-        JsonValue arr = root.Get("recentFiles");
-        if (arr != null && arr.IsArray()) {
-            for (int i = 0; i < arr.Count() && files.Count < 10; i = i + 1) {
-                JsonValue item = arr.At(i);
-                if (item == null) { continue; }
-                string name = item.AsString("").Trim();
-                if (name != "" && !files.Contains(name)) { files.Add(name); }
-            }
+        foreach (JsonValue item in root["recentFiles"]) {
+            if (files.Count >= 10) { break; }
+            string name = item.Str().Trim();
+            if (name != "" && !files.Contains(name)) { files.Add(name); }
         }
         return files;
     }
@@ -71,10 +67,7 @@ internal class ZanMindPrefs {
             JsonValue? root = this.Read();
             if (root == null) { return false; }
             this.language = root.Str("language", "auto");
-            if (root.Has("skinIndex")) {
-                JsonValue skinVal = root.Get("skinIndex");
-                if (skinVal != null) { this.skinIndex = (int)skinVal.AsLong(0); }
-            }
+            if (root.Has("skinIndex")) { this.skinIndex = (int)root["skinIndex"].Long(); }
             this.aiBaseUrl = root.Str("aiBaseUrl", "");
             this.aiModel = root.Str("aiModel", "");
             this.hasLegacyKey = root.Has("aiApiKey");
@@ -111,14 +104,14 @@ internal class ZanMindPrefs {
 
     public bool SetLanguage(string code) {
         string safeCode = code != null ? code : "auto";
-        if (!this.Update((JsonValue root) => { root.Set("language", JsonValue.NewStr(safeCode)); return true; })) { return false; }
+        if (!this.Update((JsonValue root) => { root["language"] = safeCode; return true; })) { return false; }
         this.language = safeCode;
         return true;
     }
 
     public bool SetSkin(int index) {
         if (index < 0) { return false; }
-        if (!this.Update((JsonValue root) => { root.Set("skinIndex", JsonValue.NewInt(index)); return true; })) { return false; }
+        if (!this.Update((JsonValue root) => { root["skinIndex"] = index; return true; })) { return false; }
         this.skinIndex = index;
         return true;
     }
@@ -133,8 +126,8 @@ internal class ZanMindPrefs {
                 this.conflict = true;
                 return false;
             }
-            root.Set("aiBaseUrl", JsonValue.NewStr(safeUrl));
-            root.Set("aiModel", JsonValue.NewStr(safeModel));
+            root["aiBaseUrl"] = safeUrl;
+            root["aiModel"] = safeModel;
             return true;
         });
         if (!saved) { return false; }
@@ -153,8 +146,8 @@ internal class ZanMindPrefs {
         bool saved = this.Update((JsonValue root) => {
             if (safeFirst != "") { files = ZanMindPrefs.Recent(root, safeFirst); }
             JsonValue arr = JsonValue.NewArray();
-            for (int i = 0; i < files.Count; i = i + 1) { arr.Append(JsonValue.NewStr(files[i])); }
-            root.Set("recentFiles", arr);
+            for (int i = 0; i < files.Count; i = i + 1) { arr.AppendStr(files[i]); }
+            root["recentFiles"] = arr;
             return true;
         });
         if (saved) { this.recentFiles = files; }
