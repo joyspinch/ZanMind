@@ -103,7 +103,7 @@ partial class ZanMindApp {
                     saved = true;
                 }
             } catch (Exception _ex) { Console.ErrorWriteLine("[ZanMind] non-fatal: " + _ex.Message); }
-            app.Post(() => {
+            bool posted = app.TryPost(() => {
                 recoveryWriting = false;
                 bool current = !closeApproved && canvas != null && generation == docGen && canvas.IsDirty();
                 if (!saved) {
@@ -119,6 +119,13 @@ partial class ZanMindApp {
                 }
                 AdoptRecoveryDraft(path, draftLock, size, digest, modified, edit);
             });
+            if (!posted) {
+                if (!saved) {
+                    ReleaseRecoveryLock(path, draftLock);
+                } else {
+                    RemoveRecoveryDraft(path, draftLock, size, digest, modified);
+                }
+            }
         }));
     }
 
@@ -236,7 +243,7 @@ partial class ZanMindApp {
                     }
                 }
             } catch (Exception _ex) { Console.ErrorWriteLine("[ZanMind] non-fatal: " + _ex.Message); }
-            app.Post(() => {
+            bool posted = app.TryPost(() => {
                 if (draft == null) { return; }
                 if (!CanOfferRecovery(generation, load) || documentPrompt != null) {
                     ReleaseRecoveryLock(selected, draftLock);
@@ -244,6 +251,9 @@ partial class ZanMindApp {
                 }
                 ShowRecoveryDraft(app, selected, draft, draftLock, modified, hasNext);
             });
+            if (!posted && draftLock != 0) {
+                ReleaseRecoveryLock(selected, draftLock);
+            }
         }));
     }
 

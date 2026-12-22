@@ -242,7 +242,8 @@ public class MindFile {
                 catch (FileMetadataException) { throw new IOException(MindFile.SaveMetadata); }
                 catch (FilePermissionException) { throw new IOException(MindFile.SavePermissions); }
 #else
-                FileStream probe = FileStream.Open(destination, "r+b");
+                FileStream? probe = FileStream.Open(destination, "r+b");
+                if (probe == null) { throw new IOException(MindFile.SavePermissions); }
                 probe.Close();
 #endif
             }
