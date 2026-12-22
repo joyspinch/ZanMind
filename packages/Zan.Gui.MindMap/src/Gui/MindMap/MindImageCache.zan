@@ -117,7 +117,7 @@ public class MindImageCache {
                 outH = img.Height;
                 return true;
             }
-        } catch (Exception) { }
+        } catch (Exception _ex) { Console.ErrorWriteLine("[ZanMind] non-fatal: " + _ex.Message); }
         return false;
     }
 

@@ -102,7 +102,7 @@ partial class ZanMindApp {
                     if (File.GetSize64(path) != size) { throw new IOException("Incomplete recovery draft"); }
                     saved = true;
                 }
-            } catch (Exception) { }
+            } catch (Exception _ex) { Console.ErrorWriteLine("[ZanMind] non-fatal: " + _ex.Message); }
             app.Post(() => {
                 recoveryWriting = false;
                 bool current = !closeApproved && canvas != null && generation == docGen && canvas.IsDirty();
@@ -140,7 +140,7 @@ partial class ZanMindApp {
         if (draftLock == 0) { return; }
         File.Unlock(draftLock);
         // Do not unlink the lock while a recoverable archive can still exist.
-        try { if (!File.Exists(path)) { File.Delete(path + ".lock"); } } catch (Exception) { }
+        try { if (!File.Exists(path)) { File.Delete(path + ".lock"); } } catch (Exception _ex) { Console.ErrorWriteLine("[ZanMind] non-fatal: " + _ex.Message); }
     }
 
     // Ordinary Save As uses a separate persistent sibling lock (MindFile).
@@ -172,7 +172,7 @@ partial class ZanMindApp {
             if (IsCurrentDocument(path) || File.IsReparsePoint(path)) { return; }
             if (modified > 0 && File.GetLastWriteTime(path) == modified && !HasDocumentLock(path)
                 && XMindArchiveCodec.MatchesDiskVersion(path, size, digest) && !HasDocumentLock(path)) { File.Delete(path); }
-        } catch (Exception) { }
+        } catch (Exception _ex) { Console.ErrorWriteLine("[ZanMind] non-fatal: " + _ex.Message); }
         finally { ReleaseRecoveryLock(path, draftLock); }
     }
 
@@ -235,7 +235,7 @@ partial class ZanMindApp {
                         ReleaseRecoveryLock(candidate, candidateLock);
                     }
                 }
-            } catch (Exception) { }
+            } catch (Exception _ex) { Console.ErrorWriteLine("[ZanMind] non-fatal: " + _ex.Message); }
             app.Post(() => {
                 if (draft == null) { return; }
                 if (!CanOfferRecovery(generation, load) || documentPrompt != null) {

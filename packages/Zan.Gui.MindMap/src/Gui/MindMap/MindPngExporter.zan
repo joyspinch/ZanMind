@@ -186,8 +186,7 @@ public class MindPngExporter {
                 if (File.Exists(tmpPath)) {
                     File.Delete(tmpPath);
                 }
-            } catch (Exception) {
-            }
+            } catch (Exception _ex) { Console.ErrorWriteLine("[ZanMind] non-fatal: " + _ex.Message); }
         }
     }
 }

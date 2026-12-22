@@ -289,7 +289,7 @@ public class MindFile {
 #else
                 if (tmpPath != "" && MindFile.MatchesStagedBytes(tmpPath, bytes)) { File.Delete(tmpPath); }
 #endif
-            } catch (Exception) { }
+            } catch (Exception _ex) { Console.ErrorWriteLine("[ZanMind] non-fatal: " + _ex.Message); }
             throw;
         } finally {
 #if WINDOWS || (LINUX && !ANDROID && (X86_64 || ARM64))
