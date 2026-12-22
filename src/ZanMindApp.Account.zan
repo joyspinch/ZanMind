@@ -2,54 +2,118 @@ using System;
 using System.IO;
 using Zan.Account;
 using Zan.Account.UI;
+using Zan.AppUpdate;
+using Zan.Commercial;
 using Zan.Gui;
+using Zan.Keychain;
 using MindMap;
 
 partial class ZanMindApp {
     static string MindAccountDataDir() {
-        string settingsPath = SettingsFilePath();
+        string? settingsPath = SettingsFilePath();
         if (settingsPath != null && settingsPath != "") {
-            string dir = Path.GetDirectoryName(settingsPath);
+            string? dir = Path.GetDirectoryName(settingsPath);
             if (dir != null && dir != "") { return dir; }
         }
         return "";
     }
 
+    public static LicenseClient CreateOfflineLicenseClient(string appDataDir = "", Keychain? customKc = null) {
+        string dir = appDataDir != "" ? appDataDir : MindAccountDataDir();
+        AccountReleaseConfig rel = AccountReleaseConfig.Current();
+        LicenseClient cli = new LicenseClient();
+        cli.Server(rel.ResolveAccountServerUrl(""), rel.ResolveVendorName("Zan Software"));
+        cli.Product(MindCollabBridge.ProductId);
+        if (dir != "") {
+            cli.WithStateDir(Path.Combine(dir, "commercial_license"));
+        }
+        cli.WithKeychain(customKc != null ? customKc : Keychain.Shared());
+        if (rel.entitlementPublicKeyPem != null && rel.entitlementPublicKeyPem.Trim() != "") {
+            cli.VendorPublicKeyPemBundle(rel.entitlementPublicKeyPem);
+        }
+        return cli;
+    }
+
+    public static bool VerifyInstalledManifest(string appDir, out string summary) {
+        string dir = appDir != "" ? appDir : ".";
+        string mfPath = Path.Combine(dir, "manifest.json");
+        if (!File.Exists(mfPath)) {
+            summary = "no_manifest";
+            return true;
+        }
+        UpdateManifest? m = UpdateManifest.LoadFromFile(mfPath);
+        if (m == null) {
+            summary = "bad_manifest";
+            return false;
+        }
+        IntegrityReport rep = TamperDetector.Check(dir, m, null);
+        summary = rep.isClean ? "clean" : ("tampered:" + Convert.ToString(rep.tamperedCount) + ",missing:" + Convert.ToString(rep.missingCount));
+        return rep.isClean;
+    }
+
     public static AccountEntitlement ActiveMindEntitlement() {
         long nowUnix = DateTime.GetCurrentUnixMilliseconds() / 1000L;
-        AccountSession sess = AccountSessionStore.Load(MindAccountDataDir());
-        if (sess == null || !sess.IsAuthenticated()) {
-            return AccountEntitlement.CommunityDefault(MindCollabBridge.ProductId);
+        string dir = MindAccountDataDir();
+        AccountSession? sess = AccountSessionStore.Load(dir);
+        if (sess != null && sess.IsAuthenticated()) {
+            AccountEntitlement ent = sess.EffectiveEntitlementVerified(MindCollabBridge.ProductId, nowUnix, null, false);
+            if (ent.IsCommercialPaid()) {
+                return ent;
+            }
         }
-        return sess.EffectiveEntitlementVerified(MindCollabBridge.ProductId, nowUnix, null, false);
+        LicenseClient lic = CreateOfflineLicenseClient(dir);
+        lic.EnsureLoaded();
+        LicenseState? st = lic.state;
+        if (st != null && st.mode == "signed" && st.product == MindCollabBridge.ProductId
+            && (st.expiresAt == 0L || st.expiresAt > nowUnix)
+            && (st.deviceFp == "" || st.deviceFp == lic.DeviceFp())
+            && lic.StateAuthOk() && lic.SignedCertOk()) {
+            AccountEntitlement certEnt = new AccountEntitlement();
+            certEnt.productId = MindCollabBridge.ProductId;
+            certEnt.edition = "pro";
+            certEnt.status = "active";
+            certEnt.expiresUnix = st.expiresAt;
+            return certEnt;
+        }
+        if (sess != null && sess.IsAuthenticated()) {
+            return sess.EffectiveEntitlementVerified(MindCollabBridge.ProductId, nowUnix, null, false);
+        }
+        return AccountEntitlement.CommunityDefault(MindCollabBridge.ProductId);
     }
 
     // 商业功能服务端强校验入口（基础导图编辑免登录离线可用；collab/ai/cloud_sync 走服务端实时校验+签名宽限）。
     public static async AccountEntitlementVerifyResult VerifyMindCommercialFeatureAsync(
         string featureKey, bool requireOnline) {
         string dir = MindAccountDataDir();
-        AccountSession sess = AccountSessionStore.Load(dir);
+        AccountSession? sess = AccountSessionStore.Load(dir);
+        if (!requireOnline && (sess == null || !sess.IsAuthenticated())) {
+            AccountEntitlement offlineCert = ActiveMindEntitlement();
+            if (offlineCert.AllowsFeature(featureKey)) {
+                return AccountEntitlementVerifyResult.AllowOfflineGrace(
+                    MindCollabBridge.ProductId, featureKey, offlineCert.edition, "企业 RS256 离线授权证书已验签放行", offlineCert.expiresUnix);
+            }
+        }
         return await AccountEntitlementGuard.CheckCommercialFeatureAsync(
             sess, MindCollabBridge.ProductId, featureKey, dir, null, requireOnline);
     }
 
     public static string AccountStatusBadge() {
-        AccountSession sess = AccountSessionStore.Load(MindAccountDataDir());
-        if (sess == null || !sess.IsAuthenticated()) {
-            return "";
-        }
+        AccountSession? sess = AccountSessionStore.Load(MindAccountDataDir());
         AccountEntitlement ent = ActiveMindEntitlement();
+        if (sess == null || !sess.IsAuthenticated()) {
+            return ent.IsCommercialPaid() ? ("离线证书 (" + ent.edition.ToUpper() + ")") : "";
+        }
         string who = (sess.displayName != null && sess.displayName.Trim() != "")
             ? sess.displayName.Trim()
             : (sess.username != null ? sess.username.Trim() : "");
-        string ed = (ent != null && ent.edition != null && ent.edition.Trim() != "")
+        string ed = (ent.edition != null && ent.edition.Trim() != "")
             ? ent.edition.Trim().ToUpper()
             : "PRO";
         return who != "" ? (who + " (" + ed + ")") : ed;
     }
 
     public static string ResolveMindCollabJwt() {
-        AccountSession sess = AccountSessionStore.Load(MindAccountDataDir());
+        AccountSession? sess = AccountSessionStore.Load(MindAccountDataDir());
         if (sess == null || !sess.IsAuthenticated()) { return ""; }
         return sess.ResolveCollabBearer();
     }
@@ -60,13 +124,13 @@ partial class ZanMindApp {
 
     static void OpenAccountDialog() {
         if (ui == null) { return; }
-        App app = ui.GetApp();
+        App? app = ui.GetApp();
         if (app == null) { return; }
         string dataDir = MindAccountDataDir();
-        AccountSession cur = AccountSessionStore.Load(dataDir);
+        AccountSession? cur = AccountSessionStore.Load(dataDir);
         AccountReleaseConfig rel = AccountReleaseConfig.Current();
         string defSrv = rel.ResolveAccountServerUrl("");
-        AccountLoginDialog.Show(app, rel.ResolveAppTitle("ZanMind"), MindCollabBridge.ProductId, defSrv, dataDir, cur, (AccountSession updated) => {
+        AccountLoginDialog.Show(app, rel.ResolveAppTitle("ZanMind"), MindCollabBridge.ProductId, defSrv, dataDir, cur, (AccountSession? updated) => {
             AccountEntitlement ent = ActiveMindEntitlement();
             string msg = updated != null
                 ? MindI18n.TFmt("account.logged_in", ent.SummaryLine())

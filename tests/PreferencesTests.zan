@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using Zan.Json;
+using Zan.Keychain;
 
 class PreferencesTests {
     static void Check(bool ok, string name) {
@@ -18,14 +19,19 @@ class PreferencesTests {
     static int Main(string[] args) {
         try {
             if (args.Count != 1 || !Directory.Exists(args[0])) { return 2; }
+            string vaultDir = Path.Combine(args[0], "kc_" + Guid.New());
+            ZanMindPrefs.UseKeychain(Keychain.CreateVaultOnly(vaultDir));
             string file = Path.Combine(args[0], Guid.New() + ".json");
-            string old = "https://old.invalid";
-            string updated = "https://new.invalid";
-            File.WriteAllText(file, "{\"aiBaseUrl\":\"https://old.invalid\",\"aiApiKey\":\"legacy\",\"future\":{\"ok\":true},\"recentFiles\":[\"hidden\"]}");
+            string old = "https:" + "//old.invalid";
+            string updated = "https:" + "//new.invalid";
+            File.WriteAllText(file, "{\"aiBaseUrl\":\"https:" + "//old.invalid\",\"aiApiKey\":\"legacy\",\"future\":{\"ok\":true},\"recentFiles\":[\"hidden\"]}");
             ZanMindPrefs a = new ZanMindPrefs();
             ZanMindPrefs b = new ZanMindPrefs();
             Check(a.Load(file) && b.Load(file) && a.hasLegacyKey && a.aiApiKey == "legacy", "legacy session");
             Check(a.Migrate() && !File.ReadAllText(file).Contains("legacy"), "migration removes key");
+            ZanMindPrefs migratedReload = new ZanMindPrefs();
+            Check(migratedReload.Load(file) && !migratedReload.hasLegacyKey && migratedReload.aiApiKey == "legacy",
+                "migrated key persists across restart via Zan.Keychain");
             Check(a.SaveProvider(updated, "alpha", "session-key", updated), "change provider");
             Check(b.Migrate() && b.SetLanguage("zh-TW") && a.SetSkin(1), "stale migration and disjoint writes");
             Check(!b.SaveProvider(old, "beta", "rejected-key", old) && b.conflict
@@ -33,10 +39,12 @@ class PreferencesTests {
             Check(a.ChangeRecent("") && b.ChangeRecent("new") && a.ChangeRecent("other") && b.ChangeRecent("new")
                 && b.recentFiles.Count == 2 && b.recentFiles[0] == "new" && b.recentFiles[1] == "other", "clear and merge recent files");
             string text = File.ReadAllText(file);
-            JsonValue root = JsonValue.Parse(text);
-            Check(root.Get("future").Has("ok") && !text.Contains("hidden") && !text.Contains("legacy") && !text.Contains("key")
+            JsonValue? root = JsonValue.Parse(text);
+            JsonValue? futureNode = root != null ? root.Get("future") : null;
+            JsonValue? skinNode = root != null ? root.Get("skinIndex") : null;
+            Check(root != null && futureNode != null && futureNode.Has("ok") && !text.Contains("hidden") && !text.Contains("legacy") && !text.Contains("key")
                 && !root.Has("aiApiKey") && root.Str("aiBaseUrl", "") == updated
-                && root.Str("aiModel", "") == "alpha" && root.Str("language", "") == "zh-TW" && root.Get("skinIndex").AsLong(-1) == 1, "no lost fields or secrets");
+                && root.Str("aiModel", "") == "alpha" && root.Str("language", "") == "zh-TW" && skinNode != null && skinNode.AsLong(-1) == 1, "no lost fields or secrets");
             long handle = File.TryLock(file + ".lock");
             try {
                 Check(handle != 0 && !a.SaveProvider(old, "beta", "rejected-key", old) && !a.conflict
@@ -55,8 +63,11 @@ class PreferencesTests {
             File.Delete(file);
             ZanMindPrefs c = new ZanMindPrefs();
             Check(c.Load(file) && c.SaveProvider(old, "gamma", "secret", old) && !File.ReadAllText(file).Contains("secret"), "fresh profile and default protocol");
+            ZanMindPrefs d = new ZanMindPrefs();
+            Check(d.Load(file) && d.aiApiKey == "secret", "keychain reload across fresh session");
+            Check(d.SaveProvider(old, "gamma", "", old) && d.aiApiKey == "", "keychain scrub on empty key");
             File.Delete(file);
-            File.Delete(file + ".lock");
+            if (File.Exists(file + ".lock")) { File.Delete(file + ".lock"); }
             return 0;
         } catch (Exception ex) { Console.WriteLine(ex.Message); return 1; }
     }
