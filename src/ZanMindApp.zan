@@ -129,6 +129,7 @@ partial class ZanMindApp : Form {
         LoadUserPreferences(app);
         UiDriver.Enable(app);
         form.SetMinSize(960, 600);
+        app.EnableWindowStatePersistence("ZanMind");
 
         canvas = new MindCanvas();
         outlineView = new MindOutlineView();
