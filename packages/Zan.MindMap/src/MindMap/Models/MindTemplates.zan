@@ -63,6 +63,11 @@ public class MindTemplates {
             L("会议纪要与行动项", "會議紀要與行動項", "Meeting Notes & Actions", "Acta de Reunión y Tareas"),
             L("右侧逻辑图梳理议题、结论与待办", "右側邏輯圖梳理議題、結論與待辦", "Right logic tree with owners & markers", "Árbol lógico con acuerdos y responsables"),
             MindStructure.LogicRight, "warm-paper"));
+        list.Add(new MindTemplateInfo(
+            "demo",
+            MindI18n.T("tpl.demo_title"),
+            MindI18n.T("tpl.demo_subtitle"),
+            MindStructure.MindMapBalanced, "classic-light"));
         return list;
     }
 
@@ -208,6 +213,10 @@ public class MindTemplates {
 
             wb.sheets.Add(s);
             return wb;
+        }
+
+        if (id == "demo") {
+            return MindWorkbook.CreateDemo();
         }
 
         return MindWorkbook.CreateBlank(MindI18n.T("topic.root_default"));

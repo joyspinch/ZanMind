@@ -45,6 +45,7 @@ partial class ZanMindApp : Form {
     static string startupArgPath = "";
     static bool showOutline = true;
     static bool showInspector = true;
+    static bool isBlankStarter = false;
     // Keep the user's wide-layout choices while only one sidebar fits.
     static bool preferInspector = false;
     static bool outlineVisible = false;
@@ -127,6 +128,8 @@ partial class ZanMindApp : Form {
         App app = form.GetApp();
         app.EnableSkins(0);
         LoadUserPreferences(app);
+        showOutline = prefs.showOutline;
+        showInspector = prefs.showInspector;
         UiDriver.Enable(app);
         form.SetMinSize(960, 600);
         app.EnableWindowStatePersistence("ZanMind");
@@ -187,7 +190,19 @@ partial class ZanMindApp : Form {
             transientStatus = MindI18n.T("file.missing") + ": " + startupArgPath;
         }
 
-        LoadWorkbookOnUi(MindWorkbook.CreateDemo(), "", true);
+        if (prefs.reopenLastFile && prefs.recentFiles.Count > 0) {
+            string lastPath = prefs.recentFiles[0];
+            if (lastPath != null && lastPath.Length > 0 && File.Exists(lastPath)) {
+                LoadWorkbookOnUi(MindWorkbook.CreateBlank(MindI18n.T("topic.root_default")), "", true);
+                StartRecovery(app, true);
+                StartupMindAutoUpdateCheck(app);
+                LoadFileAsync(lastPath);
+                return;
+            }
+        }
+
+        LoadWorkbookOnUi(MindWorkbook.CreateBlank(MindI18n.T("topic.root_default")), "", true);
+        MarkStarterBlankHint();
         StartRecovery(app, true);
         StartupMindAutoUpdateCheck(app);
     }
@@ -274,6 +289,14 @@ partial class ZanMindApp : Form {
         ioLoadSeq = ioLoadSeq + 1;
         transientStatus = MindI18n.T("file.blank");
         LoadWorkbookOnUi(MindWorkbook.CreateBlank(MindI18n.T("topic.root_default")), "", true);
+        MarkStarterBlankHint();
+    }
+
+    static void MarkStarterBlankHint() {
+        isBlankStarter = true;
+        if (canvas != null) {
+            canvas.SetStarterHint(MindI18n.TFmt("canvas.empty_hint", FormatShortcut("Ctrl+K")));
+        }
     }
 
     static void ToggleLinkMode() {
@@ -287,6 +310,7 @@ partial class ZanMindApp : Form {
     static void ToggleOutline() {
         showOutline = !outlineVisible;
         if (showOutline) { preferInspector = false; }
+        prefs.SetPanelState(showOutline, showInspector);
         ApplyPanelLayout();
         ApplyLanguageToUi();
         SyncToolbarStates();
@@ -295,6 +319,7 @@ partial class ZanMindApp : Form {
     static void ToggleInspector() {
         showInspector = !inspectorVisible;
         if (showInspector) { preferInspector = true; }
+        prefs.SetPanelState(showOutline, showInspector);
         ApplyPanelLayout();
         ApplyLanguageToUi();
         SyncToolbarStates();
@@ -356,6 +381,8 @@ partial class ZanMindApp : Form {
     static void LoadWorkbookOnUi(MindWorkbook wb, string filePath, bool markClean) {
         if (wb == null || canvas == null) { return; }
         ClearRecoveryDraft();
+        isBlankStarter = false;
+        canvas.SetStarterHint("");
         docGen = docGen + 1;
         currentFilePath = filePath != null ? filePath : "";
         wb.filePath = currentFilePath;
@@ -372,6 +399,7 @@ partial class ZanMindApp : Form {
 
     static void OnDocumentChanged() {
         docEditSeq = docEditSeq + 1;
+        if (canvas != null && canvas.IsDirty()) { isBlankStarter = false; }
         SyncSheetTabs();
         SyncToolbarStates();
         RefreshWindowTitle();

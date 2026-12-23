@@ -142,6 +142,7 @@ public partial class MindCanvas : Control {
     private double fittedX;
     private double fittedY;
     private string statusMessage;
+    private string starterHintText;
 
     private Input inlineEdit;
     private MindCanvasEditAction editAction;
@@ -189,7 +190,7 @@ public partial class MindCanvas : Control {
         this.lastFeedbackKind = "";
         this.lastFeedbackMessage = "";
 
-        this.workbook = MindWorkbook.CreateDemo();
+        this.workbook = MindWorkbook.CreateBlank(MindI18n.T("topic.root_default"));
         this.layout = new MindLayoutResult();
         this.history = new MindHistory(100);
         this.measurer = new CanvasTextMeasurer();
@@ -215,6 +216,7 @@ public partial class MindCanvas : Control {
         this.dirty = false;
         this.pendingFit = true;
         this.statusMessage = MindI18n.T("app.ready");
+        this.starterHintText = "";
 
         this.dragMode = 0;
         this.dragStartX = 0;
@@ -335,6 +337,13 @@ public partial class MindCanvas : Control {
 
     public bool ShowMinimap() {
         return this.showMinimap;
+    }
+
+    public void SetStarterHint(string text) {
+        string next = text != null ? text : "";
+        if (this.starterHintText == next) { return; }
+        this.starterHintText = next;
+        this.RequestRedraw();
     }
 
     // ==================== Document & Viewport Controls ====================
@@ -608,6 +617,14 @@ public partial class MindCanvas : Control {
         this.renderState.showGrid = this.showGrid;
         this.renderState.showMinimap = this.showMinimap;
         this.renderState.focusBannerText = this.BuildFocusBannerText();
+        bool showStarter = this.starterHintText.Length > 0
+            && !this.IsDirty()
+            && !this.IsEditing()
+            && this.focusedTopicId.Length == 0
+            && this.spotlightCriteria == null
+            && this.dragMode == 0
+            && !this.linkMode;
+        this.renderState.starterHintText = showStarter ? this.starterHintText : "";
 
         MindCanvasRenderer.Render(
             app.canvas,

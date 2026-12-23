@@ -749,5 +749,17 @@ public class MindI18n {
         MindI18n.AddEntry("collab.revision", "版本", "版本", "Version", "Versión");
         MindI18n.AddEntry("collab.conflict", "版本冲突。请刷新后重试，草稿已保留。", "版本衝突。請重新整理後再試，已保留草稿。", "Conflict. Load the latest version and retry. Draft kept.", "Conflicto. Carga la última versión y reintenta. Borrador conservado.");
         MindI18n.AddEntry("collab.empty_title", "请输入非空标题。", "請輸入非空白標題。", "Enter a non-empty title.", "Escribe un título no vacío.");
+
+        // Startup, Starter Canvas Hint & Workbench Polish
+        MindI18n.AddEntry("dlg.startup_label", "启动时行为", "啟動時行為", "On Startup", "Al iniciar");
+        MindI18n.AddEntry("dlg.startup_blank", "新建空白导图", "新增空白心智圖", "New Blank Map", "Nuevo mapa en blanco");
+        MindI18n.AddEntry("dlg.startup_reopen", "打开上次文件", "開啟上次檔案", "Reopen Last File", "Reabrir último archivo");
+        MindI18n.AddEntry("dlg.check_update", "检查更新", "檢查更新", "Check Updates", "Buscar actualizaciones");
+        MindI18n.AddEntry("dlg.legal_diag", "协议与诊断", "協議與診斷", "Legal & Diagnostics", "Legal y diagnóstico");
+        MindI18n.AddEntry("tpl.demo_title", "功能演示导图", "功能展示心智圖", "Feature Showcase Map", "Mapa de Demostración");
+        MindI18n.AddEntry("tpl.demo_subtitle", "体验多画布、外框分组、概要与跨节点联系", "體驗多畫布、外框分組、摘要與跨節點關聯", "Explore multi-sheet, boundaries, summaries & links", "Explora varias hojas, marcos, resúmenes y enlaces");
+        MindI18n.AddEntry("canvas.empty_hint", "双击编辑 · Tab 子主题 · Enter 同级 · {0} 命令面板", "雙擊編輯 · Tab 子主題 · Enter 同層 · {0} 命令面板", "Double-click edit · Tab subtopic · Enter sibling · {0} commands", "Doble clic editar · Tab subtema · Enter hermano · {0} comandos");
+        MindI18n.AddEntry("bar.collab_short", "协同", "協同", "Collab", "Colab");
+        MindI18n.AddEntry("bar.collab_tip", "多人实时协同房间", "多人即時協同房間", "Live Collaboration Room", "Sala de colaboración en vivo");
     }
 }

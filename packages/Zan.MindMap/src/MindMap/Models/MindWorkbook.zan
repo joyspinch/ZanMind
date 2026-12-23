@@ -1,6 +1,7 @@
 using System;
 using Zan.Json;
 using System.Text;
+using MindMap;
 
 namespace MindMap.Models;
 
@@ -193,7 +194,7 @@ public class MindWorkbook {
 
     public MindSheet ActiveSheet() {
         if (this.sheets.Count == 0) {
-            this.sheets.Add(new MindSheet(MindIdGen.Next(), "画布 1", "中心主题"));
+            this.sheets.Add(new MindSheet(MindIdGen.Next(), MindI18n.TFmt("app.sheet_default", "1"), MindI18n.T("topic.root_default")));
             this.activeSheetIndex = 0;
         }
         if (this.activeSheetIndex < 0 || this.activeSheetIndex >= this.sheets.Count) {
@@ -240,10 +241,11 @@ public class MindWorkbook {
 
     public static MindWorkbook CreateBlank(string rootTitle) {
         MindWorkbook wb = new MindWorkbook();
-        MindSheet sheet = new MindSheet(MindIdGen.Next(), "画布 1", rootTitle);
-        sheet.rootTopic.AddChild("分支主题 1");
-        sheet.rootTopic.AddChild("分支主题 2");
-        sheet.rootTopic.AddChild("分支主题 3");
+        string safeRoot = (rootTitle != null && rootTitle.Length > 0) ? rootTitle : MindI18n.T("topic.root_default");
+        MindSheet sheet = new MindSheet(MindIdGen.Next(), MindI18n.TFmt("app.sheet_default", "1"), safeRoot);
+        sheet.rootTopic.AddChild(MindI18n.TFmt("topic.branch_numbered", "1"));
+        sheet.rootTopic.AddChild(MindI18n.TFmt("topic.branch_numbered", "2"));
+        sheet.rootTopic.AddChild(MindI18n.TFmt("topic.branch_numbered", "3"));
         wb.sheets.Add(sheet);
         wb.activeSheetIndex = 0;
         return wb;

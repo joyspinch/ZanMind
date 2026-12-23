@@ -111,6 +111,9 @@ public class MindRenderState {
     public string zoomHudText;
     public long zoomHudUntilMs;
 
+    // 空白初始画布底部轻量快捷键提示（首次编辑后自动隐藏）
+    public string starterHintText;
+
     public MindRenderState() {
         this.workbook = null;
         this.dpiScale = 1.0;
@@ -170,6 +173,7 @@ public class MindRenderState {
         this.hoverBadgeKind = 0;
         this.zoomHudText = "";
         this.zoomHudUntilMs = 0;
+        this.starterHintText = "";
     }
 }
 
@@ -367,8 +371,9 @@ public partial class MindCanvasRenderer {
         }
 
         // 11. 底部居中缩放提示浮标（滚轮 / 快捷键缩放后短暂显示）
-        if (st.zoomHudText != null && st.zoomHudText.Length > 0 && st.zoomHudUntilMs > 0
-            && Environment.TickCount64 <= st.zoomHudUntilMs) {
+        bool zoomHudActive = st.zoomHudText != null && st.zoomHudText.Length > 0 && st.zoomHudUntilMs > 0
+            && Environment.TickCount64 <= st.zoomHudUntilMs;
+        if (zoomHudActive) {
             double uiDpi = st.dpiScale > 0.5 ? st.dpiScale : 1.0;
             int zfs = MindCanvasRenderer.ClampI(MindCanvasRenderer.RoundInt(12.0 * uiDpi), 11, 22);
             int ztw = Canvas.MeasureText(st.zoomHudText, zfs);
@@ -381,6 +386,29 @@ public partial class MindCanvasRenderer {
             c.ShadowRoundRect(zx, zy + 2, zw, zh, zh / 2, 6, (int)0x30000000);
             c.FillRoundRect(zx, zy, zw, zh, zh / 2, zbg);
             c.DrawTextCentered(zx, zy, zw, zh, st.zoomHudText, (int)0xFFFFFFFF, zfs);
+        } else if (st.starterHintText != null && st.starterHintText.Length > 0 && vw >= 520 && vh >= 280) {
+            double uiDpi = st.dpiScale > 0.5 ? st.dpiScale : 1.0;
+            int hfs = MindCanvasRenderer.ClampI(MindCanvasRenderer.RoundInt(11.5 * uiDpi), 11, 20);
+            int hpad = MindCanvasRenderer.RoundInt(26.0 * uiDpi);
+            int margin = MindCanvasRenderer.RoundInt(16.0 * uiDpi);
+            int maxRight = (st.minimapW > 0 && st.minimapX > vx + margin) ? (st.minimapX - margin) : (vx + vw - margin);
+            int maxW = maxRight - (vx + margin);
+            if (maxW >= MindCanvasRenderer.RoundInt(220.0 * uiDpi)) {
+                int htw = Canvas.MeasureText(st.starterHintText, hfs);
+                if (htw <= 0) { htw = st.starterHintText.Length * hfs; }
+                int hw = MindCanvasRenderer.MinI(maxW, htw + hpad);
+                int hh = MindCanvasRenderer.RoundInt(26.0 * uiDpi);
+                int hx = vx + (vw - hw) / 2;
+                if (hx + hw > maxRight) { hx = maxRight - hw; }
+                if (hx < vx + margin) { hx = vx + margin; }
+                int hy = vy + vh - hh - MindCanvasRenderer.RoundInt(16.0 * uiDpi);
+                int hbg = theme.isDark ? (int)0xCC1E293B : (int)0xE6FFFFFF;
+                int hbd = theme.isDark ? (int)0x4494A3B8 : (int)0x2664748B;
+                int hfg = theme.isDark ? (int)0xFFCBD5E1 : (int)0xFF475569;
+                c.FillRoundRect(hx, hy, hw, hh, hh / 2, hbg);
+                c.DrawRoundRect(hx, hy, hw, hh, hh / 2, hbd, 1);
+                c.DrawTextCentered(hx, hy, hw, hh, Ellipsis.Fit(st.starterHintText, hw - hpad + 6, hfs), hfg, hfs);
+            }
         }
 
         } finally {

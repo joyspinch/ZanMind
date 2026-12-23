@@ -1436,11 +1436,19 @@ public class MindMapTests {
         MindMapTests.Assert(MindTheme.BuiltinThemes().Count == 8, "8 builtin commercial themes");
 
         List<MindTemplateInfo> tplCatalog = MindTemplates.Catalog();
-        MindMapTests.Assert(tplCatalog.Count == 6, "6 commercial templates");
+        MindMapTests.Assert(tplCatalog.Count == 7, "7 commercial templates");
         MindWorkbook swot = MindTemplates.Create("swot");
         MindMapTests.Assert(swot.ActiveSheet().rootTopic.children.Count == 4, "SWOT template has 4 quadrants");
         MindWorkbook roadmap = MindTemplates.Create("roadmap");
         MindMapTests.Assert(roadmap.ActiveSheet().EffectiveStructure() == MindStructure.TimelineHorizontal, "Roadmap uses timeline");
+        MindWorkbook demoTpl = MindTemplates.Create("demo");
+        MindMapTests.Assert(demoTpl.sheets.Count == 2, "Demo template has 2 sheets");
+        MindI18n.SetLanguage("en-US");
+        MindWorkbook blankEn = MindWorkbook.CreateBlank("");
+        MindSheet blankEnSheet = blankEn.ActiveSheet();
+        MindMapTests.Assert(blankEnSheet.title == "Sheet 1" && blankEnSheet.rootTopic.title == "Central Topic"
+            && blankEnSheet.rootTopic.children.Count == 3 && blankEnSheet.rootTopic.children[0].title == "Main Topic 1",
+            "CreateBlank localizes sheet, root and main topics");
 
         List<string> canvasKeys = new List<string> {
             "canvas.edit_placeholder", "drag.move_topic", "drag.as_child", "drag.insert_above", "drag.insert_below",
@@ -1488,7 +1496,10 @@ public class MindMapTests {
             "annot.apply_range", "annot.empty", "annot.stale", "annot.range_invalid", "annot.unchanged",
             "collab.local_only", "collab.notice", "collab.role_viewer", "collab.role_editor",
             "collab.client_prefix", "collab.title_hint", "collab.refresh", "collab.revision",
-            "collab.conflict", "collab.empty_title"
+            "collab.conflict", "collab.empty_title",
+            "dlg.startup_label", "dlg.startup_blank", "dlg.startup_reopen",
+            "dlg.check_update", "dlg.legal_diag", "tpl.demo_title", "tpl.demo_subtitle",
+            "canvas.empty_hint", "bar.collab_short", "bar.collab_tip"
         };
         List<string> langs = MindI18n.SupportedLanguages();
         for (int li = 0; li < langs.Count; li = li + 1) {

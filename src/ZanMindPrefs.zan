@@ -39,6 +39,9 @@ internal class ZanMindPrefs {
 
     public string language = "auto";
     public int skinIndex;
+    public bool reopenLastFile = false;
+    public bool showOutline = true;
+    public bool showInspector = true;
     public string aiBaseUrl = "";
     public string aiModel = "";
     public string aiApiKey = "";
@@ -71,6 +74,8 @@ internal class ZanMindPrefs {
                 }
             } else if (name == "skinIndex") {
                 if (v == null || !v.IsInt() || v.AsLong(-1) < 0 || v.AsLong(-1) > 2147483647) { return null; }
+            } else if (name == "reopenLastFile" || name == "showOutline" || name == "showInspector") {
+                if (v == null || !v.IsBool()) { return null; }
             } else if (name == "language" || name == "aiModel" || name == "aiBaseUrl") {
                 if (v == null || !v.IsString()) { return null; }
             }
@@ -97,6 +102,9 @@ internal class ZanMindPrefs {
             if (root == null) { return false; }
             this.language = root.Str("language", "auto");
             if (root.Has("skinIndex")) { this.skinIndex = (int)root["skinIndex"].Long(); }
+            this.reopenLastFile = root.Bool("reopenLastFile", false);
+            this.showOutline = root.Bool("showOutline", true);
+            this.showInspector = root.Bool("showInspector", true);
             this.aiBaseUrl = root.Str("aiBaseUrl", "");
             this.aiModel = root.Str("aiModel", "");
             this.hasLegacyKey = root.Has("aiApiKey");
@@ -168,6 +176,23 @@ internal class ZanMindPrefs {
         if (index < 0) { return false; }
         if (!this.Update((JsonValue root) => { root["skinIndex"] = index; return true; })) { return false; }
         this.skinIndex = index;
+        return true;
+    }
+
+    public bool SetReopenLastFile(bool enabled) {
+        if (!this.Update((JsonValue root) => { root.PutBool("reopenLastFile", enabled); return true; })) { return false; }
+        this.reopenLastFile = enabled;
+        return true;
+    }
+
+    public bool SetPanelState(bool outline, bool inspector) {
+        if (!this.Update((JsonValue root) => {
+            root.PutBool("showOutline", outline);
+            root.PutBool("showInspector", inspector);
+            return true;
+        })) { return false; }
+        this.showOutline = outline;
+        this.showInspector = inspector;
         return true;
     }
 

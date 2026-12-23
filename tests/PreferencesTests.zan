@@ -66,6 +66,13 @@ class PreferencesTests {
             ZanMindPrefs d = new ZanMindPrefs();
             Check(d.Load(file) && d.aiApiKey == "secret", "keychain reload across fresh session");
             Check(d.SaveProvider(old, "gamma", "", old) && d.aiApiKey == "", "keychain scrub on empty key");
+            Check(!d.reopenLastFile && d.showOutline && d.showInspector, "startup and panel defaults");
+            Check(d.SetReopenLastFile(true) && d.SetPanelState(false, true), "save startup and panel state");
+            ZanMindPrefs e = new ZanMindPrefs();
+            Check(e.Load(file) && e.reopenLastFile && !e.showOutline && e.showInspector, "reload startup and panel state");
+            Invalid(file, "{\"reopenLastFile\":\"yes\"}");
+            Invalid(file, "{\"showOutline\":1}");
+            Invalid(file, "{\"showInspector\":\"no\"}");
             File.Delete(file);
             if (File.Exists(file + ".lock")) { File.Delete(file + ".lock"); }
             return 0;

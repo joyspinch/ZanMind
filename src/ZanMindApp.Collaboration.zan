@@ -58,15 +58,16 @@ partial class ZanMindApp {
         if (ui == null) { return; }
         Button btn = (Button)ui.Ctl("BtnCollab");
         if (btn == null) { return; }
+        string shortLabel = MindI18n.T("bar.collab_short");
         if (liveCollab != null && liveCollab.IsActiveOrReconnecting()) {
-            btn.SetText(liveCollab.BadgeText("协同"));
+            btn.SetText(liveCollab.BadgeText(shortLabel));
             btn.ClassName = liveCollab.IsLive() ? "primary tiny" : "secondary tiny";
         } else {
             App app = ui.GetApp();
             bool compact = app != null && app.window != null && app.window.ClientWidth() < app.Scale(1240);
             btn.ClassName = compact ? "text tiny icon-only" : "text tiny";
-            btn.SetText(compact ? "" : "协同");
-            btn.Tip = "多人实时协同房间";
+            btn.SetText(compact ? "" : shortLabel);
+            btn.Tip = MindI18n.T("bar.collab_tip");
         }
     }
 
