@@ -49,9 +49,10 @@ public partial class MindCanvasRenderer {
             ? MindTheme.ParseHexArgb(dragged.textColor, MindTheme.ParseHexArgb(theme.mainText, 0xFF0F172A))
             : MindTheme.ParseHexArgb(theme.mainText, 0xFF0F172A);
 
-        c.ShadowRoundRect(gx, gy + 3, gw, gh, rad, 10, theme.isDark ? (int)0x66000000 : (int)0x2E0F172A);
-        c.FillRoundRect(gx, gy, gw, gh, rad, MindCanvasRenderer.WithAlpha(baseFill, 205));
-        c.DrawRoundRect(gx, gy, gw, gh, rad, MindCanvasRenderer.WithAlpha(selectionArgb, 235), 2);
+        double ghostDpi = st.dpiScale > 0.5 ? st.dpiScale : 1.0;
+        int ghostBd = MindCanvasRenderer.MaxI(2, MindCanvasRenderer.RoundInt(1.8 * ghostDpi));
+        c.ShadowRoundRect(gx, gy + MindCanvasRenderer.RoundInt(3.0 * ghostDpi), gw, gh, rad, MindCanvasRenderer.RoundInt(10.0 * ghostDpi), theme.isDark ? (int)0x66000000 : (int)0x2E0F172A);
+        c.SurfaceRoundRect(gx, gy, gw, gh, rad, MindCanvasRenderer.WithAlpha(baseFill, 205), MindCanvasRenderer.WithAlpha(selectionArgb, 235), ghostBd);
 
         string label = topic != null && topic.title != null && topic.title.Length > 0 ? topic.title : MindI18n.T("drag.move_topic");
         int fs = MindCanvasRenderer.MaxI(8, MindCanvasRenderer.RoundInt(13.0 * zoom));
@@ -433,9 +434,11 @@ public partial class MindCanvasRenderer {
         px.Clear(); py.Clear();
         px.Add(x0); py.Add(y0);
         px.Add(x1); py.Add(y1);
-        MindCanvasRenderer.DrawDashedScreenPolyline(c, px, py, selectionArgb, 2, 7.0, 4.0);
+        double linkDpi = st.dpiScale > 0.5 ? st.dpiScale : 1.0;
+        int linkThick = MindCanvasRenderer.MaxI(2, MindCanvasRenderer.RoundInt(1.8 * linkDpi));
+        MindCanvasRenderer.DrawDashedScreenPolyline(c, px, py, selectionArgb, linkThick, 7.0 * linkDpi, 4.0 * linkDpi);
         MindCanvasRenderer.DrawArrowHead(c, x0, y0, x1, y1, selectionArgb, zoom);
-        c.FillCircle(MindCanvasRenderer.RoundInt(x1), MindCanvasRenderer.RoundInt(y1), 4, selectionArgb);
+        c.FillCircle(MindCanvasRenderer.RoundInt(x1), MindCanvasRenderer.RoundInt(y1), MindCanvasRenderer.MaxI(4, MindCanvasRenderer.RoundInt(4.0 * linkDpi)), selectionArgb);
     }
 
     // ==================== 10. 迷你导航图 (Minimap) ====================
@@ -454,10 +457,12 @@ public partial class MindCanvasRenderer {
         double zoom,
         int selectionArgb
     ) {
-        int mw = 168;
-        int mh = 112;
-        int mx = vx + vw - mw - 14;
-        int my = vy + vh - mh - 14;
+        double uiDpi = st.dpiScale > 0.5 ? st.dpiScale : 1.0;
+        int mw = MindCanvasRenderer.RoundInt(168.0 * uiDpi);
+        int mh = MindCanvasRenderer.RoundInt(112.0 * uiDpi);
+        int margin = MindCanvasRenderer.RoundInt(14.0 * uiDpi);
+        int mx = vx + vw - mw - margin;
+        int my = vy + vh - mh - margin;
         st.minimapX = mx;
         st.minimapY = my;
         st.minimapW = mw;
@@ -465,9 +470,10 @@ public partial class MindCanvasRenderer {
 
         int panelBg = theme.isDark ? 0xDD1E293B : 0xEBFFFFFF;
         int panelBorder = theme.isDark ? 0xFF334155 : 0xFFCBD5E1;
-        c.ShadowRoundRect(mx, my + 2, mw, mh, 8, 6, theme.isDark ? 0x55000000 : 0x220F172A);
-        c.FillRoundRect(mx, my, mw, mh, 8, panelBg);
-        c.DrawRoundRect(mx, my, mw, mh, 8, panelBorder, 1);
+        int mRad = MindCanvasRenderer.RoundInt(8.0 * uiDpi);
+        int mBd = MindCanvasRenderer.MaxI(1, MindCanvasRenderer.RoundInt(1.0 * uiDpi));
+        c.ShadowRoundRect(mx, my + MindCanvasRenderer.RoundInt(2.0 * uiDpi), mw, mh, mRad, MindCanvasRenderer.RoundInt(6.0 * uiDpi), theme.isDark ? 0x55000000 : 0x220F172A);
+        c.SurfaceRoundRect(mx, my, mw, mh, mRad, panelBg, panelBorder, mBd);
 
         double minX = layout.minX == layout.minX ? layout.minX : 0.0;
         double minY = layout.minY == layout.minY ? layout.minY : 0.0;
@@ -476,7 +482,7 @@ public partial class MindCanvasRenderer {
         if (bw != bw || bw < 1.0) { bw = 1.0; }
         if (bh != bh || bh < 1.0) { bh = 1.0; }
 
-        int pad = 10;
+        int pad = MindCanvasRenderer.RoundInt(10.0 * uiDpi);
         double innerW = (double)(mw - pad * 2);
         double innerH = (double)(mh - pad * 2);
         double sx = innerW / bw;
@@ -543,7 +549,7 @@ public partial class MindCanvasRenderer {
         int vrh = MindCanvasRenderer.MaxI(6, vy1 - vy0);
 
         c.FillRect(vx0, vy0, vrw, vrh, MindCanvasRenderer.WithAlpha(selectionArgb, 35));
-        c.DrawRect(vx0, vy0, vrw, vrh, selectionArgb, 1);
+        c.DrawRect(vx0, vy0, vrw, vrh, selectionArgb, MindCanvasRenderer.MaxI(1, MindCanvasRenderer.RoundInt(1.2 * uiDpi)));
 
         } finally {
             c.PopClip();

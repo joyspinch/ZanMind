@@ -804,7 +804,8 @@ public class MindOutlineView : Control {
                 if (titleMaxW > 8) {
                     bool strong = row.depth == 0 && !row.isDetached;
                     string caption = row.title.Replace("\r", " ").Replace("\n", " ");
-                    string fit = Ellipsis.Fit(caption, strong ? (titleMaxW * 9 / 10) : titleMaxW, itemFs);
+                    int capW = strong ? Canvas.MeasureTextStyled(caption, itemFs, "", true, false) : Canvas.MeasureText(caption, itemFs);
+                    string fit = capW > titleMaxW ? Ellipsis.Fit(caption, titleMaxW, itemFs) : caption;
                     int ty = Canvas.CenterTextY(ry, rowH, itemFs);
                     int tCol = isSel ? accentArgb : textPrimary;
                     if (strong) {

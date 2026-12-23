@@ -10,16 +10,21 @@ using MindMap.Layout;
 
 namespace Gui.MindMap;
 
-// 基于 Gui.Canvas 字体的文本测量器（带无头字体缺失回退）
+// 基于 Gui.Canvas 字体的文本测量器（按当前屏幕 DPI 物理字号测量再折算回逻辑世界坐标，避免 Retina 光学字号偏差）
 public class CanvasTextMeasurer : ITextMeasurer {
+    public double dpiScale;
+
     public CanvasTextMeasurer() {
+        this.dpiScale = 1.0;
     }
 
     public double MeasureWidth(string text, int fontSize, bool bold) {
         if (text == null || text.Length == 0) { return 0.0; }
         int fs = fontSize > 0 ? fontSize : 13;
-        int w = bold ? Canvas.MeasureTextStyled(text, fs, "", true, false) : Canvas.MeasureText(text, fs);
-        double dw = (double)w;
+        double dpi = this.dpiScale > 1.05 ? this.dpiScale : 1.0;
+        int physFs = dpi > 1.05 ? (int)((double)fs * dpi + 0.5) : fs;
+        int w = bold ? Canvas.MeasureTextStyled(text, physFs, "", true, false) : Canvas.MeasureText(text, physFs);
+        double dw = dpi > 1.05 ? ((double)w / dpi) : (double)w;
         if (dw <= 0.0) {
             dw = (double)text.Length * (double)fs * 0.65;
         }
@@ -31,8 +36,11 @@ public class CanvasTextMeasurer : ITextMeasurer {
 
     public double LineHeight(int fontSize) {
         int fs = fontSize > 0 ? fontSize : 13;
-        int fh = Canvas.FontHeight(fs);
-        double a = (double)fh * 1.18;
+        double dpi = this.dpiScale > 1.05 ? this.dpiScale : 1.0;
+        int physFs = dpi > 1.05 ? (int)((double)fs * dpi + 0.5) : fs;
+        int fh = Canvas.FontHeight(physFs);
+        double logicalFh = dpi > 1.05 ? ((double)fh / dpi) : (double)fh;
+        double a = logicalFh * 1.18;
         double b = (double)fs * 1.35;
         return a > b ? a : b;
     }

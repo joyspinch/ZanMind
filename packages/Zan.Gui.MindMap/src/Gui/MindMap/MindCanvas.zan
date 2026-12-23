@@ -138,6 +138,7 @@ public partial class MindCanvas : Control {
     private int spotlightMatchCount;
     private bool dirty;
     private bool pendingFit;
+    private double lastLayoutDpi;
     private double fittedZoom;
     private double fittedX;
     private double fittedY;
@@ -215,6 +216,7 @@ public partial class MindCanvas : Control {
         this.spotlightMatchCount = 0;
         this.dirty = false;
         this.pendingFit = true;
+        this.lastLayoutDpi = 1.0;
         this.statusMessage = MindI18n.T("app.ready");
         this.starterHintText = "";
 
@@ -578,6 +580,10 @@ public partial class MindCanvas : Control {
             return;
         }
 
+        double liveDpi = this.DpiScaleFactor();
+        if (Math.Abs(liveDpi - this.lastLayoutDpi) > 0.01) {
+            this.RecomputeLayoutInternal();
+        }
         if (this.pendingFit && this.bw > 20 && this.bh > 20) {
             this.pendingFit = false;
             this.ApplyFitToView();
@@ -667,6 +673,9 @@ public partial class MindCanvas : Control {
         if (this.focusedTopicId.Length > 0 && (sheet == null || sheet.FindTopic(this.focusedTopicId) == null)) {
             this.focusedTopicId = "";
         }
+        double dpi = this.DpiScaleFactor();
+        this.measurer.dpiScale = dpi;
+        this.lastLayoutDpi = dpi;
         this.layout = MindLayoutEngine.ComputeFocused(sheet, this.focusedTopicId, this.measurer);
         this.RefreshAnalyticsState();
     }
@@ -932,7 +941,8 @@ public partial class MindCanvas : Control {
         if (bwWorld < 1.0) { bwWorld = 1.0; }
         if (bhWorld < 1.0) { bhWorld = 1.0; }
 
-        int pad = 10;
+        double uiDpi = this.DpiScaleFactor();
+        int pad = (int)(10.0 * uiDpi + 0.5);
         double innerW = (double)(this.renderState.minimapW - pad * 2);
         double innerH = (double)(this.renderState.minimapH - pad * 2);
         double mScaleX = innerW / bwWorld;

@@ -190,14 +190,16 @@ public partial class MindCanvasRenderer {
             }
         } else if (node.shape == MindNodeShape.Capsule) {
             ringRad = sh / 2;
-            c.FillRoundRect(sx, sy, sw, sh, ringRad, fillArgb);
             if (bw > 0) {
-                c.DrawRoundRect(sx, sy, sw, sh, ringRad, borderArgb, bw);
+                c.SurfaceRoundRect(sx, sy, sw, sh, ringRad, fillArgb, borderArgb, bw);
+            } else {
+                c.FillRoundRect(sx, sy, sw, sh, ringRad, fillArgb);
             }
         } else {
-            c.FillRoundRect(sx, sy, sw, sh, rad, fillArgb);
             if (bw > 0) {
-                c.DrawRoundRect(sx, sy, sw, sh, rad, borderArgb, bw);
+                c.SurfaceRoundRect(sx, sy, sw, sh, rad, fillArgb, borderArgb, bw);
+            } else {
+                c.FillRoundRect(sx, sy, sw, sh, rad, fillArgb);
             }
         }
 
@@ -329,10 +331,12 @@ public partial class MindCanvasRenderer {
                         c.DrawText(lx, ly, line, textArgb, fs);
                     }
                     if (node.strikeThrough) {
-                        int lw = Canvas.MeasureText(line, fs);
+                        int lw = (node.italic || fam.Length > 0 || node.bold)
+                            ? Canvas.MeasureTextStyled(line, fs, fam, node.bold, node.italic)
+                            : Canvas.MeasureText(line, fs);
                         if (lw > 0) {
                             int strikeY = ly + (fh >> 1);
-                            c.DrawLine(lx, strikeY, lx + lw, strikeY, textArgb, 1);
+                            c.DrawLine(lx, strikeY, lx + lw, strikeY, textArgb, MindCanvasRenderer.MaxI(1, MindCanvasRenderer.RoundInt(1.0 * zoom)));
                         }
                     }
                 }
@@ -460,22 +464,22 @@ public partial class MindCanvasRenderer {
                 }
                 int fgCol = (st.hoverFoldTopicId == node.topicId) ? 0xFFFFFFFF : badgeCol;
 
+                int foldBd = MindCanvasRenderer.MaxI(1, MindCanvasRenderer.RoundInt(1.0 * zoom));
                 if (node.folded) {
                     string txt = "+" + Convert.ToString(node.hiddenChildCount);
                     if (node.hiddenChildCount >= 10) {
-                        int pw = MindCanvasRenderer.MaxI(fr * 2 + 6, Canvas.MeasureText(txt, foldFs) + 8);
+                        int pw = MindCanvasRenderer.MaxI(fr * 2 + 6, Canvas.MeasureText(txt, foldFs) + MindCanvasRenderer.RoundInt(8.0 * zoom));
                         int ph = fr * 2;
-                        c.FillRoundRect(fcx - pw / 2, fcy - ph / 2, pw, ph, fr, badgeBg);
-                        c.DrawRoundRect(fcx - pw / 2, fcy - ph / 2, pw, ph, fr, badgeCol, 1);
+                        c.SurfaceRoundRect(fcx - pw / 2, fcy - ph / 2, pw, ph, fr, badgeBg, badgeCol, foldBd);
                         c.DrawTextCentered(fcx - pw / 2, fcy - ph / 2, pw, ph, txt, fgCol, foldFs);
                     } else {
                         c.FillCircle(fcx, fcy, fr, badgeBg);
-                        c.DrawCircle(fcx, fcy, fr, badgeCol, 1);
+                        c.DrawCircle(fcx, fcy, fr, badgeCol, foldBd);
                         c.DrawTextCentered(fcx - fr, fcy - fr, fr * 2, fr * 2, txt, fgCol, foldFs);
                     }
                 } else {
                     c.FillCircle(fcx, fcy, fr, badgeBg);
-                    c.DrawCircle(fcx, fcy, fr, badgeCol, 1);
+                    c.DrawCircle(fcx, fcy, fr, badgeCol, foldBd);
                     c.DrawTextCentered(fcx - fr, fcy - fr, fr * 2, fr * 2, "-", fgCol, foldFs);
                 }
             }
