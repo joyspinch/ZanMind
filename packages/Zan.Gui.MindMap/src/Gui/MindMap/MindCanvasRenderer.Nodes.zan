@@ -208,22 +208,28 @@ public partial class MindCanvasRenderer {
         }
 
         // 聚光灯命中琥珀色高亮圈
+        double uiDpi = st.dpiScale > 0.5 ? st.dpiScale : 1.0;
+        int ringOuterPad = MindCanvasRenderer.MaxI(2, MindCanvasRenderer.RoundInt(2.5 * uiDpi));
+        int ringOuterThick = MindCanvasRenderer.MaxI(2, MindCanvasRenderer.RoundInt(2.5 * uiDpi));
+        int ringInnerPad = MindCanvasRenderer.MaxI(1, MindCanvasRenderer.RoundInt(1.0 * uiDpi));
+        int ringInnerThick = MindCanvasRenderer.MaxI(2, MindCanvasRenderer.RoundInt(1.8 * uiDpi));
         if (isSpotMatched && !isSelected) {
             int spotCol = (int)0xFFF59E0B;
-            c.DrawRoundRect(sx - 3, sy - 3, sw + 6, sh + 6, ringRad + 3, MindCanvasRenderer.WithAlpha(spotCol, 90), 3);
-            c.DrawRoundRect(sx - 1, sy - 1, sw + 2, sh + 2, ringRad + 1, spotCol, 2);
+            c.DrawRoundRect(sx - ringOuterPad, sy - ringOuterPad, sw + ringOuterPad * 2, sh + ringOuterPad * 2, ringRad + ringOuterPad, MindCanvasRenderer.WithAlpha(spotCol, 90), ringOuterThick);
+            c.DrawRoundRect(sx - ringInnerPad, sy - ringInnerPad, sw + ringInnerPad * 2, sh + ringInnerPad * 2, ringRad + ringInnerPad, spotCol, ringInnerThick);
         }
 
         // 悬停光晕
         if (isHovered && !isSelected) {
             int accentGlow = MindCanvasRenderer.WithAlpha(hoverArgb, 110);
-            c.DrawRoundRect(sx - 2, sy - 2, sw + 4, sh + 4, ringRad + 2, accentGlow, 2);
+            int hoverPad = MindCanvasRenderer.MaxI(2, MindCanvasRenderer.RoundInt(1.8 * uiDpi));
+            c.DrawRoundRect(sx - hoverPad, sy - hoverPad, sw + hoverPad * 2, sh + hoverPad * 2, ringRad + hoverPad, accentGlow, ringInnerThick);
         }
 
         // 选中高亮环
         if (isSelected) {
-            c.DrawRoundRect(sx - 3, sy - 3, sw + 6, sh + 6, ringRad + 3, MindCanvasRenderer.WithAlpha(selectionArgb, 75), 3);
-            c.DrawRoundRect(sx - 1, sy - 1, sw + 2, sh + 2, ringRad + 1, selectionArgb, 2);
+            c.DrawRoundRect(sx - ringOuterPad, sy - ringOuterPad, sw + ringOuterPad * 2, sh + ringOuterPad * 2, ringRad + ringOuterPad, MindCanvasRenderer.WithAlpha(selectionArgb, 75), ringOuterThick);
+            c.DrawRoundRect(sx - ringInnerPad, sy - ringInnerPad, sw + ringInnerPad * 2, sh + ringInnerPad * 2, ringRad + ringInnerPad, selectionArgb, ringInnerThick);
         }
 
         // 拖拽目标提示
@@ -309,8 +315,11 @@ public partial class MindCanvasRenderer {
                     if (ly + fh < vy) { continue; }
                     string fam = node.fontFamily != null ? node.fontFamily : "";
                     int maxLineW = right - lx;
-                    if (maxLineW > 0 && Canvas.MeasureTextStyled(line, fs, fam, node.bold, node.italic) > maxLineW) {
-                        line = Ellipsis.Fit(line, maxLineW * 9 / 10, fs);
+                    int measuredW = (node.italic || fam.Length > 0 || node.bold)
+                        ? Canvas.MeasureTextStyled(line, fs, fam, node.bold, node.italic)
+                        : Canvas.MeasureText(line, fs);
+                    if (maxLineW > 0 && measuredW > maxLineW) {
+                        line = Ellipsis.Fit(line, maxLineW, fs);
                     }
                     if (node.italic || fam.Length > 0) {
                         c.DrawTextStyled(lx, ly, line, textArgb, fs, fam, node.bold, node.italic);

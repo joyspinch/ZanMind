@@ -439,7 +439,7 @@ public partial class MindCanvasRenderer {
         if (screenStep < 8.0) { return; }
 
         int dotColor = theme.isDark ? 0x1FFFFFFF : 0x1A64748B;
-        int dotSize = zoom >= 0.75 ? 2 : 1;
+        int dotSize = zoom >= 1.5 ? 2 : 1;
 
         double wMinX = MindCanvasRenderer.ScreenToWorldX(vx, vx, panX, zoom);
         double wMaxX = MindCanvasRenderer.ScreenToWorldX(vx + vw, vx, panX, zoom);

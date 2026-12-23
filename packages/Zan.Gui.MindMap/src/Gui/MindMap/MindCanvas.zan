@@ -760,7 +760,7 @@ public partial class MindCanvas : Control {
         double zx = availW / cw;
         double zy = availH / ch;
         double z = zx < zy ? zx : zy;
-        double maxZ = 1.15 * dpi;
+        double maxZ = 1.0 * dpi;
         double minZ = 0.2 * dpi;
         if (z != z || z < minZ) { z = minZ; }
         if (z > maxZ) { z = maxZ; }
