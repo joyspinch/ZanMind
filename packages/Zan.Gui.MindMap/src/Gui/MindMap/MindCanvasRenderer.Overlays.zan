@@ -277,9 +277,8 @@ public partial class MindCanvasRenderer {
         int barFg = theme.isDark ? (int)0xFFE2E8F0 : (int)0xFF334155;
         int barRad = barH / 2;
 
-        c.ShadowRoundRect(barX, barY + 2, totalW, barH, barRad, 8, theme.isDark ? (int)0x55000000 : (int)0x1E0F172A);
-        c.FillRoundRect(barX, barY, totalW, barH, barRad, barBg);
-        c.DrawRoundRect(barX, barY, totalW, barH, barRad, barBd, 1);
+        c.ShadowRoundRect(barX, barY + MindCanvasRenderer.RoundInt(2.0 * uiDpi), totalW, barH, barRad, MindCanvasRenderer.RoundInt(8.0 * uiDpi), theme.isDark ? (int)0x55000000 : (int)0x1E0F172A);
+        c.SurfaceRoundRect(barX, barY, totalW, barH, barRad, barBg, barBd, MindCanvasRenderer.MaxI(1, MindCanvasRenderer.RoundInt(1.0 * uiDpi)));
 
         int curX = barX + barPadX;
         int innerPadY = MindCanvasRenderer.MaxI(3, MindCanvasRenderer.RoundInt(3.0 * uiDpi));
@@ -399,9 +398,8 @@ public partial class MindCanvasRenderer {
         int fg = theme.isDark ? (int)0xFFF1F5F9 : (int)0xFF1E293B;
         int rad = MindCanvasRenderer.RoundInt(8.0 * uiDpi);
 
-        c.ShadowRoundRect(px, py + 2, cw, ch, rad, 10, theme.isDark ? (int)0x66000000 : (int)0x260F172A);
-        c.FillRoundRect(px, py, cw, ch, rad, bg);
-        c.DrawRoundRect(px, py, cw, ch, rad, bd, 1);
+        c.ShadowRoundRect(px, py + MindCanvasRenderer.RoundInt(2.0 * uiDpi), cw, ch, rad, MindCanvasRenderer.RoundInt(10.0 * uiDpi), theme.isDark ? (int)0x66000000 : (int)0x260F172A);
+        c.SurfaceRoundRect(px, py, cw, ch, rad, bg, bd, MindCanvasRenderer.MaxI(1, MindCanvasRenderer.RoundInt(1.0 * uiDpi)));
         c.PushClip(px + pad, py + pad, cw - pad * 2, ch - pad * 2);
         try {
             c.DrawText(px + pad, py + pad, Ellipsis.Fit(header, contentW, hfs), selectionArgb, hfs);

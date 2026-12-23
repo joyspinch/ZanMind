@@ -69,9 +69,10 @@ internal class MindSlideStage : Control {
 
         int pad = app.Scale(28);
         int rad = app.Scale(12);
+        int bd1 = Math.Max(1, app.Scale(1));
         c.PushClipRect(this.bx, this.by, this.bw, this.bh);
         try {
-            c.SurfaceRoundRect(this.bx, this.by, this.bw, this.bh, rad, bg, cardBorder, 1);
+            c.SurfaceRoundRect(this.bx, this.by, this.bw, this.bh, rad, bg, cardBorder, bd1);
 
             // 顶部进度条
             int barH = Math.Max(3, app.Scale(4));
@@ -96,8 +97,9 @@ internal class MindSlideStage : Control {
             // 标记徽章行
             if (topic.markers != null && topic.markers.Count > 0) {
                 int mr = app.Scale(8);
+                int mGap = app.Scale(6);
                 for (int m = 0; m < topic.markers.Count && m < 8; m = m + 1) {
-                    MindCanvasRenderer.DrawMarkerBadge(c, innerX + mr + m * (mr * 2 + 6), curY + mr, mr, topic.markers[m], app.Scale(10));
+                    MindCanvasRenderer.DrawMarkerBadge(c, innerX + mr + m * (mr * 2 + mGap), curY + mr, mr, topic.markers[m], app.Scale(10));
                 }
                 curY = curY + mr * 2 + app.Scale(10);
             }
@@ -105,15 +107,22 @@ internal class MindSlideStage : Control {
             // 幻灯片主标题
             int heroFs = app.Scale(24);
             string heroTitle = (topic.title != null && topic.title.Length > 0) ? topic.title : MindI18n.T("outline.unnamed");
+            string cleanHero = heroTitle.Replace("\n", " ").Replace("\r", " ");
             int heroWidth = innerW - cntW - app.Scale(12);
-            string fitHero = Ellipsis.Fit(heroTitle.Replace("\n", " ").Replace("\r", " "), heroWidth * 9 / 10, heroFs);
+            int boldHeroW = Canvas.MeasureTextStyled(cleanHero, heroFs, "", true, false);
+            string fitHero = cleanHero;
+            if (boldHeroW > heroWidth && heroWidth > 0) {
+                int regHeroW = Canvas.MeasureText(cleanHero, heroFs);
+                int budget = (regHeroW > 0 && boldHeroW > regHeroW) ? (heroWidth * regHeroW) / boldHeroW : heroWidth;
+                fitHero = Ellipsis.Fit(cleanHero, budget, heroFs);
+            }
             c.PushClipRect(innerX, curY, heroWidth, Canvas.FontHeight(heroFs));
             c.DrawTextBold(innerX, curY, fitHero, textPrimary, heroFs);
             c.PopClipRect();
             curY = curY + Canvas.FontHeight(heroFs) + app.Scale(10);
 
             // 装饰分隔条
-            c.FillRoundRect(innerX, curY, app.Scale(52), Math.Max(3, app.Scale(4)), 2, accent);
+            c.FillRoundRect(innerX, curY, app.Scale(52), Math.Max(3, app.Scale(4)), Math.Max(1, app.Scale(2)), accent);
             curY = curY + app.Scale(18);
 
             bool hasNote = topic.note != null && topic.note.Trim().Length > 0;
@@ -136,7 +145,7 @@ internal class MindSlideStage : Control {
                 double dw = rw * sc;
                 double dh = rh * sc;
                 if (sc == sc && dw > 0.0 && dh > 0.0) {
-                    MindImageCache.DrawTopicImage(c, this.workbook, picture.src, (double)innerX, (double)curY, dw, dh, 8.0);
+                    MindImageCache.DrawTopicImage(c, this.workbook, picture.src, (double)innerX, (double)curY, dw, dh, (double)app.Scale(8));
                     curY = curY + (int)dh + app.Scale(14);
                 }
             }
@@ -161,9 +170,9 @@ internal class MindSlideStage : Control {
                     int cy = curY + row * (cardH + gap);
 
                     int bCol = MindTheme.ParseHexArgb(th.BranchColorAt(i), accent);
-                    c.ShadowRoundRect(cx, cy + 2, colW, cardH, app.Scale(8), 4, th.isDark ? 0x44000000 : 0x160F172A);
-                    c.SurfaceRoundRect(cx, cy, colW, cardH, app.Scale(8), cardBg, cardBorder, 1);
-                    c.FillRoundRect(cx + app.Scale(10), cy + (cardH - app.Scale(10)) / 2, app.Scale(6), app.Scale(10), 3, bCol);
+                    c.ShadowRoundRect(cx, cy + app.Scale(2), colW, cardH, app.Scale(8), Math.Max(2, app.Scale(4)), th.isDark ? 0x44000000 : 0x160F172A);
+                    c.SurfaceRoundRect(cx, cy, colW, cardH, app.Scale(8), cardBg, cardBorder, bd1);
+                    c.FillRoundRect(cx + app.Scale(10), cy + (cardH - app.Scale(10)) / 2, app.Scale(6), app.Scale(10), Math.Max(2, app.Scale(3)), bCol);
 
                     MindTopic ch = topic.children[i];
                     string chTitle = ch.title != null ? ch.title : "";
@@ -181,7 +190,7 @@ internal class MindSlideStage : Control {
             if (hasNote) {
                 int ny = this.by + this.bh - pad - noteH;
                 c.SurfaceRoundRect(innerX, ny, innerW, noteH, app.Scale(8),
-                    MindCanvasRenderer.WithAlpha(cardBg, 220), cardBorder, 1);
+                    MindCanvasRenderer.WithAlpha(cardBg, 220), cardBorder, bd1);
                 int nFs = app.Scale(12);
                 string noteSlice = topic.note;
                 if (noteSlice.Length > 256) {

@@ -52,9 +52,15 @@ public class MindPngExporter {
             return false;
         }
 
+        double useScale = (scale == scale && scale > 0.0) ? scale : 1.0;
+        if (useScale < 0.1) { useScale = 0.1; }
+        if (useScale > 8.0) { useScale = 8.0; }
+
         MindLayoutResult activeLayout = layout;
         if (activeLayout == null) {
-            activeLayout = MindLayoutEngine.Compute(sheet, new CanvasTextMeasurer());
+            CanvasTextMeasurer measurer = new CanvasTextMeasurer();
+            measurer.dpiScale = useScale;
+            activeLayout = MindLayoutEngine.Compute(sheet, measurer);
         }
 
         bool hasNodes = activeLayout != null && activeLayout.nodes != null && activeLayout.nodes.Count > 0;
@@ -70,10 +76,6 @@ public class MindPngExporter {
         double pad = 48.0;
         double worldW = contentW + pad * 2.0;
         double worldH = contentH + pad * 2.0;
-
-        double useScale = (scale == scale && scale > 0.0) ? scale : 1.0;
-        if (useScale < 0.1) { useScale = 0.1; }
-        if (useScale > 8.0) { useScale = 8.0; }
 
         // 先在 double 域做 4096x4096 安全上限缩放，避免 (int) 强转发生 32 位整型溢出
         double scaledW = worldW * useScale;
@@ -122,6 +124,7 @@ public class MindPngExporter {
             return false;
         }
 
+        bool result = false;
         try {
             MindTheme? theme = sheet.ResolveTheme();
             int bgArgb = MindTheme.ParseHexArgb(theme != null ? theme.canvasBg : "#F8FAFC", 0xFFF8FAFC);
@@ -133,6 +136,7 @@ public class MindPngExporter {
             MindRenderState st = new MindRenderState();
             st.workbook = wb;
             st.zoom = useScale;
+            st.dpiScale = useScale;
             st.panX = pad - minX + extraWorldX;
             st.panY = pad - minY + extraWorldY;
             st.showGrid = false;
@@ -143,43 +147,38 @@ public class MindPngExporter {
             int pixelCount = imgW * imgH;
             int expectedBytes = 24 + pixelCount * 4;
             int written = off.WritePixels(tmpPath, 0, 0, imgW, imgH);
-            if (written < expectedBytes) {
-                return false;
-            }
+            if (written >= expectedBytes) {
+                byte[] zpx = File.ReadAllBytes(tmpPath);
+                bool validZpx = zpx != null && zpx.Length >= expectedBytes
+                    && (zpx[0] & 255) == 90 && (zpx[1] & 255) == 80
+                    && (zpx[2] & 255) == 88 && (zpx[3] & 255) == 49;
+                if (validZpx) {
+                    if (pdf) {
+                        result = MindImagePdf.SaveWithOptions(path, imgW, imgH, zpx, paper, tiledPoster);
+                    } else {
+                        byte[] rgba = new byte[pixelCount * 4];
+                        int src = 24;
+                        int dst = 0;
+                        for (int i = 0; i < pixelCount; i = i + 1) {
+                            rgba[dst]     = zpx[src + 2]; // R
+                            rgba[dst + 1] = zpx[src + 1]; // G
+                            rgba[dst + 2] = zpx[src];     // B
+                            rgba[dst + 3] = (byte)255;    // 不透明背景
+                            src = src + 4;
+                            dst = dst + 4;
+                        }
 
-            byte[] zpx = File.ReadAllBytes(tmpPath);
-            if (zpx == null || zpx.Length < expectedBytes) {
-                return false;
+                        byte[] png = Png.Encode(imgW, imgH, rgba);
+                        if (png != null && png.Length >= 57) {
+                            MindFile.WriteBytes(path, png);
+                            result = true;
+                        }
+                    }
+                }
             }
-            // 校验 ZPX1 魔数
-            if ((zpx[0] & 255) != 90 || (zpx[1] & 255) != 80 || (zpx[2] & 255) != 88 || (zpx[3] & 255) != 49) {
-                return false;
-            }
-
-            if (pdf) {
-                return MindImagePdf.SaveWithOptions(path, imgW, imgH, zpx, paper, tiledPoster);
-            }
-
-            byte[] rgba = new byte[pixelCount * 4];
-            int src = 24;
-            int dst = 0;
-            for (int i = 0; i < pixelCount; i = i + 1) {
-                rgba[dst]     = zpx[src + 2]; // R
-                rgba[dst + 1] = zpx[src + 1]; // G
-                rgba[dst + 2] = zpx[src];     // B
-                rgba[dst + 3] = (byte)255;    // 不透明背景
-                src = src + 4;
-                dst = dst + 4;
-            }
-
-            byte[] png = Png.Encode(imgW, imgH, rgba);
-            if (png == null || png.Length < 57) {
-                return false;
-            }
-            MindFile.WriteBytes(path, png);
-            return true;
-        } catch (Exception) {
-            return false;
+        } catch (Exception ex) {
+            Console.ErrorWriteLine("[ZanMind] export failed: " + ex.Message);
+            result = false;
         } finally {
             off.Destroy();
             try {
@@ -188,5 +187,6 @@ public class MindPngExporter {
                 }
             } catch (Exception _ex) { Console.ErrorWriteLine("[ZanMind] non-fatal: " + _ex.Message); }
         }
+        return result;
     }
 }

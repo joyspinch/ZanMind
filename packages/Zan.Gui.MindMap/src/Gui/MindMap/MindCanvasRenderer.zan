@@ -340,8 +340,9 @@ public partial class MindCanvasRenderer {
             int ry = my0 < my1 ? my0 : my1;
             int rw = MindCanvasRenderer.MaxI(1, mx0 < mx1 ? (mx1 - mx0) : (mx0 - mx1));
             int rh = MindCanvasRenderer.MaxI(1, my0 < my1 ? (my1 - my0) : (my0 - my1));
+            double mqDpi = st.dpiScale > 0.5 ? st.dpiScale : 1.0;
             c.FillRect(rx, ry, rw, rh, MindCanvasRenderer.WithAlpha(selectionArgb, 32));
-            c.DrawRect(rx, ry, rw, rh, selectionArgb, 1);
+            c.DrawRect(rx, ry, rw, rh, selectionArgb, MindCanvasRenderer.MaxI(1, MindCanvasRenderer.RoundInt(1.2 * mqDpi)));
         }
 
         // 9c. 分支专注模式（Drill-Down）顶部浮条提示
@@ -413,8 +414,7 @@ public partial class MindCanvasRenderer {
                 int hbg = theme.isDark ? (int)0xCC1E293B : (int)0xE6FFFFFF;
                 int hbd = theme.isDark ? (int)0x4494A3B8 : (int)0x2664748B;
                 int hfg = theme.isDark ? (int)0xFFCBD5E1 : (int)0xFF475569;
-                c.FillRoundRect(hx, hy, hw, hh, hh / 2, hbg);
-                c.DrawRoundRect(hx, hy, hw, hh, hh / 2, hbd, 1);
+                c.SurfaceRoundRect(hx, hy, hw, hh, hh / 2, hbg, hbd, MindCanvasRenderer.MaxI(1, MindCanvasRenderer.RoundInt(1.0 * uiDpi)));
                 c.DrawTextCentered(hx, hy, hw, hh, Ellipsis.Fit(st.starterHintText, hw - hpad + 6, hfs), hfg, hfs);
             }
         }
@@ -512,8 +512,7 @@ public partial class MindCanvasRenderer {
         int rad = MindCanvasRenderer.ClampI(MindCanvasRenderer.RoundInt(10.0 * zoom), 4, 18);
         int bw = MindCanvasRenderer.MaxI(selected ? 2 : 1, MindCanvasRenderer.RoundInt((selected ? 2.5 : 1.5) * zoom));
 
-        c.FillRoundRect(x0, y0, sw, sh, rad, fillArgb);
-        c.DrawRoundRect(x0, y0, sw, sh, rad, borderArgb, bw);
+        c.SurfaceRoundRect(x0, y0, sw, sh, rad, fillArgb, borderArgb, bw);
 
         if (b.title != null && b.title.Length > 0) {
             int fs = MindCanvasRenderer.ClampI(MindCanvasRenderer.RoundInt(11.0 * zoom), 8, 24);
@@ -610,8 +609,7 @@ public partial class MindCanvasRenderer {
                 int fillArgb = MindTheme.ParseHexArgb(sm.fillColor, MindTheme.ParseHexArgb(theme.summaryFill, 0xFFFEF3C7));
                 int textArgb = MindTheme.ParseHexArgb(sm.textColor, MindTheme.ParseHexArgb(theme.summaryText, 0xFF92400E));
                 int rad = MindCanvasRenderer.ClampI(MindCanvasRenderer.RoundInt(6.0 * zoom), 3, 12);
-                c.FillRoundRect(cx, cy, cw, ch, rad, fillArgb);
-                c.DrawRoundRect(cx, cy, cw, ch, rad, borderArgb, MindCanvasRenderer.MaxI(1, MindCanvasRenderer.RoundInt(1.5 * zoom)));
+                c.SurfaceRoundRect(cx, cy, cw, ch, rad, fillArgb, borderArgb, MindCanvasRenderer.MaxI(1, MindCanvasRenderer.RoundInt(1.5 * zoom)));
                 if (sm.title != null && sm.title.Length > 0) {
                     int fs = MindCanvasRenderer.MaxI(8, MindCanvasRenderer.RoundInt((double)theme.subFontSize * zoom));
                     c.DrawTextCentered(cx, cy, cw, ch, Ellipsis.Fit(sm.title, cw - 6, fs), textArgb, fs);
@@ -808,8 +806,7 @@ public partial class MindCanvasRenderer {
             int py = my - ph / 2;
             if (px + pw >= vx && px <= vx + vw && py + ph >= vy && py <= vy + vh) {
                 int rad = MindCanvasRenderer.ClampI(MindCanvasRenderer.RoundInt(6.0 * zoom), 3, 10);
-                c.FillRoundRect(px, py, pw, ph, rad, canvasBgArgb);
-                c.DrawRoundRect(px, py, pw, ph, rad, color, 1);
+                c.SurfaceRoundRect(px, py, pw, ph, rad, canvasBgArgb, color, MindCanvasRenderer.MaxI(1, MindCanvasRenderer.RoundInt(1.0 * zoom)));
                 c.DrawTextCentered(px, py, pw, ph, Ellipsis.Fit(rel.title, pw - 2 * padX, fs), color, fs);
             }
         }
