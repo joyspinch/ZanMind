@@ -19,8 +19,8 @@ public partial class MindCanvas : Control {
         if (this.IsDisabled()) { return -1; }
         if (this.spacePanHeld || this.dragMode == 1 || this.dragMode == 3 || this.dragMode == 5) { return 6; } // SizeAll 拖拽/平移
         if (this.linkMode || this.dragMode == 4) { return 2; } // Cross 连线/框选
-        if (this.renderState.hoverQuickBarAct > 0 || this.renderState.hoverNavBarAct > 0 || this.renderState.hoverQuickAdd
-            || this.hoverFocusBanner || this.hoverMinimap
+        if (this.renderState.hoverQuickBarAct > 0 || this.renderState.hoverNavBarAct > 0 || this.renderState.hoverCrumbIdx >= 0
+            || this.renderState.hoverQuickAdd || this.hoverFocusBanner || this.hoverMinimap
             || this.hoverFoldTopicId.Length > 0 || this.renderState.hoverBadgeKind > 0
             || this.hoverTopicId.Length > 0) {
             return 0; // Hand 可点击/可操作

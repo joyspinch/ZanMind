@@ -565,6 +565,27 @@ public partial class MindCanvas {
         else if (act == 6) { this.requestedAiMode = MindAiDraft.Organize; this.AiRequested.Raise(this); }
     }
 
+    internal int HitBreadcrumbIndex(int sx, int sy) {
+        if (this.renderState.crumbBarW <= 0 || this.renderState.crumbBarH <= 0) { return -1; }
+        if (sx < this.renderState.crumbBarX || sx > this.renderState.crumbBarX + this.renderState.crumbBarW
+            || sy < this.renderState.crumbBarY || sy > this.renderState.crumbBarY + this.renderState.crumbBarH) {
+            return -1;
+        }
+        for (int i = 0; i < this.renderState.crumbBtnX.Count && i < this.renderState.crumbBtnW.Count && i < this.renderState.crumbBtnId.Count; i = i + 1) {
+            int bx = this.renderState.crumbBtnX[i];
+            int bw = this.renderState.crumbBtnW[i];
+            if (sx >= bx && sx <= bx + bw) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    internal string HitBreadcrumbTopicId(int idx) {
+        if (idx < 0 || idx >= this.renderState.crumbBtnId.Count) { return ""; }
+        return this.renderState.crumbBtnId[idx];
+    }
+
     internal bool HitQuickAddButton(int sx, int sy) {
         if (this.renderState.quickAddR <= 0 || this.renderState.quickAddTopicId == null || this.renderState.quickAddTopicId.Length == 0) {
             return false;

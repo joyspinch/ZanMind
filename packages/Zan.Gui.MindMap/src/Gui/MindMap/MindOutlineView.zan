@@ -75,6 +75,12 @@ public class MindOutlineView : Control {
     private int scrollY;
     private int hoverRowIndex;
     private bool hoverOnChevron;
+    private int hoverHeaderAct; // 0=none, 1=expandAll, 2=collapseL1
+    private int expandBtnX;
+    private int expandBtnY;
+    private int collapseBtnX;
+    private int collapseBtnY;
+    private int headerBtnSize;
     private bool syncingFilter;
     private int totalTopicCount;
     private Dict<string, MindTaskRollup>? taskRollups;
@@ -92,6 +98,12 @@ public class MindOutlineView : Control {
         this.scrollY = 0;
         this.hoverRowIndex = -1;
         this.hoverOnChevron = false;
+        this.hoverHeaderAct = 0;
+        this.expandBtnX = 0;
+        this.expandBtnY = 0;
+        this.collapseBtnX = 0;
+        this.collapseBtnY = 0;
+        this.headerBtnSize = 0;
         this.syncingFilter = false;
         this.totalTopicCount = 0;
         this.docChangedHandler = null;
@@ -129,7 +141,7 @@ public class MindOutlineView : Control {
     }
 
     public override int PointerCursor() {
-        return (!this.IsDisabled() && this.hoverRowIndex >= 0) ? 0 : -1;
+        return (!this.IsDisabled() && (this.hoverRowIndex >= 0 || this.hoverHeaderAct > 0)) ? 0 : -1;
     }
 
     public override bool ChildInViewport(Control child) {
@@ -445,15 +457,41 @@ public class MindOutlineView : Control {
         return idx;
     }
 
+    private int HeaderActionAt(int px, int py) {
+        int sz = this.headerBtnSize;
+        if (sz <= 0) { return 0; }
+        if (px >= this.expandBtnX && px < this.expandBtnX + sz && py >= this.expandBtnY && py < this.expandBtnY + sz) {
+            return 1;
+        }
+        if (px >= this.collapseBtnX && px < this.collapseBtnX + sz && py >= this.collapseBtnY && py < this.collapseBtnY + sz) {
+            return 2;
+        }
+        return 0;
+    }
+
+    public override void OnPreviewRoutedEvent(RoutedEventArgs e) {
+        base.OnPreviewRoutedEvent(e);
+        if (e == null || e.handled || this.IsDisabled()) { return; }
+        if (e.eventName == "KeyDown" && e.keyCode == 27 && this.filterQuery != null && this.filterQuery.Length > 0) {
+            this.SetFilter("");
+            MindCanvas? cv = this.canvas;
+            App app = this.ResolveApp(null);
+            if (cv != null && app != null) { cv.Focus(app); }
+            e.Handle();
+        }
+    }
+
     public override void OnPointerMove(RoutedEventArgs e) {
         base.OnPointerMove(e);
         if (this.IsDisabled()) { return; }
         App app = this.ResolveApp(null);
+        int hAct = this.HeaderActionAt(e.x, e.y);
         bool onChev = false;
-        int idx = this.RowHitAt(app, e.x, e.y, out onChev);
-        if (idx != this.hoverRowIndex || onChev != this.hoverOnChevron) {
+        int idx = hAct == 0 ? this.RowHitAt(app, e.x, e.y, out onChev) : -1;
+        if (idx != this.hoverRowIndex || onChev != this.hoverOnChevron || hAct != this.hoverHeaderAct) {
             this.hoverRowIndex = idx;
             this.hoverOnChevron = onChev;
+            this.hoverHeaderAct = hAct;
             this.Invalidate();
             this.RequestRedraw();
         }
@@ -461,9 +499,10 @@ public class MindOutlineView : Control {
 
     public override void OnPointerLeave(RoutedEventArgs e) {
         base.OnPointerLeave(e);
-        if (this.hoverRowIndex != -1 || this.hoverOnChevron) {
+        if (this.hoverRowIndex != -1 || this.hoverOnChevron || this.hoverHeaderAct != 0) {
             this.hoverRowIndex = -1;
             this.hoverOnChevron = false;
+            this.hoverHeaderAct = 0;
             this.Invalidate();
             this.RequestRedraw();
         }
@@ -474,6 +513,17 @@ public class MindOutlineView : Control {
         if (e.handled || this.IsDisabled() || e.originalSource != this) { return; }
         App app = this.ResolveApp(null);
         if (app != null && app.window != null && app.window.EventButton() != 0) { return; }
+
+        int hAct = this.HeaderActionAt(e.x, e.y);
+        if (hAct > 0) {
+            MindCanvas? cvBtn = this.canvas;
+            if (cvBtn != null) {
+                if (hAct == 1) { cvBtn.ExpandAllTopics(); }
+                else if (hAct == 2) { cvBtn.ExpandToLevel(1); }
+            }
+            e.Handle();
+            return;
+        }
 
         bool onChev = false;
         int idx = this.RowHitAt(app, e.x, e.y, out onChev);
@@ -639,10 +689,11 @@ public class MindOutlineView : Control {
         int listY = this.by + headerH + searchH;
         int listH = this.bh - headerH - searchH;
 
-        // 2. 顶部标题条 + 主题数徽章
+        // 2. 顶部标题条 + 快捷展开/折叠按钮 + 主题数徽章
         int titleFs = app.Scale(12);
         int titleY = Canvas.CenterTextY(this.by, headerH, titleFs);
-        c.DrawTextBold(this.bx + padX, titleY, MindI18n.T("outline.title"), textPrimary, titleFs);
+        string titleTxt = MindI18n.T("outline.title");
+        c.DrawTextBold(this.bx + padX, titleY, titleTxt, textPrimary, titleFs);
 
         string countStr = Convert.ToString(this.totalTopicCount);
         int badgeFs = app.Scale(10);
@@ -653,6 +704,34 @@ public class MindOutlineView : Control {
         int badgeY = this.by + (headerH - badgeH) / 2;
         c.FillRoundRect(badgeX, badgeY, badgeW, badgeH, app.Scale(9), badgeBg);
         c.DrawTextCentered(badgeX, badgeY, badgeW, badgeH, countStr, textSecondary, badgeFs);
+
+        int btnSize = app.Scale(20);
+        int btnGap = app.Scale(4);
+        int btnY = this.by + (headerH - btnSize) / 2;
+        int colBtnX = badgeX - btnGap - btnSize;
+        int expBtnX = colBtnX - btnGap - btnSize;
+        int titleRight = this.bx + padX + Canvas.MeasureTextStyled(titleTxt, titleFs, "", true, false) + app.Scale(6);
+        if (expBtnX >= titleRight) {
+            this.headerBtnSize = btnSize;
+            this.expandBtnX = expBtnX;
+            this.expandBtnY = btnY;
+            this.collapseBtnX = colBtnX;
+            this.collapseBtnY = btnY;
+            int btnRad = app.Scale(5);
+            int glyphSz = app.Scale(12);
+            if (this.hoverHeaderAct == 1) {
+                c.FillRoundRect(expBtnX, btnY, btnSize, btnSize, btnRad, hoverFill);
+            }
+            c.DrawGlyphIn("arrows-maximize", expBtnX, btnY, btnSize, btnSize, glyphSz,
+                this.hoverHeaderAct == 1 ? accentArgb : textSecondary);
+            if (this.hoverHeaderAct == 2) {
+                c.FillRoundRect(colBtnX, btnY, btnSize, btnSize, btnRad, hoverFill);
+            }
+            c.DrawGlyphIn("arrows-minimize", colBtnX, btnY, btnSize, btnSize, glyphSz,
+                this.hoverHeaderAct == 2 ? accentArgb : textSecondary);
+        } else {
+            this.headerBtnSize = 0;
+        }
 
         // 搜索区底部分割线
         if (listH > 0) {

@@ -100,6 +100,17 @@ public partial class MindCanvas : Control {
             return;
         }
 
+        // 0e. 左上角层级路径面包屑命中：点击上级主题一键居中跳转
+        int crumbIdx = this.HitBreadcrumbIndex(e.x, e.y);
+        if (crumbIdx >= 0) {
+            string crumbId = this.HitBreadcrumbTopicId(crumbIdx);
+            if (crumbId != null && crumbId.Length > 0) {
+                this.SelectTopic(crumbId, true);
+            }
+            e.Handle();
+            return;
+        }
+
         // 1. Minimap click/drag
         if (this.HitMinimap(e.x, e.y)) {
             this.dragMode = 2;
@@ -350,7 +361,8 @@ public partial class MindCanvas : Control {
         bool overFocus = this.HitFocusBanner(e.x, e.y);
         int nextBarAct = (!overMinimap && !overFocus) ? this.HitQuickBarAction(e.x, e.y) : 0;
         int nextNavAct = (!overMinimap && !overFocus && nextBarAct == 0) ? this.HitNavBarAction(e.x, e.y) : 0;
-        bool nextQaHover = (!overMinimap && !overFocus && nextBarAct == 0 && nextNavAct == 0) && this.HitQuickAddButton(e.x, e.y);
+        int nextCrumbIdx = (!overMinimap && !overFocus && nextBarAct == 0 && nextNavAct == 0) ? this.HitBreadcrumbIndex(e.x, e.y) : -1;
+        bool nextQaHover = (!overMinimap && !overFocus && nextBarAct == 0 && nextNavAct == 0 && nextCrumbIdx < 0) && this.HitQuickAddButton(e.x, e.y);
 
         double wx = MindCanvasRenderer.ScreenToWorldX(e.x, this.bx, this.renderState.panX, this.renderState.zoom);
         double wy = MindCanvasRenderer.ScreenToWorldY(e.y, this.by, this.renderState.panY, this.renderState.zoom);
@@ -363,7 +375,7 @@ public partial class MindCanvas : Control {
         if (nextQaHover && this.renderState.quickAddTopicId != null && this.renderState.quickAddTopicId.Length > 0) {
             // 鼠标滑到快捷 + 按钮上时保持所属节点悬停，防止按钮消失
             nextHoverNode = this.renderState.quickAddTopicId;
-        } else if (!overMinimap && !overFocus && nextBarAct == 0 && nextNavAct == 0 && this.layout != null) {
+        } else if (!overMinimap && !overFocus && nextBarAct == 0 && nextNavAct == 0 && nextCrumbIdx < 0 && this.layout != null) {
             MindLayoutNode? fn = this.layout.HitTestFoldButton(wx, wy);
             if (fn != null) {
                 nextHoverFold = fn.topicId;
@@ -384,6 +396,7 @@ public partial class MindCanvas : Control {
             || nextHoverNode != this.hoverTopicId
             || nextBarAct != this.renderState.hoverQuickBarAct
             || nextNavAct != this.renderState.hoverNavBarAct
+            || nextCrumbIdx != this.renderState.hoverCrumbIdx
             || nextQaHover != this.renderState.hoverQuickAdd
             || overFocus != this.hoverFocusBanner
             || overMinimap != this.hoverMinimap
@@ -396,6 +409,7 @@ public partial class MindCanvas : Control {
         this.hoverMinimap = overMinimap;
         this.renderState.hoverQuickBarAct = nextBarAct;
         this.renderState.hoverNavBarAct = nextNavAct;
+        this.renderState.hoverCrumbIdx = nextCrumbIdx;
         this.renderState.hoverQuickAdd = nextQaHover;
         this.renderState.hoverBadgeTopicId = nextBadgeId;
         this.renderState.hoverBadgeKind = nextBadgeKind;
@@ -493,14 +507,15 @@ public partial class MindCanvas : Control {
     public override void OnPointerLeave(RoutedEventArgs e) {
         base.OnPointerLeave(e);
         if (this.hoverTopicId.Length > 0 || this.hoverFoldTopicId.Length > 0
-            || this.renderState.hoverQuickBarAct > 0 || this.renderState.hoverNavBarAct > 0 || this.renderState.hoverQuickAdd
-            || this.renderState.hoverBadgeKind > 0 || this.hoverFocusBanner || this.hoverMinimap) {
+            || this.renderState.hoverQuickBarAct > 0 || this.renderState.hoverNavBarAct > 0 || this.renderState.hoverCrumbIdx >= 0
+            || this.renderState.hoverQuickAdd || this.renderState.hoverBadgeKind > 0 || this.hoverFocusBanner || this.hoverMinimap) {
             this.hoverTopicId = "";
             this.hoverFoldTopicId = "";
             this.hoverFocusBanner = false;
             this.hoverMinimap = false;
             this.renderState.hoverQuickBarAct = 0;
             this.renderState.hoverNavBarAct = 0;
+            this.renderState.hoverCrumbIdx = -1;
             this.renderState.hoverQuickAdd = false;
             this.renderState.hoverBadgeTopicId = "";
             this.renderState.hoverBadgeKind = 0;

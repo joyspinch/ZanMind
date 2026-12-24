@@ -665,4 +665,204 @@ public partial class MindCanvasRenderer {
             curX = curX + bw + btnGap;
         }
     }
+
+    // ==================== 10c. 左上角层级路径面包屑浮囊 ====================
+
+    private static List<MindTopic> s_crumbPath = new List<MindTopic>();
+    private static List<string> s_crumbLabels = new List<string>();
+    private static List<string> s_crumbIds = new List<string>();
+    private static List<int> s_crumbWidths = new List<int>();
+
+    private static bool CollectTopicPath(MindTopic cur, string targetId, List<MindTopic> path, int depth) {
+        if (cur == null || depth > 256) { return false; }
+        path.Add(cur);
+        if (cur.id == targetId) { return true; }
+        if (cur.children != null) {
+            for (int i = 0; i < cur.children.Count; i = i + 1) {
+                if (MindCanvasRenderer.CollectTopicPath(cur.children[i], targetId, path, depth + 1)) {
+                    return true;
+                }
+            }
+        }
+        path.RemoveAt(path.Count - 1);
+        return false;
+    }
+
+    private static void RenderBreadcrumbHud(
+        Canvas c,
+        int vx,
+        int vy,
+        int vw,
+        int vh,
+        MindSheet sheet,
+        MindRenderState st,
+        MindTheme theme,
+        int selectionArgb
+    ) {
+        st.crumbBarW = 0;
+        st.crumbBarH = 0;
+        st.crumbBtnX.Clear();
+        st.crumbBtnW.Clear();
+        st.crumbBtnId.Clear();
+
+        if (sheet == null || sheet.rootTopic == null) { return; }
+        if (st.selectedTopicId == null || st.selectedTopicId.Length == 0 || st.selectedTopicId == sheet.rootTopic.id) {
+            return;
+        }
+
+        List<MindTopic> path = MindCanvasRenderer.s_crumbPath;
+        path.Clear();
+        bool found = MindCanvasRenderer.CollectTopicPath(sheet.rootTopic, st.selectedTopicId, path, 0);
+        if (!found && sheet.rootTopic.detachedChildren != null) {
+            for (int i = 0; i < sheet.rootTopic.detachedChildren.Count && !found; i = i + 1) {
+                path.Clear();
+                found = MindCanvasRenderer.CollectTopicPath(sheet.rootTopic.detachedChildren[i], st.selectedTopicId, path, 0);
+            }
+        }
+        if (!found || path.Count < 2) { return; }
+
+        double uiDpi = st.dpiScale > 0.5 ? st.dpiScale : 1.0;
+        int margin = MindCanvasRenderer.RoundInt(14.0 * uiDpi);
+        int barX = vx + margin;
+        int barY = vy + MindCanvasRenderer.RoundInt(10.0 * uiDpi);
+        int barH = MindCanvasRenderer.RoundInt(26.0 * uiDpi);
+        int fullMaxW = vw - margin * 2;
+        if (fullMaxW < MindCanvasRenderer.RoundInt(120.0 * uiDpi)) { return; }
+
+        List<string> labels = MindCanvasRenderer.s_crumbLabels;
+        List<string> ids = MindCanvasRenderer.s_crumbIds;
+        List<int> widths = MindCanvasRenderer.s_crumbWidths;
+        labels.Clear(); ids.Clear(); widths.Clear();
+
+        if (path.Count > 4) {
+            MindTopic first = path[0];
+            MindTopic prev = path[path.Count - 2];
+            MindTopic last = path[path.Count - 1];
+            labels.Add(first.title != null && first.title.Length > 0 ? first.title : MindI18n.T("outline.unnamed"));
+            ids.Add(first.id != null ? first.id : "");
+            labels.Add("…");
+            ids.Add("");
+            labels.Add(prev.title != null && prev.title.Length > 0 ? prev.title : MindI18n.T("outline.unnamed"));
+            ids.Add(prev.id != null ? prev.id : "");
+            labels.Add(last.title != null && last.title.Length > 0 ? last.title : MindI18n.T("outline.unnamed"));
+            ids.Add("");
+        } else {
+            for (int i = 0; i < path.Count; i = i + 1) {
+                MindTopic t = path[i];
+                string lbl = (t.title != null && t.title.Length > 0) ? t.title : MindI18n.T("outline.unnamed");
+                labels.Add(lbl.Replace("\r", " ").Replace("\n", " "));
+                ids.Add(i + 1 < path.Count && t.id != null ? t.id : "");
+            }
+        }
+
+        int bfs = MindCanvasRenderer.ClampI(MindCanvasRenderer.RoundInt(11.0 * uiDpi), 10, 16);
+        int barPadX = MindCanvasRenderer.RoundInt(8.0 * uiDpi);
+        int segPadX = MindCanvasRenderer.RoundInt(8.0 * uiDpi);
+        int segMaxW = MindCanvasRenderer.RoundInt(112.0 * uiDpi);
+        int minSegW = MindCanvasRenderer.RoundInt(24.0 * uiDpi);
+        string sep = "›";
+        int sepW = MindCanvasRenderer.MaxI(MindCanvasRenderer.RoundInt(10.0 * uiDpi), Canvas.MeasureText(sep, bfs) + MindCanvasRenderer.RoundInt(4.0 * uiDpi));
+
+        int totalW = barPadX * 2;
+        for (int i = 0; i < labels.Count; i = i + 1) {
+            string clean = labels[i].Replace("\r", " ").Replace("\n", " ");
+            labels[i] = clean;
+            int tw = Canvas.MeasureText(clean, bfs);
+            if (tw <= 0) { tw = clean.Length * bfs; }
+            int sw = tw + segPadX;
+            if (clean == "…") {
+                sw = MindCanvasRenderer.MaxI(MindCanvasRenderer.RoundInt(18.0 * uiDpi), tw + MindCanvasRenderer.RoundInt(4.0 * uiDpi));
+            } else {
+                if (sw > segMaxW) { sw = segMaxW; }
+                if (sw < minSegW) { sw = minSegW; }
+            }
+            widths.Add(sw);
+            totalW = totalW + sw;
+            if (i + 1 < labels.Count) { totalW = totalW + sepW; }
+        }
+
+        // 若首行左侧空间会被顶部居中快捷条或专注浮条挤压，自动下移至次行左上角，避免遮挡或消失
+        int topRowMaxRight = vx + vw - margin;
+        int nextRowY = barY;
+        if (st.quickBarW > 0 && st.quickBarY < barY + barH + MindCanvasRenderer.RoundInt(4.0 * uiDpi)) {
+            int limit = st.quickBarX - margin;
+            if (limit < topRowMaxRight) { topRowMaxRight = limit; }
+            int belowQb = st.quickBarY + st.quickBarH + MindCanvasRenderer.RoundInt(6.0 * uiDpi);
+            if (belowQb > nextRowY) { nextRowY = belowQb; }
+        }
+        if (st.focusBannerW > 0 && st.focusBannerY < barY + barH + MindCanvasRenderer.RoundInt(4.0 * uiDpi)) {
+            int limit = st.focusBannerX - margin;
+            if (limit < topRowMaxRight) { topRowMaxRight = limit; }
+            int belowFb = st.focusBannerY + st.focusBannerH + MindCanvasRenderer.RoundInt(6.0 * uiDpi);
+            if (belowFb > nextRowY) { nextRowY = belowFb; }
+        }
+
+        int maxW = topRowMaxRight - barX;
+        if (totalW > maxW && nextRowY > barY) {
+            barY = nextRowY;
+            maxW = fullMaxW;
+        }
+
+        if (totalW > maxW) {
+            int fixedW = barPadX * 2 + sepW * (labels.Count - 1);
+            int availSeg = maxW - fixedW;
+            if (availSeg < minSegW * labels.Count) { return; }
+            int curSegSum = totalW - fixedW;
+            if (curSegSum <= 0) { return; }
+            totalW = fixedW;
+            for (int i = 0; i < widths.Count; i = i + 1) {
+                int scaled = (widths[i] * availSeg) / curSegSum;
+                if (scaled < minSegW) { scaled = minSegW; }
+                widths[i] = scaled;
+                totalW = totalW + scaled;
+            }
+            if (totalW > maxW) { totalW = maxW; }
+        }
+
+        st.crumbBarX = barX;
+        st.crumbBarY = barY;
+        st.crumbBarW = totalW;
+        st.crumbBarH = barH;
+
+        int barBg = theme.isDark ? (int)0xE81E293B : (int)0xF5FFFFFF;
+        int barBd = theme.isDark ? (int)0xFF334155 : (int)0xFFCBD5E1;
+        int fgPrimary = theme.isDark ? (int)0xFFF1F5F9 : (int)0xFF0F172A;
+        int fgMuted = theme.isDark ? (int)0xFF94A3B8 : (int)0xFF64748B;
+        int barRad = barH / 2;
+        int bd1 = MindCanvasRenderer.MaxI(1, MindCanvasRenderer.RoundInt(1.0 * uiDpi));
+
+        c.ShadowRoundRect(barX, barY + MindCanvasRenderer.RoundInt(2.0 * uiDpi), totalW, barH, barRad, MindCanvasRenderer.RoundInt(6.0 * uiDpi), theme.isDark ? (int)0x55000000 : (int)0x1A0F172A);
+        c.SurfaceRoundRect(barX, barY, totalW, barH, barRad, barBg, barBd, bd1);
+
+        int curX = barX + barPadX;
+        int innerPadY = MindCanvasRenderer.MaxI(3, MindCanvasRenderer.RoundInt(3.0 * uiDpi));
+        int innerH = barH - innerPadY * 2;
+        int innerRad = innerH / 2;
+
+        for (int i = 0; i < labels.Count; i = i + 1) {
+            int sw = widths[i];
+            string cid = ids[i];
+            bool clickable = cid.Length > 0;
+            bool hov = false;
+            if (clickable) {
+                int btnIdx = st.crumbBtnId.Count;
+                st.crumbBtnX.Add(curX);
+                st.crumbBtnW.Add(sw);
+                st.crumbBtnId.Add(cid);
+                hov = st.hoverCrumbIdx == btnIdx;
+            }
+            if (hov) {
+                c.FillRoundRect(curX, barY + innerPadY, sw, innerH, innerRad,
+                    MindCanvasRenderer.WithAlpha(selectionArgb, theme.isDark ? 95 : 28));
+            }
+            string fit = Ellipsis.Fit(labels[i], MindCanvasRenderer.MaxI(8, sw - 4), bfs);
+            int txtCol = (i + 1 == labels.Count) ? fgPrimary : (hov ? (theme.isDark ? (int)0xFFFFFFFF : selectionArgb) : fgMuted);
+            c.DrawTextCentered(curX, barY + innerPadY, sw, innerH, fit, txtCol, bfs);
+            curX = curX + sw;
+            if (i + 1 < labels.Count) {
+                c.DrawTextCentered(curX, barY + innerPadY, sepW, innerH, sep, fgMuted, bfs);
+                curX = curX + sepW;
+            }
+        }
+    }
 }

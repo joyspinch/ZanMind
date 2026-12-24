@@ -122,6 +122,16 @@ public class MindRenderState {
     public List<int> navBarBtnAct = new List<int>();
     public int hoverNavBarAct;
 
+    // 画布左上角层级路径面包屑浮囊（点击上级主题一键居中跳转）
+    public int crumbBarX;
+    public int crumbBarY;
+    public int crumbBarW;
+    public int crumbBarH;
+    public List<int> crumbBtnX = new List<int>();
+    public List<int> crumbBtnW = new List<int>();
+    public List<string> crumbBtnId = new List<string>();
+    public int hoverCrumbIdx;
+
     // 备注 / 链接角标悬停预览气泡
     public string hoverBadgeTopicId;
     public int hoverBadgeKind; // 0=none, 1=note, 2=href
@@ -194,6 +204,11 @@ public class MindRenderState {
         this.navBarW = 0;
         this.navBarH = 0;
         this.hoverNavBarAct = 0;
+        this.crumbBarX = 0;
+        this.crumbBarY = 0;
+        this.crumbBarW = 0;
+        this.crumbBarH = 0;
+        this.hoverCrumbIdx = -1;
         this.hoverBadgeTopicId = "";
         this.hoverBadgeKind = 0;
         this.zoomHudText = "";
@@ -405,6 +420,17 @@ public partial class MindCanvasRenderer {
             st.navBarBtnX.Clear();
             st.navBarBtnW.Clear();
             st.navBarBtnAct.Clear();
+        }
+
+        // 10c. 左上角层级路径面包屑浮囊（点击上级节点一键跳回并居中）
+        if (st.showNavHud && !st.linkMode && !st.marqueeActive && vw >= 480 && vh >= 240) {
+            MindCanvasRenderer.RenderBreadcrumbHud(c, vx, vy, vw, vh, sheet, st, theme, selectionArgb);
+        } else {
+            st.crumbBarW = 0;
+            st.crumbBarH = 0;
+            st.crumbBtnX.Clear();
+            st.crumbBtnW.Clear();
+            st.crumbBtnId.Clear();
         }
 
         // 11. 底部居中缩放提示浮标（滚轮 / 快捷键缩放后短暂显示）
