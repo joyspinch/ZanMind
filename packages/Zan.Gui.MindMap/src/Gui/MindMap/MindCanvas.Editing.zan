@@ -803,6 +803,9 @@ public partial class MindCanvas : Control {
             items.Add(MenuItem.Item(MindI18n.T("ctx.insert_parent"), "box", MindCanvas.CtxInsertParent));
             items.Add(MenuItem.Item(MindI18n.T("ctx.add_callout"), "message", MindCanvas.CtxAddCallout));
             items.Add(MenuItem.Shortcut(MindI18n.T("ctx.ai_branch"), "sparkles", MindCanvas.FormatMenuShortcut("Ctrl+Shift+A"), MindCanvas.CtxAiBranch));
+            if (t != null && t.children != null && t.children.Count > 0) {
+                items.Add(MenuItem.Item(MindI18n.T("ctx.ai_organize_branch"), "sparkles", MindCanvas.CtxAiOrganizeBranch));
+            }
             items.Add(MenuItem.Separator());
             items.Add(MenuItem.Shortcut(MindI18n.T("ctx.cycle_task"), "list-check", "Shift+Space", MindCanvas.CtxCycleTask));
             if (!isRoot) {
@@ -933,7 +936,7 @@ public partial class MindCanvas : Control {
         } else if (action == MindCanvas.CtxAiBranch) {
             this.requestedAiMode = MindAiDraft.Expand;
             this.AiRequested.Raise(this);
-        } else if (action == MindCanvas.CtxAiOrganizeSheet) {
+        } else if (action == MindCanvas.CtxAiOrganizeBranch || action == MindCanvas.CtxAiOrganizeSheet) {
             this.requestedAiMode = MindAiDraft.Organize;
             this.AiRequested.Raise(this);
         } else if (action == MindCanvas.CtxExpandL1) {

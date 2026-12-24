@@ -119,6 +119,7 @@ public partial class MindCanvas : Control {
     private const int CtxExpandL1 = 33;
     private const int CtxExpandL2 = 34;
     private const int CtxExpandL3 = 35;
+    private const int CtxAiOrganizeBranch = 36;
 
     private MindWorkbook workbook;
     private MindLayoutResult layout;

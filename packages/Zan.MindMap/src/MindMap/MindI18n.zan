@@ -791,5 +791,8 @@ public class MindI18n {
         MindI18n.AddEntry("ai.chip_action_prompt", "按阶段拆解为可直接落地的任务清单，每项标明明确动作与关键交付物。", "按階段拆解為可直接落地的任務清單，每項標明明確動作與關鍵交付物。", "Break down into phased actionable tasks with clear deliverables and priorities.", "Desglosa en tareas accionables por fases con entregables claros y prioridades.");
         MindI18n.AddEntry("ai.chip_gaps", "查漏补缺", "查漏補缺", "Find Gaps", "Detectar Vacíos");
         MindI18n.AddEntry("ai.chip_gaps_prompt", "找出当前导图中的逻辑漏洞、隐含假设、遗漏视角与潜在风险，并给出补充建议。", "找出目前心智圖中的邏輯漏洞、隱含假設、遺漏視角與潛在風險，並給出補充建議。", "Identify logical gaps, hidden assumptions, missing angles, and key risks with fixes.", "Detecta vacíos lógicos, supuestos ocultos, ángulos faltantes y riesgos con soluciones.");
+        MindI18n.AddEntry("dlg.search_spotlight", "画布同步聚光灯高亮匹配项", "畫布同步聚光燈高亮符合項", "Spotlight matches on canvas", "Resaltar coincidencias en el lienzo");
+        MindI18n.AddEntry("dlg.note_ai_summary", "✦ AI 提炼摘要", "✦ AI 提煉摘要", "✦ AI Summarize", "✦ Resumen IA");
+        MindI18n.AddEntry("ctx.ai_organize_branch", "AI 整理重构此分支…", "AI 整理重構此分支…", "AI Reorganize Branch…", "IA Reorganizar rama…");
     }
 }

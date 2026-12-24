@@ -15,6 +15,8 @@ partial class ZanMindApp {
         if (app == null) { return; }
 
         int docAtStart = docGen;
+        MindFilterCriteria? prevSpotlight = canvas.ActiveSpotlightCriteria();
+        bool appliedTempSpotlight = false;
         List<MindSearchMatch> matches = new List<MindSearchMatch>();
         int currentIdx = -1;
 
@@ -23,14 +25,41 @@ partial class ZanMindApp {
 
         Input findIn = new Input(MindI18n.T("dlg.search_ph"));
         Input replaceIn = new Input(MindI18n.T("dlg.replace_ph"));
+        Checkbox spotlightChk = new Checkbox(MindI18n.T("dlg.search_spotlight"));
+        spotlightChk.SetChecked(true);
         Label statusLbl = new Label("");
         statusLbl.ClassName = "text-secondary";
 
         body.Add(findIn);
         body.Add(replaceIn);
+        body.Add(spotlightChk);
         body.Add(statusLbl);
 
         Modal dialog = new Modal(MindI18n.T("dlg.search_title"));
+
+        Action restoreSpotlight = () => {
+            if (canvas == null || docGen != docAtStart || !appliedTempSpotlight) { return; }
+            appliedTempSpotlight = false;
+            if (prevSpotlight != null && prevSpotlight.IsActive()) {
+                canvas.SetSpotlightFilter(prevSpotlight);
+            } else {
+                canvas.ClearSpotlightFilter();
+            }
+        };
+
+        Action syncSpotlight = () => {
+            if (canvas == null || docGen != docAtStart) { return; }
+            string rawQ = findIn.GetText();
+            string q = rawQ != null ? rawQ.Trim() : "";
+            if (spotlightChk.IsChecked() && q.Length > 0) {
+                MindFilterCriteria crit = new MindFilterCriteria();
+                crit.query = q;
+                canvas.SetSpotlightFilter(crit);
+                appliedTempSpotlight = true;
+            } else {
+                restoreSpotlight();
+            }
+        };
 
         Action jumpCurrent = () => {
             if (canvas == null || docGen != docAtStart) { dialog.Hide(); return; }
@@ -57,6 +86,7 @@ partial class ZanMindApp {
             if (canvas == null || docGen != docAtStart) { dialog.Hide(); return; }
             string rawQ = findIn.GetText();
             string q = rawQ != null ? rawQ.Trim() : "";
+            syncSpotlight();
             if (q.Length == 0) {
                 matches = new List<MindSearchMatch>();
                 currentIdx = -1;
@@ -71,6 +101,7 @@ partial class ZanMindApp {
         };
 
         findIn.Change.Add(runSearch);
+        spotlightChk.Change.Add(syncSpotlight);
         findIn.Submit.Add(() => {
             if (docGen != docAtStart) { dialog.Hide(); return; }
             if (matches.Count == 0) { runSearch(); return; }
@@ -120,14 +151,17 @@ partial class ZanMindApp {
             statusLbl.Text = repMsg;
             matches = MindEditorOps.SearchWorkbook(canvas.Workbook(), q, true);
             currentIdx = matches.Count > 0 ? 0 : -1;
+            syncSpotlight();
             app.RequestRedraw();
         });
         dialog.Width(520);
         SetModalBody(dialog, body);
         dialog.Actions(new List<Control> { prevBtn, nextBtn, repOneBtn, repAllBtn });
         dialog.Close.Add(() => {
+            restoreSpotlight();
             app.Post(() => {
                 findIn.Change.Clear(); findIn.Submit.Clear();
+                spotlightChk.Change.Clear();
                 prevBtn.Click.Clear(); nextBtn.Click.Clear();
                 repOneBtn.Click.Clear(); repAllBtn.Click.Clear();
                 matches.Clear();
@@ -163,6 +197,16 @@ partial class ZanMindApp {
         dialog.Width(580);
         SetModalBody(dialog, body);
 
+        Button aiSum = new Button(MindI18n.T("dlg.note_ai_summary"));
+        aiSum.ClassName = "secondary small";
+        aiSum.Click.Add(() => {
+            dialog.Hide();
+            if (canvas != null && docGen == docAtStart) {
+                canvas.SelectTopic(topicId, false);
+                OpenAiMode(MindAiDraft.Summary);
+            }
+        });
+
         Button cancel = new Button(MindI18n.T("dlg.cancel"));
         cancel.ClassName = "secondary small";
         cancel.Click.Add(() => { dialog.Hide(); });
@@ -178,9 +222,9 @@ partial class ZanMindApp {
             }
         });
 
-        dialog.Actions(new List<Control> { cancel, save });
+        dialog.Actions(new List<Control> { aiSum, cancel, save });
         dialog.Close.Add(() => {
-            app.Post(() => { cancel.Click.Clear(); save.Click.Clear(); dialog.Close.Clear(); });
+            app.Post(() => { aiSum.Click.Clear(); cancel.Click.Clear(); save.Click.Clear(); dialog.Close.Clear(); });
         });
         dialog.Show(app);
     }
