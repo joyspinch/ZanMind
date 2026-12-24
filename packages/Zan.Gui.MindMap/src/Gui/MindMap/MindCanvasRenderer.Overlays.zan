@@ -209,6 +209,7 @@ public partial class MindCanvasRenderer {
         if (multiCount > 1) {
             labels.Add(MindI18n.TFmt("quick.selection", Convert.ToString(multiCount))); acts.Add(0);
             labels.Add("✓ " + MindI18n.T("quick.task")); acts.Add(3);
+            labels.Add("✦ " + MindI18n.T("quick.ai_group")); acts.Add(11);
             labels.Add("× " + MindI18n.T("dlg.delete")); acts.Add(6);
         } else {
             labels.Add("+ " + MindI18n.T("tb.child")); acts.Add(1);
@@ -310,7 +311,7 @@ public partial class MindCanvasRenderer {
                 txtCol = selectionArgb;
             } else if (act == 6) {
                 txtCol = hov ? (int)0xFFFFFFFF : (int)0xFFEF4444;
-            } else if (act == 9) {
+            } else if (act == 9 || act == 11) {
                 txtCol = hov ? (int)0xFFFFFFFF : selectionArgb;
             } else if (hov) {
                 txtCol = theme.isDark ? (int)0xFFFFFFFF : selectionArgb;
@@ -596,6 +597,7 @@ public partial class MindCanvasRenderer {
         labels.Add("+"); acts.Add(3);
         labels.Add(MindI18n.T("nav.fit")); acts.Add(4);
         labels.Add(MindI18n.T("nav.expand")); acts.Add(5);
+        labels.Add(MindI18n.T("nav.collapse")); acts.Add(7);
         labels.Add("✦ " + MindI18n.T("nav.ai_organize")); acts.Add(6);
 
         int bfs = MindCanvasRenderer.ClampI(MindCanvasRenderer.RoundInt(11.0 * uiDpi), 10, 16);

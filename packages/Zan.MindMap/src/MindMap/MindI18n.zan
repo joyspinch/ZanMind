@@ -794,5 +794,8 @@ public class MindI18n {
         MindI18n.AddEntry("dlg.search_spotlight", "画布同步聚光灯高亮匹配项", "畫布同步聚光燈高亮符合項", "Spotlight matches on canvas", "Resaltar coincidencias en el lienzo");
         MindI18n.AddEntry("dlg.note_ai_summary", "✦ AI 提炼摘要", "✦ AI 提煉摘要", "✦ AI Summarize", "✦ Resumen IA");
         MindI18n.AddEntry("ctx.ai_organize_branch", "AI 整理重构此分支…", "AI 整理重構此分支…", "AI Reorganize Branch…", "IA Reorganizar rama…");
+        MindI18n.AddEntry("quick.ai_group", "AI 归纳", "AI 歸納", "AI Group", "IA Agrupar");
+        MindI18n.AddEntry("ctx.ai_organize_selected", "AI 归纳所选主题 ({0})…", "AI 歸納所選主題 ({0})…", "AI Organize Selected ({0})…", "IA Organizar selección ({0})…");
+        MindI18n.AddEntry("nav.collapse", "收拢", "收攏", "L1", "N1");
     }
 }

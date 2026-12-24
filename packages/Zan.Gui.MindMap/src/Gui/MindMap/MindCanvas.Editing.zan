@@ -797,13 +797,16 @@ public partial class MindCanvas : Control {
         if (hasTopic && activeSheet != null) {
             MindTopic? t = hitTopic;
             bool isRoot = activeSheet.rootTopic != null && targetId == activeSheet.rootTopic.id;
+            int selCount = this.SelectedTopicIds().Count;
             items.Add(MenuItem.Shortcut(MindI18n.T("ctx.edit"), "", "F2", MindCanvas.CtxEdit));
             items.Add(MenuItem.Shortcut(MindI18n.T("ctx.add_child"), "list-tree", "Tab", MindCanvas.CtxAddChild));
             items.Add(MenuItem.Shortcut(MindI18n.T("ctx.add_sibling"), "plus", "Enter", MindCanvas.CtxAddSibling));
             items.Add(MenuItem.Item(MindI18n.T("ctx.insert_parent"), "box", MindCanvas.CtxInsertParent));
             items.Add(MenuItem.Item(MindI18n.T("ctx.add_callout"), "message", MindCanvas.CtxAddCallout));
             items.Add(MenuItem.Shortcut(MindI18n.T("ctx.ai_branch"), "sparkles", MindCanvas.FormatMenuShortcut("Ctrl+Shift+A"), MindCanvas.CtxAiBranch));
-            if (t != null && t.children != null && t.children.Count > 0) {
+            if (selCount > 1) {
+                items.Add(MenuItem.Item(MindI18n.TFmt("ctx.ai_organize_selected", Convert.ToString(selCount)), "sparkles", MindCanvas.CtxAiOrganizeBranch));
+            } else if (t != null && t.children != null && t.children.Count > 0) {
                 items.Add(MenuItem.Item(MindI18n.T("ctx.ai_organize_branch"), "sparkles", MindCanvas.CtxAiOrganizeBranch));
             }
             items.Add(MenuItem.Separator());
@@ -831,7 +834,6 @@ public partial class MindCanvas : Control {
             items.Add(MenuItem.Shortcut(MindI18n.T("ctx.cut"), "", MindCanvas.FormatMenuShortcut("Ctrl+X"), MindCanvas.CtxCut));
             items.Add(MenuItem.Shortcut(MindI18n.T("ctx.paste"), "clipboard", MindCanvas.FormatMenuShortcut("Ctrl+V"), MindCanvas.CtxPaste));
             items.Add(MenuItem.Shortcut(MindI18n.T("ctx.duplicate"), "", MindCanvas.FormatMenuShortcut("Ctrl+D"), MindCanvas.CtxDuplicate));
-            int selCount = this.SelectedTopicIds().Count;
             string delLabel = selCount > 1 ? MindI18n.TFmt("ctx.delete_selected", Convert.ToString(selCount)) : MindI18n.T("ctx.delete");
             MenuItem del = MenuItem.Shortcut(delLabel, "trash", "Del", MindCanvas.CtxDelete);
             del.danger = true;

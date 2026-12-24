@@ -538,6 +538,7 @@ public partial class MindCanvas {
         else if (act == 8) { this.ReorderSelectedSibling(1); }
         else if (act == 9) { this.requestedAiMode = MindAiDraft.Expand; this.AiRequested.Raise(this); }
         else if (act == 10) { this.ToggleFoldSelected(); }
+        else if (act == 11) { this.requestedAiMode = MindAiDraft.Organize; this.AiRequested.Raise(this); }
     }
 
     internal int HitNavBarAction(int sx, int sy) {
@@ -558,11 +559,15 @@ public partial class MindCanvas {
 
     internal void ExecuteNavBarAction(int act) {
         if (act == 1) { this.ZoomBy(1.0 / 1.2); }
-        else if (act == 2) { this.ResetZoom(); }
+        else if (act == 2) {
+            if (Math.Abs(this.Zoom() - 1.0) < 0.03) { this.FitToView(); }
+            else { this.ResetZoom(); }
+        }
         else if (act == 3) { this.ZoomBy(1.2); }
         else if (act == 4) { this.FitToView(); }
         else if (act == 5) { this.ExpandAllTopics(); }
         else if (act == 6) { this.requestedAiMode = MindAiDraft.Organize; this.AiRequested.Raise(this); }
+        else if (act == 7) { this.ExpandToLevel(1); }
     }
 
     internal int HitBreadcrumbIndex(int sx, int sy) {
