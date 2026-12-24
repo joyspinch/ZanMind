@@ -141,6 +141,7 @@ public class MindPngExporter {
             st.panY = pad - minY + extraWorldY;
             st.showGrid = false;
             st.showMinimap = false;
+            st.showNavHud = false;
 
             MindCanvasRenderer.Render(off, 0, 0, imgW, imgH, sheet, activeLayout, st);
 

@@ -84,6 +84,14 @@ public partial class MindCanvas : Control {
             return;
         }
 
+        // 0d. 左下角悬浮视图控制浮囊命中（缩放 / 适应 / 全展 / AI整理）
+        int navAct = this.HitNavBarAction(e.x, e.y);
+        if (navAct > 0) {
+            this.ExecuteNavBarAction(navAct);
+            e.Handle();
+            return;
+        }
+
         // 1. Minimap click/drag
         if (this.HitMinimap(e.x, e.y)) {
             this.dragMode = 2;
@@ -333,7 +341,8 @@ public partial class MindCanvas : Control {
         bool overMinimap = this.HitMinimap(e.x, e.y);
         bool overFocus = this.HitFocusBanner(e.x, e.y);
         int nextBarAct = (!overMinimap && !overFocus) ? this.HitQuickBarAction(e.x, e.y) : 0;
-        bool nextQaHover = (!overMinimap && !overFocus && nextBarAct == 0) && this.HitQuickAddButton(e.x, e.y);
+        int nextNavAct = (!overMinimap && !overFocus && nextBarAct == 0) ? this.HitNavBarAction(e.x, e.y) : 0;
+        bool nextQaHover = (!overMinimap && !overFocus && nextBarAct == 0 && nextNavAct == 0) && this.HitQuickAddButton(e.x, e.y);
 
         double wx = MindCanvasRenderer.ScreenToWorldX(e.x, this.bx, this.renderState.panX, this.renderState.zoom);
         double wy = MindCanvasRenderer.ScreenToWorldY(e.y, this.by, this.renderState.panY, this.renderState.zoom);
@@ -346,7 +355,7 @@ public partial class MindCanvas : Control {
         if (nextQaHover && this.renderState.quickAddTopicId != null && this.renderState.quickAddTopicId.Length > 0) {
             // 鼠标滑到快捷 + 按钮上时保持所属节点悬停，防止按钮消失
             nextHoverNode = this.renderState.quickAddTopicId;
-        } else if (!overMinimap && !overFocus && nextBarAct == 0 && this.layout != null) {
+        } else if (!overMinimap && !overFocus && nextBarAct == 0 && nextNavAct == 0 && this.layout != null) {
             MindLayoutNode? fn = this.layout.HitTestFoldButton(wx, wy);
             if (fn != null) {
                 nextHoverFold = fn.topicId;
@@ -366,6 +375,7 @@ public partial class MindCanvas : Control {
         bool changed = nextHoverFold != this.hoverFoldTopicId
             || nextHoverNode != this.hoverTopicId
             || nextBarAct != this.renderState.hoverQuickBarAct
+            || nextNavAct != this.renderState.hoverNavBarAct
             || nextQaHover != this.renderState.hoverQuickAdd
             || overFocus != this.hoverFocusBanner
             || overMinimap != this.hoverMinimap
@@ -377,6 +387,7 @@ public partial class MindCanvas : Control {
         this.hoverFocusBanner = overFocus;
         this.hoverMinimap = overMinimap;
         this.renderState.hoverQuickBarAct = nextBarAct;
+        this.renderState.hoverNavBarAct = nextNavAct;
         this.renderState.hoverQuickAdd = nextQaHover;
         this.renderState.hoverBadgeTopicId = nextBadgeId;
         this.renderState.hoverBadgeKind = nextBadgeKind;
@@ -472,13 +483,14 @@ public partial class MindCanvas : Control {
     public override void OnPointerLeave(RoutedEventArgs e) {
         base.OnPointerLeave(e);
         if (this.hoverTopicId.Length > 0 || this.hoverFoldTopicId.Length > 0
-            || this.renderState.hoverQuickBarAct > 0 || this.renderState.hoverQuickAdd
+            || this.renderState.hoverQuickBarAct > 0 || this.renderState.hoverNavBarAct > 0 || this.renderState.hoverQuickAdd
             || this.renderState.hoverBadgeKind > 0 || this.hoverFocusBanner || this.hoverMinimap) {
             this.hoverTopicId = "";
             this.hoverFoldTopicId = "";
             this.hoverFocusBanner = false;
             this.hoverMinimap = false;
             this.renderState.hoverQuickBarAct = 0;
+            this.renderState.hoverNavBarAct = 0;
             this.renderState.hoverQuickAdd = false;
             this.renderState.hoverBadgeTopicId = "";
             this.renderState.hoverBadgeKind = 0;
@@ -621,7 +633,7 @@ public partial class MindCanvas : Control {
             return;
         }
 
-        // Alt+↑ / Alt+↓: 同级分支快速上下排序
+        // Alt+↑ / Alt+↓: 同级分支快速上下排序；Alt+1/2/3/0: 按层级一键展开/全展
         if (alt && !ctrl) {
             if (e.keyCode == 38) {
                 this.ReorderSelectedSibling(-1);
@@ -633,6 +645,10 @@ public partial class MindCanvas : Control {
                 e.Handle();
                 return;
             }
+            if (e.keyCode == 49) { this.ExpandToLevel(1); e.Handle(); return; }
+            if (e.keyCode == 50) { this.ExpandToLevel(2); e.Handle(); return; }
+            if (e.keyCode == 51) { this.ExpandToLevel(3); e.Handle(); return; }
+            if (e.keyCode == 48) { this.ExpandAllTopics(); e.Handle(); return; }
         }
 
         if (ctrl) {
@@ -725,6 +741,11 @@ public partial class MindCanvas : Control {
             }
             if (e.keyCode == 48 || e.keyCode == 96) {
                 this.ResetZoom();
+                e.Handle();
+                return;
+            }
+            if (e.keyCode == 57 || e.keyCode == 105) {
+                this.FitToView();
                 e.Handle();
                 return;
             }

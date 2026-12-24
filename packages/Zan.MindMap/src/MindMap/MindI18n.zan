@@ -761,5 +761,25 @@ public class MindI18n {
         MindI18n.AddEntry("canvas.empty_hint", "双击编辑 · Tab 子主题 · Enter 同级 · {0} 命令面板", "雙擊編輯 · Tab 子主題 · Enter 同層 · {0} 命令面板", "Double-click edit · Tab subtopic · Enter sibling · {0} commands", "Doble clic editar · Tab subtema · Enter hermano · {0} comandos");
         MindI18n.AddEntry("bar.collab_short", "协同", "協同", "Collab", "Colab");
         MindI18n.AddEntry("bar.collab_tip", "多人实时协同房间", "多人即時協同房間", "Live Collaboration Room", "Sala de colaboración en vivo");
+
+        // AI Analyze & Organize + Effortless Viewing / Quick Nav HUD
+        MindI18n.AddEntry("ai.organize", "智能分析与整理重构", "智慧分析與整理重構", "Analyze & reorganize map", "Analizar y reorganizar mapa");
+        MindI18n.AddEntry("ai.replace_branch", "替换整理当前分支", "替換整理目前分支", "Replace & organize branch", "Reemplazar y organizar rama");
+        MindI18n.AddEntry("undo.ai_organize", "AI 整理重构分支", "AI 整理重構分支", "AI reorganize branch", "Reorganizar rama con IA");
+        MindI18n.AddEntry("status.branch_organized", "已应用 AI 整理重构（Ctrl+Z 可撤销）", "已套用 AI 整理重構（Ctrl+Z 可復原）", "Applied AI reorganization (Ctrl+Z to undo)", "Reorganización IA aplicada (Ctrl+Z para deshacer)");
+        MindI18n.AddEntry("quick.ai", "AI 助手", "AI 助手", "AI", "IA");
+        MindI18n.AddEntry("quick.fold", "折叠", "摺疊", "Fold", "Plegar");
+        MindI18n.AddEntry("quick.unfold", "展开", "展開", "Expand", "Expandir");
+        MindI18n.AddEntry("ctx.ai_branch", "AI 扩写 / 分析整理…", "AI 擴寫 / 分析整理…", "AI Expand / Organize…", "IA Expandir / Organizar…");
+        MindI18n.AddEntry("ctx.ai_organize_sheet", "AI 智能分析整理整张导图…", "AI 智慧分析整理整張心智圖…", "AI Analyze & Organize Map…", "IA Analizar y reorganizar mapa…");
+        MindI18n.AddEntry("ctx.expand_l1", "仅展开第 1 层", "僅展開第 1 層", "Show Level 1 Only", "Solo nivel 1");
+        MindI18n.AddEntry("ctx.expand_l2", "展开到第 2 层", "展開至第 2 層", "Expand to Level 2", "Expandir hasta nivel 2");
+        MindI18n.AddEntry("ctx.expand_l3", "展开到第 3 层", "展開至第 3 層", "Expand to Level 3", "Expandir hasta nivel 3");
+        MindI18n.AddEntry("undo.expand_level", "展开到第 {0} 层", "展開至第 {0} 層", "Expand to level {0}", "Expandir al nivel {0}");
+        MindI18n.AddEntry("status.expanded_level", "已展开到第 {0} 层", "已展開至第 {0} 層", "Expanded to level {0}", "Expandido al nivel {0}");
+        MindI18n.AddEntry("nav.fit", "适应", "適應", "Fit", "Ajustar");
+        MindI18n.AddEntry("nav.expand", "全展", "全展", "Expand", "Expandir");
+        MindI18n.AddEntry("nav.ai_organize", "AI整理", "AI整理", "AI Tidy", "IA Ordenar");
+        MindI18n.AddEntry("keys.expand_levels", "按层级展开（1/2/3 层或全部）", "按層級展開（1/2/3 層或全部）", "Expand to level 1/2/3 or all", "Expandir nivel 1/2/3 o todo");
     }
 }

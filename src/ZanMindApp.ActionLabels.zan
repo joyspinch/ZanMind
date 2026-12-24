@@ -44,6 +44,8 @@ partial class ZanMindApp {
             new ShortcutEntry("Shift+" + wheel, MindI18n.T("keys.pan_h")),
             new ShortcutEntry(FormatShortcut("Alt+" + wheel), MindI18n.T("keys.pan_v")),
             new ShortcutEntry("Home", JumpRootLabel()),
+            new ShortcutEntry(FormatShortcut("Ctrl+9"), MindI18n.T("tb.fit")),
+            new ShortcutEntry(FormatShortcut("Alt+1–3 / Alt+0"), MindI18n.T("keys.expand_levels")),
             new ShortcutEntry(FormatShortcut("Ctrl+Alt+E"), ExpandAllLabel()),
             new ShortcutEntry(FormatShortcut("Ctrl+Alt+C"), CollapseAllLabel()),
             new ShortcutEntry(FormatShortcut("Ctrl+A"), SelectTopicsLabel()),

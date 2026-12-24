@@ -111,6 +111,17 @@ public class MindRenderState {
     public List<int> quickBarBtnAct = new List<int>();
     public int hoverQuickBarAct;
 
+    // 画布左下角轻量视图导航浮囊（缩放 / 适应 / 展开 / AI 整理，禅模式下同样可用）
+    public bool showNavHud;
+    public int navBarX;
+    public int navBarY;
+    public int navBarW;
+    public int navBarH;
+    public List<int> navBarBtnX = new List<int>();
+    public List<int> navBarBtnW = new List<int>();
+    public List<int> navBarBtnAct = new List<int>();
+    public int hoverNavBarAct;
+
     // 备注 / 链接角标悬停预览气泡
     public string hoverBadgeTopicId;
     public int hoverBadgeKind; // 0=none, 1=note, 2=href
@@ -177,6 +188,12 @@ public class MindRenderState {
         this.quickBarW = 0;
         this.quickBarH = 0;
         this.hoverQuickBarAct = 0;
+        this.showNavHud = true;
+        this.navBarX = 0;
+        this.navBarY = 0;
+        this.navBarW = 0;
+        this.navBarH = 0;
+        this.hoverNavBarAct = 0;
         this.hoverBadgeTopicId = "";
         this.hoverBadgeKind = 0;
         this.zoomHudText = "";
@@ -379,6 +396,17 @@ public partial class MindCanvasRenderer {
             st.minimapH = 0;
         }
 
+        // 10b. 左下角悬浮视图控制浮囊（缩放 / 适应 / 展开 / AI整理）
+        if (st.showNavHud && !st.linkMode && !st.marqueeActive && vw >= 420 && vh >= 220) {
+            MindCanvasRenderer.RenderNavHud(c, vx, vy, vw, vh, st, theme, zoom, selectionArgb);
+        } else {
+            st.navBarW = 0;
+            st.navBarH = 0;
+            st.navBarBtnX.Clear();
+            st.navBarBtnW.Clear();
+            st.navBarBtnAct.Clear();
+        }
+
         // 11. 底部居中缩放提示浮标（滚轮 / 快捷键缩放后短暂显示）
         bool zoomHudActive = st.zoomHudText != null && st.zoomHudText.Length > 0 && st.zoomHudUntilMs > 0
             && Environment.TickCount64 <= st.zoomHudUntilMs;
@@ -400,16 +428,17 @@ public partial class MindCanvasRenderer {
             int hfs = MindCanvasRenderer.ClampI(MindCanvasRenderer.RoundInt(11.5 * uiDpi), 11, 20);
             int hpad = MindCanvasRenderer.RoundInt(26.0 * uiDpi);
             int margin = MindCanvasRenderer.RoundInt(16.0 * uiDpi);
-            int maxRight = (st.minimapW > 0 && st.minimapX > vx + margin) ? (st.minimapX - margin) : (vx + vw - margin);
-            int maxW = maxRight - (vx + margin);
+            int minLeft = (st.navBarW > 0) ? (st.navBarX + st.navBarW + margin) : (vx + margin);
+            int maxRight = (st.minimapW > 0 && st.minimapX > minLeft) ? (st.minimapX - margin) : (vx + vw - margin);
+            int maxW = maxRight - minLeft;
             if (maxW >= MindCanvasRenderer.RoundInt(220.0 * uiDpi)) {
                 int htw = Canvas.MeasureText(st.starterHintText, hfs);
                 if (htw <= 0) { htw = st.starterHintText.Length * hfs; }
                 int hw = MindCanvasRenderer.MinI(maxW, htw + hpad);
                 int hh = MindCanvasRenderer.RoundInt(26.0 * uiDpi);
-                int hx = vx + (vw - hw) / 2;
+                int hx = minLeft + (maxW - hw) / 2;
                 if (hx + hw > maxRight) { hx = maxRight - hw; }
-                if (hx < vx + margin) { hx = vx + margin; }
+                if (hx < minLeft) { hx = minLeft; }
                 int hy = vy + vh - hh - MindCanvasRenderer.RoundInt(16.0 * uiDpi);
                 int hbg = theme.isDark ? (int)0xCC1E293B : (int)0xE6FFFFFF;
                 int hbd = theme.isDark ? (int)0x4494A3B8 : (int)0x2664748B;

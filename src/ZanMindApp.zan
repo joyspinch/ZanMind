@@ -156,6 +156,7 @@ partial class ZanMindApp : Form {
         canvas.ImageRequested.Add(BeginInsertImage);
         canvas.AnnotationEditRequested.Add(OnQuickEditSelectedAnnotation);
         canvas.TopicLinkRequested.Add(OpenInternalLinkPickerModal);
+        canvas.AiRequested.Add(OnCanvasAiRequested);
         canvas.ActionFeedback.Add(OnCanvasFeedback);
 
         sheetTabs = (Tabs)ui.Ctl("SheetTabs");

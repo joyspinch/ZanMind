@@ -125,6 +125,10 @@ internal class MindAiRequest {
 partial class ZanMindApp {
     public void OnAiBranch() { OpenAiStudioDialog(); }
 
+    static void OnCanvasAiRequested() {
+        if (canvas != null) { OpenAiMode(canvas.requestedAiMode); }
+    }
+
     static void OpenAiStudioDialog() { OpenAiMode(MindAiDraft.Expand); }
 
     static void OpenAiMode(int initialMode) {
@@ -156,7 +160,7 @@ partial class ZanMindApp {
         SelectBox modes = new SelectBox();
         modes.ControlId = "AiMode";
         modes.InlineStyle("flex:1;min-width:0");
-        for (int i = 0; i <= MindAiDraft.Meeting; i = i + 1) { modes.AddOption(MindI18n.T(MindAiDraft.ModeKey(i))); }
+        for (int i = 0; i <= MindAiDraft.Organize; i = i + 1) { modes.AddOption(MindI18n.T(MindAiDraft.ModeKey(i))); }
         modes.SetIndex(initialMode);
         SelectBox language = SelectBox.FromOptions(new List<string> { "简体中文", "繁體中文", "English", "Español" }, "");
         language.ControlId = "AiLanguage";
@@ -171,7 +175,11 @@ partial class ZanMindApp {
             MindI18n.TFmt("ai.selection", Convert.ToString(ids.Count)), MindI18n.T("ai.sheet") }, "");
         scope.ControlId = "AiScope";
         scope.InlineStyle("flex:1;min-width:0");
-        scope.SetIndex(ids.Count > 1 ? MindAiDraft.Selection : MindAiDraft.Branch);
+        int defaultScope = ids.Count > 1 ? MindAiDraft.Selection : MindAiDraft.Branch;
+        if (initialMode == MindAiDraft.Organize && ids.Count <= 1 && (parent == sheet.rootTopic || parent.children.Count == 0)) {
+            defaultScope = MindAiDraft.Sheet;
+        }
+        scope.SetIndex(defaultScope);
         Checkbox notes = new Checkbox(MindI18n.T("ai.notes"));
         notes.ControlId = "AiIncludeNotes";
         Button fill = new Button(MindI18n.T("ai.fill"));
@@ -228,9 +236,13 @@ partial class ZanMindApp {
             }
             describe();
         };
+        Action onScopeOrNotesChanged = () => {
+            if (request.filledScope >= 0) { load(); }
+            else { describe(); }
+        };
         fill.Click.Add(load);
-        scope.Change.Add(describe);
-        notes.Change.Add(describe);
+        scope.Change.Add(onScopeOrNotesChanged);
+        notes.Change.Add(onScopeOrNotesChanged);
         instruction.Change.Add(describe);
         input.Change.Add(() => {
             // A failed refill leaves the old text intact. Require an explicit
@@ -459,6 +471,7 @@ partial class ZanMindApp {
             bool applied = false;
             if (canvas != null) {
                 if (destination == 2) { applied = canvas.AppendTopicNote(parentId, edited); }
+                else if (destination == 3 && draft != null) { applied = canvas.ReplaceBranch(parentId, draft.rootTopic); }
                 else if (destination == 1 && draft != null) { applied = canvas.InsertSheet(draft, MindI18n.T("dlg.ai_new_sheet")); }
                 else if (draft != null) { applied = canvas.InsertBranch(parentId, draft.rootTopic); }
             }
@@ -473,17 +486,25 @@ partial class ZanMindApp {
         newSheetBtn.ControlId = "AiNewSheet";
         newSheetBtn.ClassName = "secondary small";
         newSheetBtn.Click.Add(() => { commit(1); });
+        Button replace = new Button(MindI18n.T("ai.replace_branch"));
+        replace.ControlId = "AiReplace";
+        replace.ClassName = mode == MindAiDraft.Organize ? "primary small" : "secondary small";
+        replace.Click.Add(() => { commit(3); });
         Button apply = new Button(MindI18n.T("dlg.ai_insert"));
         apply.ControlId = "AiInsert";
-        apply.ClassName = "primary small";
+        apply.ClassName = mode == MindAiDraft.Organize ? "secondary small" : "primary small";
         apply.Click.Add(() => { commit(0); });
         dialog.Close.Add(() => {
             app.Post(() => {
-                cancel.Click.Clear(); note.Click.Clear(); newSheetBtn.Click.Clear(); apply.Click.Clear();
+                cancel.Click.Clear(); note.Click.Clear(); newSheetBtn.Click.Clear(); replace.Click.Clear(); apply.Click.Clear();
                 dialog.Close.Clear();
             });
         });
-        dialog.Actions(new List<Control> { cancel, note, newSheetBtn, apply });
+        if (mode == MindAiDraft.Organize) {
+            dialog.Actions(new List<Control> { cancel, note, newSheetBtn, apply, replace });
+        } else {
+            dialog.Actions(new List<Control> { cancel, note, newSheetBtn, replace, apply });
+        }
         dialog.Show(app);
     }
 }

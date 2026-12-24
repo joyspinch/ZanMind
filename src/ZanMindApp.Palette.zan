@@ -159,9 +159,12 @@ partial class ZanMindApp {
         list.Add(new PaletteActionItem(view, "多人实时协同房间", "", () => { if (ui != null) { ((ZanMindApp)ui).OnCollaborationDemo(); } }));
         list.Add(new PaletteActionItem(view, MindI18n.T(canvas.SketchyMode() ? "insp.sketch_off" : "insp.sketch_on"), "", () => { if (canvas != null) { canvas.ToggleSketchyMode(); } if (inspector != null) { inspector.Refresh(); } }));
         list.Add(new PaletteActionItem(view, MindI18n.T(canvas.ShowRollupBadges() ? "insp.rollup_off" : "insp.rollup_on"), "", () => { if (canvas != null) { canvas.ToggleRollupBadges(); } if (inspector != null) { inspector.Refresh(); } }));
-        list.Add(new PaletteActionItem(view, MindI18n.T("tb.fit"), "", () => { canvas.FitToView(); }));
+        list.Add(new PaletteActionItem(view, MindI18n.T("tb.fit"), "Ctrl+9", () => { canvas.FitToView(); }));
         list.Add(new PaletteActionItem(view, JumpRootLabel(), "Home", () => { canvas.SelectRootAndCenter(); }));
-        list.Add(new PaletteActionItem(view, ExpandAllLabel(), "Ctrl+Alt+E", () => { canvas.ExpandAllTopics(); }));
+        list.Add(new PaletteActionItem(view, MindI18n.T("ctx.expand_l1"), "Alt+1", () => { canvas.ExpandToLevel(1); }));
+        list.Add(new PaletteActionItem(view, MindI18n.T("ctx.expand_l2"), "Alt+2", () => { canvas.ExpandToLevel(2); }));
+        list.Add(new PaletteActionItem(view, MindI18n.T("ctx.expand_l3"), "Alt+3", () => { canvas.ExpandToLevel(3); }));
+        list.Add(new PaletteActionItem(view, ExpandAllLabel(), "Alt+0", () => { canvas.ExpandAllTopics(); }));
         list.Add(new PaletteActionItem(view, CollapseAllLabel(), "Ctrl+Alt+C", () => { canvas.CollapseAllTopics(); }));
         list.Add(new PaletteActionItem(view, MindI18n.T("tb.outline"), "", () => { ToggleOutline(); }));
         list.Add(new PaletteActionItem(view, MindI18n.T("tb.inspector"), "", () => { ToggleInspector(); }));
@@ -180,7 +183,7 @@ partial class ZanMindApp {
         list.Add(new PaletteActionItem(edit, MindI18n.T("ctx.edit_note"), "", () => { OnEditNoteFull(); }));
 
         list.Add(new PaletteActionItem("AI", MindI18n.T("bar.ai"), "Ctrl+Shift+A", () => { OpenAiStudioDialog(); }));
-        for (int i = 0; i <= MindAiDraft.Meeting; i = i + 1) {
+        for (int i = 0; i <= MindAiDraft.Organize; i = i + 1) {
             int actionMode = i;
             list.Add(new PaletteActionItem("AI", MindI18n.T(MindAiDraft.ModeKey(actionMode)), "", () => { OpenAiMode(actionMode); }));
         }

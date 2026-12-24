@@ -350,6 +350,37 @@ public partial class MindEditorOps {
         return true;
     }
 
+    public static bool ReplaceBranch(MindWorkbook wb, MindHistory? history, string targetId, MindTopic organizedRoot) {
+        if (wb == null || organizedRoot == null || targetId == null || targetId.Length == 0) { return false; }
+        MindSheet sheet = wb.ActiveSheet();
+        if (sheet == null) { return false; }
+        MindTopic? target = sheet.FindTopic(targetId);
+        if (target == null || organizedRoot.children == null || organizedRoot.children.Count == 0) { return false; }
+
+        MindEditorOps.Record(wb, history, target.id, MindI18n.T("undo.ai_organize"));
+        List<string> deletedIds = new List<string>();
+        for (int i = 0; i < target.children.Count; i = i + 1) {
+            MindEditorOps.CollectSubtreeIds(target.children[i], deletedIds);
+        }
+        for (int i = 0; i < target.summaryTopics.Count; i = i + 1) {
+            MindEditorOps.CollectSubtreeIds(target.summaryTopics[i], deletedIds);
+        }
+        target.children.Clear();
+        target.boundaries.Clear();
+        target.summaries.Clear();
+        target.summaryTopics.Clear();
+        MindEditorOps.CleanupDanglingRelationships(sheet, deletedIds);
+
+        for (int i = 0; i < organizedRoot.children.Count; i = i + 1) {
+            if (organizedRoot.children[i] != null) {
+                target.children.Add(organizedRoot.children[i].CloneDeep(true));
+            }
+        }
+        target.folded = false;
+        wb.dirty = true;
+        return true;
+    }
+
     public static string AddSiblingTopic(MindWorkbook wb, MindHistory? history, string topicId, string title) {
         if (wb == null) { return ""; }
         MindSheet sheet = wb.ActiveSheet();

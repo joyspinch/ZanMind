@@ -817,6 +817,49 @@ public partial class MindEditorOps {
         }
     }
 
+    // ==================== 按层级一键展开/折叠（Alt+1 / Alt+2 / Alt+3） ====================
+    public static bool ExpandToLevel(MindWorkbook wb, MindHistory? history, string selectedId, int maxDepth) {
+        if (wb == null || maxDepth < 1) { return false; }
+        MindSheet sheet = wb.ActiveSheet();
+        if (sheet == null || sheet.rootTopic == null) { return false; }
+        if (!MindEditorOps.HasLevelFoldChange(sheet.rootTopic, 0, maxDepth)) { return false; }
+
+        MindEditorOps.Record(wb, history, selectedId, MindI18n.TFmt("undo.expand_level", Convert.ToString(maxDepth)));
+        MindEditorOps.ApplyLevelFold(sheet.rootTopic, 0, maxDepth);
+        wb.dirty = true;
+        return true;
+    }
+
+    private static bool HasLevelFoldChange(MindTopic topic, int depth, int maxDepth) {
+        if (topic == null || depth > MindEditorOps.MaxDepth) { return false; }
+        if (depth == 0) {
+            if (topic.folded) { return true; }
+        } else if (topic.children != null && topic.children.Count > 0) {
+            bool wantFolded = depth >= maxDepth;
+            if (topic.folded != wantFolded) { return true; }
+        }
+        if (topic.children != null && depth < MindEditorOps.MaxDepth) {
+            for (int i = 0; i < topic.children.Count; i = i + 1) {
+                if (MindEditorOps.HasLevelFoldChange(topic.children[i], depth + 1, maxDepth)) { return true; }
+            }
+        }
+        return false;
+    }
+
+    private static void ApplyLevelFold(MindTopic topic, int depth, int maxDepth) {
+        if (topic == null || depth > MindEditorOps.MaxDepth) { return; }
+        if (depth == 0) {
+            topic.folded = false;
+        } else if (topic.children != null && topic.children.Count > 0) {
+            topic.folded = depth >= maxDepth;
+        }
+        if (topic.children != null && depth < MindEditorOps.MaxDepth) {
+            for (int i = 0; i < topic.children.Count; i = i + 1) {
+                MindEditorOps.ApplyLevelFold(topic.children[i], depth + 1, maxDepth);
+            }
+        }
+    }
+
     // ==================== 互斥优先级快捷设置（Ctrl+1..5） ====================
     public static bool SetTopicsPriority(MindWorkbook wb, MindHistory? history, string selectedId, List<string> topicIds, int level) {
         if (wb == null || topicIds == null || topicIds.Count == 0 || level < 1 || level > 5) { return false; }

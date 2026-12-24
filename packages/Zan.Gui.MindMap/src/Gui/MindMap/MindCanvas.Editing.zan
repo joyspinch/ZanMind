@@ -19,7 +19,7 @@ public partial class MindCanvas : Control {
         if (this.IsDisabled()) { return -1; }
         if (this.dragMode == 1 || this.dragMode == 3 || this.dragMode == 5) { return 6; } // SizeAll 拖拽/平移
         if (this.linkMode || this.dragMode == 4) { return 2; } // Cross 连线/框选
-        if (this.renderState.hoverQuickBarAct > 0 || this.renderState.hoverQuickAdd
+        if (this.renderState.hoverQuickBarAct > 0 || this.renderState.hoverNavBarAct > 0 || this.renderState.hoverQuickAdd
             || this.hoverFocusBanner || this.hoverMinimap
             || this.hoverFoldTopicId.Length > 0 || this.renderState.hoverBadgeKind > 0
             || this.hoverTopicId.Length > 0) {
@@ -224,6 +224,16 @@ public partial class MindCanvas : Control {
         if (!MindEditorOps.InsertBranch(this.Workbook(), this.history, parentId, branch)) { return false; }
         this.CancelLinkMode();
         this.AfterDocumentMutation(parentId, true, MindI18n.T("status.branch_inserted"));
+        return true;
+    }
+
+    public bool ReplaceBranch(string targetId, MindTopic organizedRoot) {
+        if (this.IsEditing()) { return false; }
+        if (!MindEditorOps.ReplaceBranch(this.Workbook(), this.history, targetId, organizedRoot)) { return false; }
+        this.CancelLinkMode();
+        string msg = MindI18n.T("status.branch_organized");
+        this.AfterDocumentMutation(targetId, true, msg);
+        this.EmitFeedback("undo", msg);
         return true;
     }
 
@@ -790,6 +800,7 @@ public partial class MindCanvas : Control {
             items.Add(MenuItem.Shortcut(MindI18n.T("ctx.add_sibling"), "plus", "Enter", MindCanvas.CtxAddSibling));
             items.Add(MenuItem.Item(MindI18n.T("ctx.insert_parent"), "box", MindCanvas.CtxInsertParent));
             items.Add(MenuItem.Item(MindI18n.T("ctx.add_callout"), "message", MindCanvas.CtxAddCallout));
+            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.ai_branch"), "sparkles", MindCanvas.FormatMenuShortcut("Ctrl+Shift+A"), MindCanvas.CtxAiBranch));
             items.Add(MenuItem.Separator());
             items.Add(MenuItem.Shortcut(MindI18n.T("ctx.cycle_task"), "list-check", "Shift+Space", MindCanvas.CtxCycleTask));
             if (!isRoot) {
@@ -827,10 +838,14 @@ public partial class MindCanvas : Control {
             items.Add(delAnn);
         } else {
             items.Add(MenuItem.Item(MindI18n.T("ctx.add_floating"), "plus", MindCanvas.CtxAddFloatingHere));
+            items.Add(MenuItem.Item(MindI18n.T("ctx.ai_organize_sheet"), "sparkles", MindCanvas.CtxAiOrganizeSheet));
             items.Add(MenuItem.Separator());
+            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.expand_l1"), "list-tree", MindCanvas.FormatMenuShortcut("Alt+1"), MindCanvas.CtxExpandL1));
+            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.expand_l2"), "list-tree", MindCanvas.FormatMenuShortcut("Alt+2"), MindCanvas.CtxExpandL2));
+            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.expand_l3"), "list-tree", MindCanvas.FormatMenuShortcut("Alt+3"), MindCanvas.CtxExpandL3));
             items.Add(MenuItem.Shortcut(MindI18n.T("ctx.expand_all"), "arrows-maximize", MindCanvas.FormatMenuShortcut("Ctrl+Alt+E"), MindCanvas.CtxExpandAll));
             items.Add(MenuItem.Shortcut(MindI18n.T("ctx.collapse_all"), "arrows-minimize", MindCanvas.FormatMenuShortcut("Ctrl+Alt+C"), MindCanvas.CtxCollapseAll));
-            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.fit_view"), "maximize", "", MindCanvas.CtxFitView));
+            items.Add(MenuItem.Shortcut(MindI18n.T("ctx.fit_view"), "maximize", MindCanvas.FormatMenuShortcut("Ctrl+9"), MindCanvas.CtxFitView));
             items.Add(MenuItem.Shortcut(MindI18n.T("ctx.reset_zoom"), "", MindCanvas.FormatMenuShortcut("Ctrl+0"), MindCanvas.CtxResetZoom));
             if (this.focusedTopicId.Length > 0) {
                 items.Add(MenuItem.Item(MindI18n.T("ctx.exit_focus"), "target", MindCanvas.CtxFocusBranch));
@@ -913,6 +928,18 @@ public partial class MindCanvas : Control {
             this.ExpandAllTopics();
         } else if (action == MindCanvas.CtxCollapseAll) {
             this.CollapseAllTopics();
+        } else if (action == MindCanvas.CtxAiBranch) {
+            this.requestedAiMode = MindAiDraft.Expand;
+            this.AiRequested.Raise(this);
+        } else if (action == MindCanvas.CtxAiOrganizeSheet) {
+            this.requestedAiMode = MindAiDraft.Organize;
+            this.AiRequested.Raise(this);
+        } else if (action == MindCanvas.CtxExpandL1) {
+            this.ExpandToLevel(1);
+        } else if (action == MindCanvas.CtxExpandL2) {
+            this.ExpandToLevel(2);
+        } else if (action == MindCanvas.CtxExpandL3) {
+            this.ExpandToLevel(3);
         }
     }
 

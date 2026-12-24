@@ -217,9 +217,13 @@ public partial class MindCanvasRenderer {
                 labels.Add("↑"); acts.Add(7);
                 labels.Add("↓"); acts.Add(8);
             }
+            if (sn.hasChildren) {
+                labels.Add(sn.folded ? MindI18n.T("quick.unfold") : MindI18n.T("quick.fold")); acts.Add(10);
+            }
             labels.Add("✓ " + MindI18n.T("quick.task")); acts.Add(3);
             labels.Add(MindI18n.T("insp.note")); acts.Add(4);
             labels.Add(MindI18n.T("tb.relationship")); acts.Add(5);
+            labels.Add("✦ " + MindI18n.T("quick.ai")); acts.Add(9);
             if (!isRoot) {
                 labels.Add("×"); acts.Add(6);
             }
@@ -306,6 +310,8 @@ public partial class MindCanvasRenderer {
                 txtCol = selectionArgb;
             } else if (act == 6) {
                 txtCol = hov ? (int)0xFFFFFFFF : (int)0xFFEF4444;
+            } else if (act == 9) {
+                txtCol = hov ? (int)0xFFFFFFFF : selectionArgb;
             } else if (hov) {
                 txtCol = theme.isDark ? (int)0xFFFFFFFF : selectionArgb;
             }
@@ -551,6 +557,112 @@ public partial class MindCanvasRenderer {
 
         } finally {
             c.PopClip();
+        }
+    }
+
+    // ==================== 10b. 左下角悬浮视图控制浮囊 ====================
+
+    private static List<string> s_navLabels = new List<string>();
+    private static List<int> s_navActs = new List<int>();
+    private static List<int> s_navWidths = new List<int>();
+
+    private static void RenderNavHud(
+        Canvas c,
+        int vx,
+        int vy,
+        int vw,
+        int vh,
+        MindRenderState st,
+        MindTheme theme,
+        double zoom,
+        int selectionArgb
+    ) {
+        st.navBarW = 0;
+        st.navBarH = 0;
+        st.navBarBtnX.Clear();
+        st.navBarBtnW.Clear();
+        st.navBarBtnAct.Clear();
+
+        double uiDpi = st.dpiScale > 0.5 ? st.dpiScale : 1.0;
+        int pct = MindCanvasRenderer.MaxI(10, MindCanvasRenderer.RoundInt((zoom / uiDpi) * 100.0));
+
+        List<string> labels = MindCanvasRenderer.s_navLabels;
+        List<int> acts = MindCanvasRenderer.s_navActs;
+        List<int> widths = MindCanvasRenderer.s_navWidths;
+        labels.Clear(); acts.Clear(); widths.Clear();
+
+        labels.Add("−"); acts.Add(1);
+        labels.Add(Convert.ToString(pct) + "%"); acts.Add(2);
+        labels.Add("+"); acts.Add(3);
+        labels.Add(MindI18n.T("nav.fit")); acts.Add(4);
+        labels.Add(MindI18n.T("nav.expand")); acts.Add(5);
+        labels.Add("✦ " + MindI18n.T("nav.ai_organize")); acts.Add(6);
+
+        int bfs = MindCanvasRenderer.ClampI(MindCanvasRenderer.RoundInt(11.0 * uiDpi), 10, 16);
+        int barH = MindCanvasRenderer.RoundInt(28.0 * uiDpi);
+        int barPadX = MindCanvasRenderer.RoundInt(6.0 * uiDpi);
+        int btnGap = MindCanvasRenderer.MaxI(2, MindCanvasRenderer.RoundInt(2.0 * uiDpi));
+        int btnPadX = MindCanvasRenderer.RoundInt(10.0 * uiDpi);
+        int minBtnW = MindCanvasRenderer.RoundInt(24.0 * uiDpi);
+
+        int totalW = barPadX * 2;
+        for (int i = 0; i < labels.Count; i = i + 1) {
+            int tw = Canvas.MeasureText(labels[i], bfs);
+            if (tw <= 0) { tw = labels[i].Length * bfs; }
+            int bw = tw + btnPadX;
+            if (bw < minBtnW) { bw = minBtnW; }
+            widths.Add(bw);
+            totalW = totalW + bw;
+            if (i + 1 < labels.Count) { totalW = totalW + btnGap; }
+        }
+
+        int margin = MindCanvasRenderer.RoundInt(14.0 * uiDpi);
+        int maxRight = (st.minimapW > 0 && st.minimapX > vx + margin) ? (st.minimapX - margin) : (vx + vw - margin);
+        if (vx + margin + totalW > maxRight) { return; }
+
+        int barX = vx + margin;
+        int barY = vy + vh - barH - margin;
+        st.navBarX = barX;
+        st.navBarY = barY;
+        st.navBarW = totalW;
+        st.navBarH = barH;
+
+        int barBg = theme.isDark ? (int)0xE81E293B : (int)0xF5FFFFFF;
+        int barBd = theme.isDark ? (int)0xFF334155 : (int)0xFFCBD5E1;
+        int barFg = theme.isDark ? (int)0xFFE2E8F0 : (int)0xFF334155;
+        int barRad = barH / 2;
+        int bd1 = MindCanvasRenderer.MaxI(1, MindCanvasRenderer.RoundInt(1.0 * uiDpi));
+
+        c.ShadowRoundRect(barX, barY + MindCanvasRenderer.RoundInt(2.0 * uiDpi), totalW, barH, barRad, MindCanvasRenderer.RoundInt(8.0 * uiDpi), theme.isDark ? (int)0x55000000 : (int)0x1E0F172A);
+        c.SurfaceRoundRect(barX, barY, totalW, barH, barRad, barBg, barBd, bd1);
+
+        int curX = barX + barPadX;
+        int innerPadY = MindCanvasRenderer.MaxI(3, MindCanvasRenderer.RoundInt(3.0 * uiDpi));
+        int innerH = barH - innerPadY * 2;
+        int innerRad = innerH / 2;
+
+        for (int i = 0; i < labels.Count; i = i + 1) {
+            int bw = widths[i];
+            int act = acts[i];
+            st.navBarBtnX.Add(curX);
+            st.navBarBtnW.Add(bw);
+            st.navBarBtnAct.Add(act);
+
+            bool hov = st.hoverNavBarAct == act;
+            if (hov) {
+                int hovBg = act == 6
+                    ? selectionArgb
+                    : MindCanvasRenderer.WithAlpha(selectionArgb, theme.isDark ? 95 : 30);
+                c.FillRoundRect(curX, barY + innerPadY, bw, innerH, innerRad, hovBg);
+            }
+            int txtCol = barFg;
+            if (act == 6) {
+                txtCol = hov ? (int)0xFFFFFFFF : selectionArgb;
+            } else if (hov) {
+                txtCol = theme.isDark ? (int)0xFFFFFFFF : selectionArgb;
+            }
+            c.DrawTextCentered(curX, barY + innerPadY, bw, innerH, labels[i], txtCol, bfs);
+            curX = curX + bw + btnGap;
         }
     }
 }

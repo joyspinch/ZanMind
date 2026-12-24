@@ -75,10 +75,13 @@ public partial class MindCanvas : Control {
     public UiEvent TopicLinkRequested;
     [Event]
     public UiEvent ActionFeedback;
+    [Event]
+    public UiEvent AiRequested;
 
     // 轻量反馈通道（供宿主壳层弹出 Toast / 一键撤销提示）
     public string lastFeedbackKind;
     public string lastFeedbackMessage;
+    public int requestedAiMode;
 
     // 右键上下文菜单动作 ID
     private const int CtxEdit = 1;
@@ -111,6 +114,11 @@ public partial class MindCanvas : Control {
     private const int CtxLinkTopic = 28;
     private const int CtxExpandAll = 29;
     private const int CtxCollapseAll = 30;
+    private const int CtxAiBranch = 31;
+    private const int CtxAiOrganizeSheet = 32;
+    private const int CtxExpandL1 = 33;
+    private const int CtxExpandL2 = 34;
+    private const int CtxExpandL3 = 35;
 
     private MindWorkbook workbook;
     private MindLayoutResult layout;
@@ -188,8 +196,10 @@ public partial class MindCanvas : Control {
         this.AnnotationEditRequested = new UiEvent();
         this.TopicLinkRequested = new UiEvent();
         this.ActionFeedback = new UiEvent();
+        this.AiRequested = new UiEvent();
         this.lastFeedbackKind = "";
         this.lastFeedbackMessage = "";
+        this.requestedAiMode = MindAiDraft.Expand;
 
         this.workbook = MindWorkbook.CreateBlank(MindI18n.T("topic.root_default"));
         this.layout = new MindLayoutResult();
