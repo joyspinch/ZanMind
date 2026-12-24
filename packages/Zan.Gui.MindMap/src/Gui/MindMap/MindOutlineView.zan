@@ -535,6 +535,8 @@ public class MindOutlineView : Control {
 
         if (onChev && row.hasChildren) {
             cv.ToggleFoldTopic(row.topicId);
+        } else if (MindOutlineView.IsSelectionModifier(e.modifiers)) {
+            cv.ToggleSelectedTopic(row.topicId);
         } else {
             cv.SelectTopic(row.topicId, true);
         }
@@ -542,10 +544,28 @@ public class MindOutlineView : Control {
         e.Handle();
     }
 
+    private static bool IsSelectionModifier(int modifiers) {
+#if MACOS
+        return (modifiers & 8) != 0;
+#else
+        return Modifiers.HasCtrl(modifiers);
+#endif
+    }
+
     public override void OnKeyDown(RoutedEventArgs e) {
         if (e == null || e.handled || this.IsDisabled()) { return; }
         MindCanvas? cv = this.canvas;
         if (cv == null || cv.IsEditing() || this.rows.Count == 0) { return; }
+        bool alt = Modifiers.HasAlt(e.modifiers);
+        bool ctrl = Modifiers.HasCtrl(e.modifiers);
+        if (alt && !ctrl) {
+            if (e.keyCode == 38) { cv.ReorderSelectedSibling(-1); e.Handle(); return; }
+            if (e.keyCode == 40) { cv.ReorderSelectedSibling(1); e.Handle(); return; }
+            if (e.keyCode == 49) { cv.ExpandToLevel(1); e.Handle(); return; }
+            if (e.keyCode == 50) { cv.ExpandToLevel(2); e.Handle(); return; }
+            if (e.keyCode == 51) { cv.ExpandToLevel(3); e.Handle(); return; }
+            if (e.keyCode == 48) { cv.ExpandAllTopics(); e.Handle(); return; }
+        }
         string selId = cv.SelectedTopicId();
         int selIdx = -1;
         if (this.rowIndexMap != null && selId != null && selId.Length > 0) {
@@ -744,6 +764,14 @@ public class MindOutlineView : Control {
         int rowH = this.RowHeightPx(app);
         this.ClampScroll();
         string selectedId = cv != null ? cv.SelectedTopicId() : "";
+        List<string>? multiSel = cv != null ? cv.SelectedTopicIds() : null;
+        Dict<string, bool>? selSet = null;
+        if (multiSel != null && multiSel.Count > 1) {
+            selSet = new Dict<string, bool>();
+            for (int si = 0; si < multiSel.Count; si = si + 1) {
+                selSet[multiSel[si]] = true;
+            }
+        }
 
         c.PushClipRect(this.bx, listY, this.bw - 1, listH);
         try {
@@ -773,7 +801,9 @@ public class MindOutlineView : Control {
             for (int i = firstVis; i < lastVis; i = i + 1) {
                 OutlineRow row = this.rows[i];
                 int ry = listY + i * rowH - this.scrollY;
-                bool isSel = selectedId != null && selectedId.Length > 0 && row.topicId == selectedId;
+                bool isSel = selSet != null
+                    ? (row.topicId.Length > 0 && selSet.ContainsKey(row.topicId))
+                    : (selectedId != null && selectedId.Length > 0 && row.topicId == selectedId);
                 bool isHover = i == this.hoverRowIndex;
 
                 int pillX = this.bx + rowPadX;

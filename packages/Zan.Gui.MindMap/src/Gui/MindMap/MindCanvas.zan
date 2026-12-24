@@ -432,7 +432,7 @@ public partial class MindCanvas : Control {
         this.RequestRedraw();
     }
 
-    private void ToggleSelectedTopic(string id) {
+    public void ToggleSelectedTopic(string id) {
         if (id == null || id.Length == 0) { return; }
         List<string> additional = this.renderState.additionalSelection;
         if (id == this.selectedTopicId) {

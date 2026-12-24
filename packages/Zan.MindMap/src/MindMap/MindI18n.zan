@@ -797,5 +797,8 @@ public class MindI18n {
         MindI18n.AddEntry("quick.ai_group", "AI 归纳", "AI 歸納", "AI Group", "IA Agrupar");
         MindI18n.AddEntry("ctx.ai_organize_selected", "AI 归纳所选主题 ({0})…", "AI 歸納所選主題 ({0})…", "AI Organize Selected ({0})…", "IA Organizar selección ({0})…");
         MindI18n.AddEntry("nav.collapse", "收拢", "收攏", "L1", "N1");
+        MindI18n.AddEntry("ai.copy_draft", "复制草稿", "複製草稿", "Copy Draft", "Copiar borrador");
+        MindI18n.AddEntry("ai.copied", "已复制 AI 草稿到剪贴板", "已複製 AI 草稿到剪貼簿", "Copied AI draft to clipboard", "Borrador IA copiado al portapapeles");
+        MindI18n.AddEntry("ai.organize_impact", "整理对照：原 {0} → 新 {1} 个主题（替换当前分支，Ctrl+Z 可撤销）", "整理對照：原 {0} → 新 {1} 個主題（替換目前分支，Ctrl+Z 可復原）", "Organize: {0} → {1} topics (replaces branch, Ctrl+Z to undo)", "Organizar: {0} → {1} temas (reemplaza rama, Ctrl+Z deshacer)");
     }
 }

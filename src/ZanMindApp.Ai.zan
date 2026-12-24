@@ -357,7 +357,7 @@ partial class ZanMindApp {
     }
 
     static void BindAiBranches(App app, Modal dialog, Flex body, TextArea preview, Label status,
-        MindAiBranchSelection selection, int existingTopics) {
+        MindAiBranchSelection selection, int existingTopics, bool isOrganize) {
         if (selection == null) { return; }
         Flex picker = Flex.Column();
         picker.ClassName = "column gap-small";
@@ -383,9 +383,14 @@ partial class ZanMindApp {
             int chosen = selection.CountSelected();
             count.Text.Set(MindI18n.TFmt2("ai.branches", Convert.ToString(chosen), Convert.ToString(selection.titles.Count)));
             int added = selection.AddedTopics(sizes);
-            string delta = Convert.ToString(existingTopics) + " → " + Convert.ToString(existingTopics + added);
-            status.Text.Set(chosen == 0 ? MindI18n.T("ai.pick")
-                : MindI18n.TFmt2("ai.impact", delta, Convert.ToString(added)));
+            if (chosen == 0) {
+                status.Text.Set(MindI18n.T("ai.pick"));
+            } else if (isOrganize) {
+                status.Text.Set(MindI18n.TFmt2("ai.organize_impact", Convert.ToString(existingTopics), Convert.ToString(1 + added)));
+            } else {
+                string delta = Convert.ToString(existingTopics) + " → " + Convert.ToString(existingTopics + added);
+                status.Text.Set(MindI18n.TFmt2("ai.impact", delta, Convert.ToString(added)));
+            }
             app.RequestRedraw();
         };
         Action changed = () => {
@@ -471,13 +476,24 @@ partial class ZanMindApp {
         status.ControlId = "AiPreviewStatus";
         status.IsWrap = true;
         MindAiBranchSelection selection = new MindAiBranchSelection();
-        BindAiBranches(app, dialog, body, preview, status, selection, target.CountSubtree());
+        BindAiBranches(app, dialog, body, preview, status, selection, target.CountSubtree(), mode == MindAiDraft.Organize);
         body.Add(status);
         SetModalBody(dialog, body);
         Button cancel = new Button(MindI18n.T("dlg.cancel"));
         cancel.ClassName = "secondary small";
         cancel.ControlId = "AiDiscard";
         cancel.Click.Add(() => { dialog.Hide(); });
+        Button copyBtn = new Button(MindI18n.T("ai.copy_draft"));
+        copyBtn.ClassName = "secondary small";
+        copyBtn.ControlId = "AiCopyDraft";
+        copyBtn.Click.Add(() => {
+            string rawCopy = preview.GetText();
+            string trimmedCopy = rawCopy != null ? rawCopy.Trim() : "";
+            if (trimmedCopy.Length > 0) {
+                Clipboard.SetText(trimmedCopy);
+                ShowToast("info", MindI18n.T("ai.copied"));
+            }
+        });
         Action<int> commit = (int destination) => {
             if (!dialog.IsOpen() || !AiTargetCurrent(sheet, parentId, documentAtStart, editAtStart)) {
                 status.Text.Set(MindI18n.T("ai.stale")); app.RequestRedraw(); return;
@@ -531,14 +547,14 @@ partial class ZanMindApp {
         apply.Click.Add(() => { commit(0); });
         dialog.Close.Add(() => {
             app.Post(() => {
-                cancel.Click.Clear(); note.Click.Clear(); newSheetBtn.Click.Clear(); replace.Click.Clear(); apply.Click.Clear();
+                cancel.Click.Clear(); copyBtn.Click.Clear(); note.Click.Clear(); newSheetBtn.Click.Clear(); replace.Click.Clear(); apply.Click.Clear();
                 dialog.Close.Clear();
             });
         });
         if (mode == MindAiDraft.Organize) {
-            dialog.Actions(new List<Control> { cancel, note, newSheetBtn, apply, replace });
+            dialog.Actions(new List<Control> { cancel, copyBtn, note, newSheetBtn, apply, replace });
         } else {
-            dialog.Actions(new List<Control> { cancel, note, newSheetBtn, replace, apply });
+            dialog.Actions(new List<Control> { cancel, copyBtn, note, newSheetBtn, replace, apply });
         }
         dialog.Show(app);
     }
