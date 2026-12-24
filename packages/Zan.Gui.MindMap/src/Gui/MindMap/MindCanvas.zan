@@ -180,9 +180,11 @@ public partial class MindCanvas : Control {
     private int lastEmptyClickX;
     private int lastEmptyClickY;
 
-    // 悬停光标辅助标志
+    // 悬停光标与空格抓手平移标志
     private bool hoverFocusBanner;
     private bool hoverMinimap;
+    private bool spacePanHeld;
+    private bool spacePanDragged;
 
     public MindCanvas() {
         this.InitControl("mindcanvas");
@@ -243,6 +245,8 @@ public partial class MindCanvas : Control {
         this.lastEmptyClickY = 0;
         this.hoverFocusBanner = false;
         this.hoverMinimap = false;
+        this.spacePanHeld = false;
+        this.spacePanDragged = false;
         this.clipboardTopic = null;
 
         this.inlineEdit = new Input(MindI18n.T("canvas.edit_placeholder"));
@@ -364,6 +368,8 @@ public partial class MindCanvas : Control {
         this.CancelInlineEdit();
         this.CancelLinkMode();
         this.ClearDragState();
+        this.spacePanHeld = false;
+        this.spacePanDragged = false;
 
         this.workbook = wb != null ? wb : MindWorkbook.CreateBlank(MindI18n.T("topic.root_default"));
         this.workbook.dirty = false;
@@ -391,6 +397,8 @@ public partial class MindCanvas : Control {
         this.CancelInlineEdit();
         this.CancelLinkMode();
         this.ClearDragState();
+        this.spacePanHeld = false;
+        this.spacePanDragged = false;
 
         MindWorkbook wb = this.Workbook();
         if (wb.sheets.Count == 0) {

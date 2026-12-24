@@ -49,7 +49,7 @@ partial class ZanMindApp {
             new ShortcutEntry(FormatShortcut("Ctrl+Alt+E"), ExpandAllLabel()),
             new ShortcutEntry(FormatShortcut("Ctrl+Alt+C"), CollapseAllLabel()),
             new ShortcutEntry(FormatShortcut("Ctrl+A"), SelectTopicsLabel()),
-            new ShortcutEntry("Space", MindI18n.T("keys.toggle_fold")),
+            new ShortcutEntry("Space", MindI18n.T("keys.space_pan")),
             new ShortcutEntry("F6", MindI18n.T("ctx.focus_branch")),
 
             new ShortcutEntry("Shift+Space", CycleTaskLabel()),

@@ -56,6 +56,14 @@ public partial class MindCanvas : Control {
             return;
         }
 
+        // 空格抓手模式：即使指针位于节点上方也直接拖拽平移画布
+        if (this.spacePanHeld) {
+            this.spacePanDragged = true;
+            this.BeginCanvasPan(app, e.x, e.y);
+            e.Handle();
+            return;
+        }
+
         // 0. 顶部专注分支退出浮条点击命中
         if (this.HitFocusBanner(e.x, e.y)) {
             this.ExitFocusBranch();
@@ -472,6 +480,8 @@ public partial class MindCanvas : Control {
 
     public override void OnPointerCancel(RoutedEventArgs e) {
         this.ClearDragState();
+        this.spacePanHeld = false;
+        this.spacePanDragged = false;
         App app = this.FindApp();
         if (app != null && app.GetCapturedPointer() == this) {
             app.ReleasePointerCapture();
@@ -787,8 +797,10 @@ public partial class MindCanvas : Control {
         if (e.keyCode == 32) {
             if (shift) {
                 this.CycleSelectedTaskStatus();
-            } else {
-                this.ToggleFoldSelected();
+            } else if (!this.spacePanHeld) {
+                this.spacePanHeld = true;
+                this.spacePanDragged = false;
+                this.RequestRedraw();
             }
             e.Handle();
             return;
@@ -812,6 +824,22 @@ public partial class MindCanvas : Control {
             }
             e.Handle();
             return;
+        }
+    }
+
+    public override void OnKeyUp(RoutedEventArgs e) {
+        base.OnKeyUp(e);
+        if (e == null) { return; }
+        if (e.keyCode == 32 && this.spacePanHeld) {
+            bool didDrag = this.spacePanDragged;
+            this.spacePanHeld = false;
+            this.spacePanDragged = false;
+            if (!didDrag && !this.IsEditing() && this.dragMode == 0) {
+                this.ToggleFoldSelected();
+            } else {
+                this.RequestRedraw();
+            }
+            e.Handle();
         }
     }
 

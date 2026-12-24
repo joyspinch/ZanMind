@@ -781,5 +781,15 @@ public class MindI18n {
         MindI18n.AddEntry("nav.expand", "全展", "全展", "Expand", "Expandir");
         MindI18n.AddEntry("nav.ai_organize", "AI整理", "AI整理", "AI Tidy", "IA Ordenar");
         MindI18n.AddEntry("keys.expand_levels", "按层级展开（1/2/3 层或全部）", "按層級展開（1/2/3 層或全部）", "Expand to level 1/2/3 or all", "Expandir nivel 1/2/3 o todo");
+        MindI18n.AddEntry("keys.space_pan", "按住拖拽平移画布；轻按折叠/展开节点", "按住拖曳平移畫布；輕按摺疊/展開節點", "Hold & drag to pan canvas; tap to fold/unfold", "Mantén para mover el lienzo; pulsa para plegar");
+        MindI18n.AddEntry("ai.quick_prompts", "一键指令", "一鍵指令", "Quick Prompts", "Atajos");
+        MindI18n.AddEntry("ai.chip_mece", "MECE 去重归类", "MECE 去重歸類", "MECE Tidy", "Orden MECE");
+        MindI18n.AddEntry("ai.chip_mece_prompt", "按 MECE 原则合并重复项、提炼 3–5 个核心维度，并重组为清晰易读的层级结构。", "按 MECE 原則合併重複項、提煉 3–5 個核心維度，並重組為清晰易讀的層級結構。", "Apply MECE grouping: merge duplicates into 3–5 clear dimensions with balanced hierarchy.", "Agrupa con MECE: fusiona duplicados en 3–5 dimensiones claras y jerarquía equilibrada.");
+        MindI18n.AddEntry("ai.chip_exec", "提炼核心结论", "提煉核心結論", "Key Takeaways", "Conclusiones");
+        MindI18n.AddEntry("ai.chip_exec_prompt", "用结论先行结构提炼核心洞察、关键数据与决策建议，删去冗余细节。", "用結論先行結構提煉核心洞察、關鍵數據與決策建議，刪去冗餘細節。", "Summarize executive takeaways, key insights, and decision points concisely.", "Resume conclusiones ejecutivas, hallazgos clave y decisiones de forma concisa.");
+        MindI18n.AddEntry("ai.chip_action", "拆解执行清单", "拆解執行清單", "Action Plan", "Plan de Acción");
+        MindI18n.AddEntry("ai.chip_action_prompt", "按阶段拆解为可直接落地的任务清单，每项标明明确动作与关键交付物。", "按階段拆解為可直接落地的任務清單，每項標明明確動作與關鍵交付物。", "Break down into phased actionable tasks with clear deliverables and priorities.", "Desglosa en tareas accionables por fases con entregables claros y prioridades.");
+        MindI18n.AddEntry("ai.chip_gaps", "查漏补缺", "查漏補缺", "Find Gaps", "Detectar Vacíos");
+        MindI18n.AddEntry("ai.chip_gaps_prompt", "找出当前导图中的逻辑漏洞、隐含假设、遗漏视角与潜在风险，并给出补充建议。", "找出目前心智圖中的邏輯漏洞、隱含假設、遺漏視角與潛在風險，並給出補充建議。", "Identify logical gaps, hidden assumptions, missing angles, and key risks with fixes.", "Detecta vacíos lógicos, supuestos ocultos, ángulos faltantes y riesgos con soluciones.");
     }
 }

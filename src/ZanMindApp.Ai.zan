@@ -123,6 +123,8 @@ internal class MindAiRequest {
 }
 
 partial class ZanMindApp {
+    static int pendingAiModeAfterSettings = -1;
+
     public void OnAiBranch() { OpenAiStudioDialog(); }
 
     static void OnCanvasAiRequested() {
@@ -139,11 +141,13 @@ partial class ZanMindApp {
         if (app == null || sheet == null || parent == null) { return; }
         AiConfig? cfg = MindAiRequest.Config(prefs.aiBaseUrl, prefs.aiModel, prefs.aiApiKey);
         if (cfg == null) {
+            pendingAiModeAfterSettings = initialMode;
             SetStatusMessage(MindI18n.T("dlg.ai_config_missing"));
             RefreshStatusBar();
             OnOpenSettings();
             return;
         }
+        pendingAiModeAfterSettings = -1;
         string parentId = parent.id;
         List<string> ids = canvas.SelectedTopicIds();
         int editAtStart = docEditSeq;
@@ -187,6 +191,24 @@ partial class ZanMindApp {
         fill.ClassName = "secondary small";
         scopeRow.Add(scope); scopeRow.Add(notes); scopeRow.Add(fill);
         body.Add(scopeRow);
+        Flex chipRow = Flex.Row();
+        chipRow.ClassName = "row gap-small align-center";
+        Label chipLbl = new Label(MindI18n.T("ai.quick_prompts"));
+        chipLbl.ClassName = "text-secondary";
+        Button chipMece = new Button(MindI18n.T("ai.chip_mece"));
+        chipMece.ControlId = "AiChipMece";
+        chipMece.ClassName = "secondary tiny";
+        Button chipExec = new Button(MindI18n.T("ai.chip_exec"));
+        chipExec.ControlId = "AiChipExec";
+        chipExec.ClassName = "secondary tiny";
+        Button chipAction = new Button(MindI18n.T("ai.chip_action"));
+        chipAction.ControlId = "AiChipAction";
+        chipAction.ClassName = "secondary tiny";
+        Button chipGaps = new Button(MindI18n.T("ai.chip_gaps"));
+        chipGaps.ControlId = "AiChipGaps";
+        chipGaps.ClassName = "secondary tiny";
+        chipRow.Add(chipLbl); chipRow.Add(chipMece); chipRow.Add(chipExec); chipRow.Add(chipAction); chipRow.Add(chipGaps);
+        body.Add(chipRow);
         Input instruction = new Input(MindI18n.T("ai.instruction"));
         instruction.ControlId = "AiInstruction";
         body.Add(instruction);
@@ -240,6 +262,18 @@ partial class ZanMindApp {
             if (request.filledScope >= 0) { load(); }
             else { describe(); }
         };
+        Action<int, string> applyChip = (int targetMode, string promptKey) => {
+            if (request.pending) { return; }
+            modes.SetIndex(targetMode);
+            instruction.SetText(MindI18n.T(promptKey));
+            string rawIn = input.GetText();
+            if (rawIn == null || rawIn.Trim() == "") { load(); }
+            else { describe(); }
+        };
+        chipMece.Click.Add(() => { applyChip(MindAiDraft.Organize, "ai.chip_mece_prompt"); });
+        chipExec.Click.Add(() => { applyChip(MindAiDraft.Summary, "ai.chip_exec_prompt"); });
+        chipAction.Click.Add(() => { applyChip(MindAiDraft.Tasks, "ai.chip_action_prompt"); });
+        chipGaps.Click.Add(() => { applyChip(MindAiDraft.Critique, "ai.chip_gaps_prompt"); });
         fill.Click.Add(load);
         scope.Change.Add(onScopeOrNotesChanged);
         notes.Change.Add(onScopeOrNotesChanged);
@@ -308,6 +342,7 @@ partial class ZanMindApp {
             request.Close();
             app.Post(() => {
                 scope.Change.Clear(); notes.Change.Clear(); instruction.Change.Clear(); input.Change.Clear();
+                chipMece.Click.Clear(); chipExec.Click.Clear(); chipAction.Click.Clear(); chipGaps.Click.Clear();
                 fill.Click.Clear(); settings.Click.Clear(); cancel.Click.Clear(); send.Click.Clear();
                 dialog.Close.Clear();
             });

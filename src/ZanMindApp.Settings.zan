@@ -279,13 +279,19 @@ partial class ZanMindApp {
         presetLbl.ClassName = "text-secondary";
         Button btnOpenAi = new Button("OpenAI");
         Button btnDeepSeek = new Button("DeepSeek");
+        Button btnQwen = new Button("Qwen");
+        Button btnGlm = new Button("GLM");
         Button btnOllama = new Button("Ollama");
         btnOpenAi.ClassName = "secondary tiny";
         btnDeepSeek.ClassName = "secondary tiny";
+        btnQwen.ClassName = "secondary tiny";
+        btnGlm.ClassName = "secondary tiny";
         btnOllama.ClassName = "secondary tiny";
         presetRow.Add(presetLbl);
         presetRow.Add(btnOpenAi);
         presetRow.Add(btnDeepSeek);
+        presetRow.Add(btnQwen);
+        presetRow.Add(btnGlm);
         presetRow.Add(btnOllama);
         root.Add(presetRow);
 
@@ -326,6 +332,8 @@ partial class ZanMindApp {
         scope.OnClick(btnSettingsLegal, () => { dialog.Hide(); OpenMindLegalDialog(); });
         scope.OnClick(btnOpenAi, () => { protocol.SetIndex(0); urlIn.SetText("https://api.openai.com/v1"); modelIn.SetText("gpt-4o-mini"); app.RequestRedraw(); });
         scope.OnClick(btnDeepSeek, () => { protocol.SetIndex(0); urlIn.SetText("https://api.deepseek.com/v1"); modelIn.SetText("deepseek-chat"); app.RequestRedraw(); });
+        scope.OnClick(btnQwen, () => { protocol.SetIndex(0); urlIn.SetText("https://dashscope.aliyuncs.com/compatible-mode/v1"); modelIn.SetText("qwen-plus"); app.RequestRedraw(); });
+        scope.OnClick(btnGlm, () => { protocol.SetIndex(0); urlIn.SetText("https://open.bigmodel.cn/api/paas/v4"); modelIn.SetText("glm-4-flash"); app.RequestRedraw(); });
         scope.OnClick(btnOllama, () => { protocol.SetIndex(0); urlIn.SetText("http://127.0.0.1:11434/v1"); modelIn.SetText("qwen2.5:7b"); app.RequestRedraw(); });
 
         scope.OnClick(btnZh, () => { SwitchLanguageLive(MindI18n.LangZh); dialog.Hide(); OnOpenSettings(); });
@@ -400,13 +408,18 @@ partial class ZanMindApp {
                 app.RequestRedraw();
                 return;
             }
+            int resumeAiMode = pendingAiModeAfterSettings;
+            pendingAiModeAfterSettings = -1;
             dialog.Hide();
             SetStatusMessage(MindI18n.T("dlg.settings_saved"));
             RefreshStatusBar();
+            if (resumeAiMode >= 0 && MindAiRequest.Config(prefs.aiBaseUrl, prefs.aiModel, prefs.aiApiKey) != null) {
+                app.Post(() => { OpenAiMode(resumeAiMode); });
+            }
         });
         Button closeBtn = new Button(MindI18n.T("dlg.close"));
         closeBtn.ClassName = "secondary small";
-        scope.OnClick(closeBtn, () => { dialog.Hide(); });
+        scope.OnClick(closeBtn, () => { pendingAiModeAfterSettings = -1; dialog.Hide(); });
 
         scope.BindModal(dialog, app, () => {
             probe.Close();

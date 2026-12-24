@@ -17,7 +17,7 @@ public partial class MindCanvas : Control {
 
     public override int PointerCursor() {
         if (this.IsDisabled()) { return -1; }
-        if (this.dragMode == 1 || this.dragMode == 3 || this.dragMode == 5) { return 6; } // SizeAll 拖拽/平移
+        if (this.spacePanHeld || this.dragMode == 1 || this.dragMode == 3 || this.dragMode == 5) { return 6; } // SizeAll 拖拽/平移
         if (this.linkMode || this.dragMode == 4) { return 2; } // Cross 连线/框选
         if (this.renderState.hoverQuickBarAct > 0 || this.renderState.hoverNavBarAct > 0 || this.renderState.hoverQuickAdd
             || this.hoverFocusBanner || this.hoverMinimap
@@ -45,6 +45,8 @@ public partial class MindCanvas : Control {
     }
 
     private void BeginInlineEditInternal(string topicId, string? replaceText) {
+        this.spacePanHeld = false;
+        this.spacePanDragged = false;
         this.CancelLinkMode();
         MindSheet sheet = this.ActiveSheet();
         if (sheet == null || topicId == null || topicId.Length == 0) { return; }
