@@ -512,7 +512,22 @@ public class MindOutlineView : Control {
         base.OnPointerDown(e);
         if (e.handled || this.IsDisabled() || e.originalSource != this) { return; }
         App app = this.ResolveApp(null);
-        if (app != null && app.window != null && app.window.EventButton() != 0) { return; }
+        int btn = (app != null && app.window != null) ? app.window.EventButton() : e.button;
+        if (btn == 1) {
+            bool onChevR = false;
+            int rIdx = this.RowHitAt(app, e.x, e.y, out onChevR);
+            MindCanvas? cvR = this.canvas;
+            if (rIdx >= 0 && rIdx < this.rows.Count && cvR != null && app != null) {
+                OutlineRow rRow = this.rows[rIdx];
+                if (rRow.topicId.Length > 0) {
+                    cvR.OpenContextMenuForTopic(app, e.x, e.y, rRow.topicId);
+                    this.Focus();
+                    e.Handle();
+                }
+            }
+            return;
+        }
+        if (btn != 0) { return; }
 
         int hAct = this.HeaderActionAt(e.x, e.y);
         if (hAct > 0) {

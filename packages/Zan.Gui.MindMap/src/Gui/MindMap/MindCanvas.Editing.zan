@@ -774,10 +774,14 @@ public partial class MindCanvas : Control {
     // 右键打开上下文菜单：命中节点先选中再弹菜单（与 XMind 商业版一致）；
     // 菜单项数据每次重建，动作全部转调已有 public 方法，不新增命令或改模型。
     private void OpenContextMenu(App app, int screenX, int screenY, MindLayoutNode? hit) {
+        string targetId = (hit != null && hit.topicId != null) ? hit.topicId : "";
+        this.OpenContextMenuForTopic(app, screenX, screenY, targetId);
+    }
+
+    public void OpenContextMenuForTopic(App app, int screenX, int screenY, string targetId) {
         if (app == null || this.contextMenu == null) { return; }
         if (this.IsEditing()) { this.CommitInlineEdit(); }
-
-        string targetId = (hit != null && hit.topicId != null) ? hit.topicId : "";
+        if (targetId == null) { targetId = ""; }
         MindWorkbook wb = this.Workbook();
         MindSheet? activeSheet = wb != null ? wb.ActiveSheet() : null;
         MindTopic? hitTopic = (activeSheet != null && targetId.Length > 0) ? activeSheet.FindTopic(targetId) : null;

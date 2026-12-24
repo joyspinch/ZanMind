@@ -133,7 +133,11 @@ partial class ZanMindApp {
 
     static void OpenAiStudioDialog() { OpenAiMode(MindAiDraft.Expand); }
 
-    static void OpenAiMode(int initialMode) {
+    static void OpenAiMode(int initialMode) { OpenAiModeWithPreset(initialMode, ""); }
+
+    static void OpenAiPreset(int initialMode, string promptKey) { OpenAiModeWithPreset(initialMode, MindI18n.T(promptKey)); }
+
+    static void OpenAiModeWithPreset(int initialMode, string presetInstruction) {
         if (ui == null || canvas == null || canvas.IsEditing() || documentPrompt != null) { return; }
         App app = ui.GetApp();
         MindSheet sheet = canvas.ActiveSheet();
@@ -211,6 +215,9 @@ partial class ZanMindApp {
         body.Add(chipRow);
         Input instruction = new Input(MindI18n.T("ai.instruction"));
         instruction.ControlId = "AiInstruction";
+        if (presetInstruction != null && presetInstruction.Length > 0) {
+            instruction.SetText(presetInstruction);
+        }
         body.Add(instruction);
         TextArea input = new TextArea(MindI18n.T("ai.source"));
         input.ControlId = "AiSource";
